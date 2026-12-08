@@ -8,13 +8,14 @@ enum class ApiFormat(val defaultBaseUrl: String) {
     OPENAI_RESPONSES("https://api.openai.com/v1"),
     ANTHROPIC("https://api.anthropic.com/v1"),
     GEMINI("https://generativelanguage.googleapis.com/v1beta"),
+    PERPLEXITY("https://api.perplexity.ai"),
     ELEVENLABS("https://api.elevenlabs.io/v1"),
     DEEPSEEK("https://api.deepseek.com/v1"),
     ;
 
     val hasChat: Boolean get() = this != ELEVENLABS && this != DEEPSEEK
 
-    val hasVoice: Boolean get() = this != ANTHROPIC && this != OPENAI_RESPONSES
+    val hasVoice: Boolean get() = this != ANTHROPIC && this != OPENAI_RESPONSES && this != PERPLEXITY
 
     val hasVoiceModels: Boolean get() = this != DEEPSEEK
 

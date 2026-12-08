@@ -21,6 +21,7 @@ class ProviderEndpoint(private val provider: ProviderProfile) {
         val key = provider.apiKey.trim()
         when (provider.format) {
             ApiFormat.OPENAI -> if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key")
+            ApiFormat.PERPLEXITY -> if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key")
             ApiFormat.DEEPSEEK -> if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key")
             ApiFormat.OPENAI_RESPONSES -> provider.chatGptAuth?.let { builder.chatGptHeaders(it) }
                 ?: if (key.isNotEmpty()) builder.header("Authorization", "Bearer $key") else Unit
@@ -37,7 +38,7 @@ class ProviderEndpoint(private val provider: ProviderProfile) {
 
     private companion object {
         const val ANTHROPIC_VERSION = "2023-06-01"
-        const val ORIGINATOR = "md3_agent"
+        const val ORIGINATOR = "kx3ag"
         const val RESPONSES_BETA = "responses=experimental"
         val KNOWN_ENDPOINT_SUFFIXES = listOf("/chat/completions", "/responses", "/messages", "/models", "/")
 

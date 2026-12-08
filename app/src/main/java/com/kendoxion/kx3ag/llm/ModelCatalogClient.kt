@@ -21,11 +21,12 @@ class ModelCatalogClient(
     suspend fun listModels(provider: ProviderProfile): List<String> = listModelInfo(provider).map { it.id }
 
     suspend fun listModelInfo(provider: ProviderProfile, withDetails: Boolean = false): List<ModelInfo> = withContext(Dispatchers.IO) {
+        if (provider.format == ApiFormat.PERPLEXITY) return@withContext PERPLEXITY_MODELS
         val authorized = authorizer.authorize(provider)
         val endpoint = ProviderEndpoint(authorized)
         val url = endpoint.url(MODELS_PATH).newBuilder().apply {
             when (provider.format) {
-                ApiFormat.OPENAI, ApiFormat.ELEVENLABS, ApiFormat.DEEPSEEK -> Unit
+                ApiFormat.OPENAI, ApiFormat.PERPLEXITY, ApiFormat.ELEVENLABS, ApiFormat.DEEPSEEK -> Unit
                 ApiFormat.OPENAI_RESPONSES -> if (authorized.chatGptAuth != null) addQueryParameter("client_version", CODEX_CLIENT_VERSION)
                 ApiFormat.ANTHROPIC -> addQueryParameter("limit", PAGE_SIZE)
                 ApiFormat.GEMINI -> addQueryParameter("pageSize", PAGE_SIZE)
@@ -55,5 +56,35 @@ class ModelCatalogClient(
         const val PAGE_SIZE = "1000"
         const val ERROR_PREVIEW_CHARS = 300
         const val UNKNOWN_FORMAT = "Server returned the model list in an unknown format"
+        val PERPLEXITY_MODELS = listOf(
+            ModelInfo(
+                id = "sonar",
+                name = "Perplexity Sonar",
+                contextLength = 128_000,
+                vision = true,
+                reasoning = false,
+            ),
+            ModelInfo(
+                id = "sonar-pro",
+                name = "Perplexity Sonar Pro",
+                contextLength = 200_000,
+                vision = true,
+                reasoning = false,
+            ),
+            ModelInfo(
+                id = "sonar-reasoning-pro",
+                name = "Perplexity Sonar Reasoning Pro",
+                contextLength = 128_000,
+                vision = true,
+                reasoning = true,
+            ),
+            ModelInfo(
+                id = "sonar-deep-research",
+                name = "Perplexity Sonar Deep Research",
+                contextLength = 128_000,
+                vision = false,
+                reasoning = true,
+            ),
+        )
     }
 }

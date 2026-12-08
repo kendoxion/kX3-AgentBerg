@@ -1275,4 +1275,5 @@
     <string name="cloud_backend_failed_toast">Failed to connect to Kx3AG Cloud backend</string>
     <string name="cloud_backend_disconnected_toast">Disconnected from Kx3AG Cloud</string>
     <string name="cloud_backend_hybrid_note">Hybrid mode: your own BYOK providers and local servers (Ollama, LM Studio) continue working alongside Kx3AG Cloud.</string>
+    <string name="api_format_perplexity">Perplexity Sonar</string>
 </resources>

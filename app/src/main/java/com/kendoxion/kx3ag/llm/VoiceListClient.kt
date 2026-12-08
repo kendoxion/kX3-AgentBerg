@@ -49,7 +49,7 @@ class VoiceListClient(private val httpClients: HttpClientProvider) {
         ApiFormat.GEMINI -> gemini(provider)
         ApiFormat.OPENAI, ApiFormat.OPENAI_RESPONSES -> BuiltInVoices.OPENAI
         ApiFormat.DEEPSEEK -> BuiltInVoices.DEEPSEEK
-        ApiFormat.ANTHROPIC -> emptyList()
+        ApiFormat.ANTHROPIC, ApiFormat.PERPLEXITY -> emptyList()
     }
 
     private suspend fun elevenLabs(provider: ProviderProfile): List<SpeechVoice> {

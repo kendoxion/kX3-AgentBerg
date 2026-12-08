@@ -194,6 +194,7 @@ class ProviderSpeechSynthesizer(
         ApiFormat.DEEPSEEK -> deepSeek(text)
         ApiFormat.OPENAI, ApiFormat.OPENAI_RESPONSES -> openAi(text)
         ApiFormat.ANTHROPIC -> throw ProviderException.InvalidConfiguration("Anthropic has no speech API")
+        ApiFormat.PERPLEXITY -> throw ProviderException.InvalidConfiguration("Perplexity has no speech API")
     }
 
     private suspend fun openAi(text: String): PreparedSpeech {

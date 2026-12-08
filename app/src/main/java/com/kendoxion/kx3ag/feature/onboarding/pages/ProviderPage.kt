@@ -64,7 +64,7 @@ private sealed interface ConnectStatus {
     data class Unverified(val reason: String) : ConnectStatus
 }
 
-private val SERVICES = listOf(ApiFormat.OPENAI, ApiFormat.ANTHROPIC, ApiFormat.GEMINI)
+private val SERVICES = listOf(ApiFormat.OPENAI, ApiFormat.ANTHROPIC, ApiFormat.GEMINI, ApiFormat.PERPLEXITY)
 
 @Composable
 fun ProviderPage(
@@ -213,6 +213,7 @@ private val ApiFormat.nameRes: Int
         ApiFormat.OPENAI_RESPONSES -> R.string.api_format_openai_responses
         ApiFormat.ANTHROPIC -> R.string.api_format_anthropic
         ApiFormat.GEMINI -> R.string.api_format_gemini
+        ApiFormat.PERPLEXITY -> R.string.api_format_perplexity
         ApiFormat.ELEVENLABS -> R.string.api_format_elevenlabs
         ApiFormat.DEEPSEEK -> R.string.api_format_deepseek
     }
@@ -222,6 +223,7 @@ private val ApiFormat.keyPageUrl: String
         ApiFormat.OPENAI, ApiFormat.OPENAI_RESPONSES -> "https://platform.openai.com/api-keys"
         ApiFormat.ANTHROPIC -> "https://platform.claude.com/settings/keys"
         ApiFormat.GEMINI -> "https://aistudio.google.com/apikey"
+        ApiFormat.PERPLEXITY -> "https://www.perplexity.ai/settings/api"
         ApiFormat.ELEVENLABS -> "https://elevenlabs.io/app/settings/api-keys"
         ApiFormat.DEEPSEEK -> "https://platform.deepseek.com/api_keys"
     }

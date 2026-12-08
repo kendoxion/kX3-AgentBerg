@@ -21,6 +21,7 @@ private val ApiFormat.label: Int
         ApiFormat.OPENAI_RESPONSES -> R.string.api_format_openai_responses
         ApiFormat.ANTHROPIC -> R.string.api_format_anthropic
         ApiFormat.GEMINI -> R.string.api_format_gemini
+        ApiFormat.PERPLEXITY -> R.string.api_format_perplexity
         ApiFormat.ELEVENLABS -> R.string.api_format_elevenlabs
         ApiFormat.DEEPSEEK -> R.string.api_format_deepseek
     }

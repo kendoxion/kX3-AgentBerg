@@ -32,6 +32,7 @@ class TranscriptionClient(private val httpClients: HttpClientProvider) {
             ApiFormat.ELEVENLABS -> elevenLabs(provider, model, language, audio, mimeType)
             ApiFormat.DEEPSEEK -> deepSeek(provider, audio, mimeType)
             ApiFormat.ANTHROPIC -> throw ProviderException.InvalidConfiguration("Anthropic has no speech recognition API")
+            ApiFormat.PERPLEXITY -> throw ProviderException.InvalidConfiguration("Perplexity has no speech recognition API")
         }
 
     private suspend fun openAi(provider: ProviderProfile, model: String, language: String, audio: File, mimeType: String): String {

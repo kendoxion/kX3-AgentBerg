@@ -36,17 +36,21 @@ object OpenAiChatWire : ChatWire {
         .post(body(chat).toString().toRequestBody(JSON_MEDIA_TYPE))
         .build()
 
-    override fun newStream() = ChatStream(::chunkEvents)
+    override fun newStream(): ChatStream {
+        val citations = PerplexityCitationsCollector()
+        return ChatStream { chunk -> chunkEvents(chunk, citations) }
+    }
 
-    private fun chunkEvents(chunk: JsonObject): List<CompletionEvent> {
+    private fun chunkEvents(chunk: JsonObject, citations: PerplexityCitationsCollector): List<CompletionEvent> {
+        citations.ingest(chunk)
         val events = mutableListOf<CompletionEvent>()
         val choice = (chunk["choices"] as? JsonArray)?.firstOrNull() as? JsonObject
-        if (choice != null) events += choiceEvents(choice)
+        if (choice != null) events += choiceEvents(choice, citations)
         chunk.obj("usage")?.let(::usageOf)?.let { events += it }
         return events
     }
 
-    private fun choiceEvents(choice: JsonObject): List<CompletionEvent> {
+    private fun choiceEvents(choice: JsonObject, citations: PerplexityCitationsCollector): List<CompletionEvent> {
         val delta = choice.obj("delta")
         val events = mutableListOf<CompletionEvent>()
         delta?.nonEmptyText("reasoning_content", "reasoning")?.let { events += CompletionEvent.ReasoningDelta(it) }
@@ -59,7 +63,10 @@ object OpenAiChatWire : ChatWire {
         (delta?.get("tool_calls") as? JsonArray)?.forEachIndexed { position, element ->
             (element as? JsonObject)?.let { events += toolCallDelta(it, position) }
         }
-        (choice["finish_reason"] as? JsonPrimitive)?.contentOrNull?.let { events += CompletionEvent.Finished(it) }
+        (choice["finish_reason"] as? JsonPrimitive)?.contentOrNull?.let { reason ->
+            citations.flushMarkdown()?.let { events += CompletionEvent.ContentDelta(it) }
+            events += CompletionEvent.Finished(reason)
+        }
         return events
     }
 
