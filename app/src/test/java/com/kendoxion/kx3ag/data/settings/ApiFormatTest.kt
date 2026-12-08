@@ -7,7 +7,7 @@ import org.junit.Test
 class ApiFormatTest {
     @Test
     fun `chat providers never offer elevenlabs or deepseek and voice providers never offer anthropic or responses`() {
-        assertEquals(listOf(ApiFormat.OPENAI, ApiFormat.OPENAI_RESPONSES, ApiFormat.ANTHROPIC, ApiFormat.GEMINI), ApiFormat.CHAT)
+        assertEquals(listOf(ApiFormat.OPENAI, ApiFormat.OPENAI_RESPONSES, ApiFormat.ANTHROPIC, ApiFormat.GEMINI, ApiFormat.PERPLEXITY), ApiFormat.CHAT)
         assertEquals(listOf(ApiFormat.OPENAI, ApiFormat.GEMINI, ApiFormat.ELEVENLABS, ApiFormat.DEEPSEEK), ApiFormat.VOICE)
     }
 

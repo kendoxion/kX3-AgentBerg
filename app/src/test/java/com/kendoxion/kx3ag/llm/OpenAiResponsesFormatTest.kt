@@ -93,7 +93,7 @@ class OpenAiResponsesFormatTest {
         val request = server.takeRequest()
         assertEquals("Bearer access-1", request.headers["Authorization"])
         assertEquals("acc-1", request.headers["chatgpt-account-id"])
-        assertEquals("md3_agent", request.headers["originator"])
+        assertEquals("kx3ag", request.headers["originator"])
     }
 
     @Test

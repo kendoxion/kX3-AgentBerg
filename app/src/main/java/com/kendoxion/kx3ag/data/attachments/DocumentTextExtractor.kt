@@ -53,9 +53,10 @@ object DocumentTextExtractor {
             .replace(Regex("</w:tr\\s*>"), "\n")
         val stripped = withBreaks.replace(Regex("<[^>]+>"), "")
         return unescapeXml(stripped)
-            .replace(Regex("[ \\t]+\n"), "\n")
-            .replace(Regex("\n{3,}"), "\n\n")
-            .trim()
+            .lines()
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .joinToString("\n")
     }
 
     private fun unescapeXml(text: String): String = text
