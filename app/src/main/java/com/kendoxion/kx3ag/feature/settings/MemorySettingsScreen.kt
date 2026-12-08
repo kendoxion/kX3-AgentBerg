@@ -1,5 +1,8 @@
 package com.kendoxion.kx3ag.feature.settings
 
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -18,11 +21,13 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -30,15 +35,27 @@ import androidx.compose.foundation.layout.padding
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Bolt
 import com.composables.icons.materialsymbols.rounded.Chevron_right
+import com.composables.icons.materialsymbols.rounded.Download
 import com.composables.icons.materialsymbols.rounded.Manage_search
 import com.composables.icons.materialsymbols.rounded.Neurology
+import com.composables.icons.materialsymbols.rounded.Public
+import com.composables.icons.materialsymbols.rounded.Upload_file
 import androidx.lifecycle.ViewModelStoreOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.AppContainer
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.db.MemoryTier
+import com.kendoxion.kx3ag.data.files.ViewableFile
+import com.kendoxion.kx3ag.data.memory.MemoryBackup
 import com.kendoxion.kx3ag.data.memory.MemoryStore
 import com.kendoxion.kx3ag.data.settings.EmbeddingKind
+import com.kendoxion.kx3ag.net.CloudSyncSnapshot
+import com.kendoxion.kx3ag.ui.components.SectionHeader
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import com.kendoxion.kx3ag.ui.components.parentViewModel
 import com.kendoxion.kx3ag.ui.components.SaveAction
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
@@ -59,9 +76,112 @@ private fun createMemoryViewModel(container: AppContainer) = MemoryViewModel(con
 @Composable
 fun MemorySettingsScreen(onBack: () -> Unit, onOpenPage: (String) -> Unit) {
     val viewModel = appViewModel(key = MEMORY_VM_KEY) { createMemoryViewModel(it) }
+    val context = LocalContext.current
+    val container = (context.applicationContext as App).container
+    val scope = rememberCoroutineScope()
     val embedding by viewModel.embedding.collectAsStateWithLifecycle()
     val isDirty by viewModel.isDirty.collectAsStateWithLifecycle()
     val lists by viewModel.lists.collectAsStateWithLifecycle()
+    var busy by remember { mutableStateOf(false) }
+
+    val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null && !busy) {
+            busy = true
+            scope.launch {
+                runCatching {
+                    val bytes = withContext(Dispatchers.IO) {
+                        context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: ByteArray(0)
+                    }
+                    val imported = MemoryBackup.parseZipOrJson(bytes)
+                    imported.forEach { item ->
+                        runCatching { container.memories.save(item.tier, item.title, item.content) }
+                    }
+                    imported.size
+                }.onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.memory_import_done, count), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: context.getString(R.string.memory_backup_failed), Toast.LENGTH_LONG).show()
+                }
+                busy = false
+            }
+        }
+    }
+
+    val exportMemories: () -> Unit = {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                runCatching {
+                    val all = lists.instant + lists.longTerm
+                    val bytes = withContext(Dispatchers.Default) { MemoryBackup.buildZipBytes(all) }
+                    val tmp = withContext(Dispatchers.IO) {
+                        File(context.cacheDir, "kx3ag-memories.zip").apply { writeBytes(bytes) }
+                    }
+                    try {
+                        container.attachments.exportToDownloads(ViewableFile(tmp, "kx3ag-memories.zip", "application/zip"))
+                    } finally {
+                        tmp.delete()
+                    }
+                }.onSuccess { savedPath ->
+                    Toast.makeText(context, context.getString(R.string.memory_export_done, savedPath), Toast.LENGTH_LONG).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: context.getString(R.string.memory_backup_failed), Toast.LENGTH_LONG).show()
+                }
+                busy = false
+            }
+        }
+    }
+
+    val syncUpload: () -> Unit = {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                runCatching {
+                    val cloud = container.settings.current().cloud
+                    require(cloud.isConnected) { context.getString(R.string.memory_sync_not_connected) }
+                    val payloadJson = MemoryBackup.encodeJson(lists.instant + lists.longTerm)
+                    val ciphertext = MemoryBackup.encryptSnapshot(payloadJson, cloud.accessToken)
+                    val checksum = MemoryBackup.sha256Hex(payloadJson)
+                    val updatedAt = container.gateway.uploadSyncSnapshot(
+                        cloud.baseUrl,
+                        cloud.accessToken,
+                        CloudSyncSnapshot(ciphertext, checksum, version = 1),
+                    )
+                    container.settings.updateCloud { it.copy(lastSyncAt = updatedAt) }
+                }.onSuccess {
+                    Toast.makeText(context, context.getString(R.string.memory_sync_upload_done), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: context.getString(R.string.memory_backup_failed), Toast.LENGTH_LONG).show()
+                }
+                busy = false
+            }
+        }
+    }
+
+    val syncRestore: () -> Unit = {
+        if (!busy) {
+            busy = true
+            scope.launch {
+                runCatching {
+                    val cloud = container.settings.current().cloud
+                    require(cloud.isConnected) { context.getString(R.string.memory_sync_not_connected) }
+                    val snapshot = container.gateway.downloadSyncSnapshot(cloud.baseUrl, cloud.accessToken)
+                        ?: return@runCatching 0
+                    val plain = MemoryBackup.decryptSnapshot(snapshot.ciphertext, cloud.accessToken)
+                    val items = MemoryBackup.decodeJson(plain)
+                    items.forEach { item ->
+                        runCatching { container.memories.save(item.tier, item.title, item.content) }
+                    }
+                    items.size
+                }.onSuccess { count ->
+                    Toast.makeText(context, context.getString(R.string.memory_import_done, count), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: context.getString(R.string.memory_backup_failed), Toast.LENGTH_LONG).show()
+                }
+                busy = false
+            }
+        }
+    }
 
     val save = embedding?.let { current ->
         SaveAction(isDirty, canSave = current.embeddingKind == EmbeddingKind.OFF || current.embeddingsReady) { viewModel.save(onBack) }
@@ -100,6 +220,46 @@ fun MemorySettingsScreen(onBack: () -> Unit, onOpenPage: (String) -> Unit) {
                         }
                     },
                 ) { Text(stringResource(entry.title), style = MaterialTheme.typography.titleMediumEmphasized) }
+            }
+
+            SectionHeader(stringResource(R.string.memory_backup_section))
+            CardGroup {
+                card { shape ->
+                    SettingCard(
+                        icon = MaterialSymbols.Rounded.Download,
+                        title = stringResource(R.string.memory_export_title),
+                        summary = stringResource(R.string.memory_export_summary),
+                        shape = shape,
+                        onClick = exportMemories,
+                    )
+                }
+                card { shape ->
+                    SettingCard(
+                        icon = MaterialSymbols.Rounded.Upload_file,
+                        title = stringResource(R.string.memory_import_title),
+                        summary = stringResource(R.string.memory_import_summary),
+                        shape = shape,
+                        onClick = { importLauncher.launch(arrayOf("application/zip", "application/json", "*/*")) },
+                    )
+                }
+                card { shape ->
+                    SettingCard(
+                        icon = MaterialSymbols.Rounded.Public,
+                        title = stringResource(R.string.memory_sync_upload_title),
+                        summary = stringResource(R.string.memory_sync_upload_summary),
+                        shape = shape,
+                        onClick = syncUpload,
+                    )
+                }
+                card { shape ->
+                    SettingCard(
+                        icon = MaterialSymbols.Rounded.Public,
+                        title = stringResource(R.string.memory_sync_restore_title),
+                        summary = stringResource(R.string.memory_sync_restore_summary),
+                        shape = shape,
+                        onClick = syncRestore,
+                    )
+                }
             }
         }
     }

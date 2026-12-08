@@ -31,9 +31,14 @@ class SlashEntry(val name: String, val description: String)
 
 object SlashCommands {
     private const val PREFIX = "/"
-    private const val MAX_SUGGESTIONS = 4
+    private const val MAX_SUGGESTIONS = 6
     const val COMPACT = "compact"
     const val REVERT = "revert"
+    const val SEARCH = "search"
+    const val DEEP = "deep"
+    const val CODE = "code"
+    const val SUMMARY = "summary"
+    const val TRANSLATE = "translate"
 
     fun matches(text: String, entries: List<SlashEntry>): List<SlashEntry> {
         if (!text.startsWith(PREFIX) || text.any(Char::isWhitespace)) return emptyList()
@@ -44,6 +49,24 @@ object SlashCommands {
     fun insertion(entry: SlashEntry): String = "$PREFIX${entry.name} "
 
     fun builtin(text: String): String? = text.trim().takeIf { it.startsWith(PREFIX) }?.drop(1)?.takeIf { it == COMPACT || it == REVERT }
+
+    fun expandPrompt(text: String): String {
+        val trimmed = text.trim()
+        if (!trimmed.startsWith(PREFIX)) return text
+        val space = trimmed.indexOf(' ')
+        if (space <= 1) return text
+        val cmd = trimmed.substring(1, space).lowercase()
+        val body = trimmed.substring(space + 1).trim()
+        if (body.isEmpty()) return text
+        return when (cmd) {
+            SEARCH -> "Search the web for current, verified information with clickable sources: $body"
+            DEEP -> "Perform a deep, structured multi-source analysis with citations and key takeaways on: $body"
+            CODE -> "Provide clean, production-ready code with brief explanation and edge-case handling for: $body"
+            SUMMARY -> "Summarize concisely into clear bullet points and key action items:\n\n$body"
+            TRANSLATE -> "Translate naturally while preserving tone, formatting, and terminology:\n\n$body"
+            else -> text
+        }
+    }
 }
 
 @Composable
@@ -55,6 +78,11 @@ fun rememberSlashSkills(): List<SlashEntry> {
 
 @Composable
 fun rememberSlashCommands(): List<SlashEntry> = listOf(
+    SlashEntry(SlashCommands.SEARCH, stringResource(R.string.slash_search_description)),
+    SlashEntry(SlashCommands.DEEP, stringResource(R.string.slash_deep_description)),
+    SlashEntry(SlashCommands.CODE, stringResource(R.string.slash_code_description)),
+    SlashEntry(SlashCommands.SUMMARY, stringResource(R.string.slash_summary_description)),
+    SlashEntry(SlashCommands.TRANSLATE, stringResource(R.string.slash_translate_description)),
     SlashEntry(SlashCommands.COMPACT, stringResource(R.string.slash_compact_description)),
     SlashEntry(SlashCommands.REVERT, stringResource(R.string.slash_revert_description)),
 ) + rememberSlashSkills()

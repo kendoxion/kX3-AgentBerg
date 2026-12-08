@@ -3,3 +3,9 @@
 -keep class org.scilab.forge.jlatexmath.** { *; }
 -keep class ru.noties.jlatexmath.** { *; }
 -keep class com.kendoxion.kx3ag.tools.phone.PhoneScriptBridge { public *; }
+-keep class com.kendoxion.kx3ag.net.GatewaySession { *; }
+-keep class com.kendoxion.kx3ag.net.GatewayUser { *; }
+-keep class com.kendoxion.kx3ag.net.GatewayConfig { *; }
+-keep class com.kendoxion.kx3ag.net.CloudSyncSnapshot { *; }
+-keep class com.kendoxion.kx3ag.data.memory.ExportedMemory { *; }
+-keep class com.kendoxion.kx3ag.data.memory.MemoryArchivePayload { *; }

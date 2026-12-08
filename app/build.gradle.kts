@@ -27,6 +27,18 @@ android {
         ndk { abiFilters += "arm64-v8a" }
     }
 
+    flavorDimensions += "edition"
+    productFlavors {
+        create("full") {
+            dimension = "edition"
+        }
+        create("lite") {
+            dimension = "edition"
+            applicationIdSuffix = ".lite"
+            versionNameSuffix = "-lite"
+        }
+    }
+
     signingConfigs {
         create("release") {
             if (signingProperties.isNotEmpty()) {

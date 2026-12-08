@@ -1276,4 +1276,23 @@
     <string name="cloud_backend_disconnected_toast">Disconnected from Kx3AG Cloud</string>
     <string name="cloud_backend_hybrid_note">Hybrid mode: your own BYOK providers and local servers (Ollama, LM Studio) continue working alongside Kx3AG Cloud.</string>
     <string name="api_format_perplexity">Perplexity Sonar</string>
+    <string name="slash_search_description">Search the web with verified sources</string>
+    <string name="slash_deep_description">Deep multi-source analysis with citations</string>
+    <string name="slash_code_description">Production-ready code with edge-case handling</string>
+    <string name="slash_summary_description">Concise summary and key bullet points</string>
+    <string name="slash_translate_description">Natural translation preserving formatting</string>
+    <string name="memory_backup_section">Backup &amp; Cloud Sync</string>
+    <string name="memory_export_title">Export memories (.zip)</string>
+    <string name="memory_export_summary">Save all instant and long-term memories as Markdown + JSON archive in Downloads/Kx3AG</string>
+    <string name="memory_import_title">Import memories (.zip / .json)</string>
+    <string name="memory_import_summary">Restore memories from a Kx3AG backup archive</string>
+    <string name="memory_sync_upload_title">Upload encrypted sync to Kx3AG Cloud</string>
+    <string name="memory_sync_upload_summary">AES-256-GCM end-to-end encrypted snapshot stored on your backend</string>
+    <string name="memory_sync_restore_title">Restore encrypted sync from Kx3AG Cloud</string>
+    <string name="memory_sync_restore_summary">Download and decrypt your latest memory snapshot</string>
+    <string name="memory_export_done">Saved backup to %1$s</string>
+    <string name="memory_import_done">Imported %1$d memories</string>
+    <string name="memory_sync_upload_done">Encrypted memory snapshot uploaded</string>
+    <string name="memory_sync_not_connected">Connect Kx3AG Cloud Backend in Settings > Network first</string>
+    <string name="memory_backup_failed">Memory backup operation failed</string>
 </resources>

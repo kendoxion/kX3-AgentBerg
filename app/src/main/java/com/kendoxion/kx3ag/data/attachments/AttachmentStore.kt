@@ -112,6 +112,11 @@ class AttachmentStore(
             !attachment.forModel || !file.exists() -> null
             attachment.isImage -> AttachmentContent.Image("data:${attachment.mimeType};base64," + Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
             attachment.isText && file.length() <= MAX_INLINE_TEXT_BYTES -> AttachmentContent.Text(attachment.name, file.readText())
+            DocumentTextExtractor.supports(attachment.name, attachment.mimeType) -> {
+                val extracted = DocumentTextExtractor.extract(file, attachment.name, attachment.mimeType)
+                if (extracted != null) AttachmentContent.Text(attachment.name, extracted)
+                else AttachmentContent.Stored(attachment.name, attachment.mimeType, file.length(), file.absolutePath)
+            }
             else -> AttachmentContent.Stored(attachment.name, attachment.mimeType, file.length(), file.absolutePath)
         }
     }

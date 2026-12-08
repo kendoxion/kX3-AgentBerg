@@ -1278,4 +1278,23 @@
     <string name="cloud_backend_disconnected_toast">Отключено от Kx3AG Cloud</string>
     <string name="cloud_backend_hybrid_note">Гибридный режим: ваши собственные BYOK-ключи и локальные модели (Ollama, LM Studio) продолжают работать вместе с Kx3AG Cloud.</string>
     <string name="api_format_perplexity">Perplexity Sonar</string>
+    <string name="slash_search_description">Поиск в интернете с проверенными источниками</string>
+    <string name="slash_deep_description">Глубокий анализ с цитатами и выводами</string>
+    <string name="slash_code_description">Чистый рабочий код с учётом крайних случаев</string>
+    <string name="slash_summary_description">Краткая выжимка и ключевые пункты</string>
+    <string name="slash_translate_description">Естественный перевод с сохранением стиля</string>
+    <string name="memory_backup_section">Резервные копии и облачный синк</string>
+    <string name="memory_export_title">Экспорт памяти (.zip)</string>
+    <string name="memory_export_summary">Сохранить всю память в архив Markdown + JSON в Downloads/Kx3AG</string>
+    <string name="memory_import_title">Импорт памяти (.zip / .json)</string>
+    <string name="memory_import_summary">Восстановить память из резервной копии Kx3AG</string>
+    <string name="memory_sync_upload_title">Выгрузить E2EE-синк в Kx3AG Cloud</string>
+    <string name="memory_sync_upload_summary">Зашифрованный (AES-256-GCM) снимок памяти на вашем бэкенде</string>
+    <string name="memory_sync_restore_title">Восстановить E2EE-синк из Kx3AG Cloud</string>
+    <string name="memory_sync_restore_summary">Скачать и расшифровать последний снимок памяти</string>
+    <string name="memory_export_done">Бэкап сохранён: %1$s</string>
+    <string name="memory_import_done">Импортировано записей памяти: %1$d</string>
+    <string name="memory_sync_upload_done">Зашифрованный снимок памяти загружен в облако</string>
+    <string name="memory_sync_not_connected">Сначала подключите Kx3AG Cloud в Настройки > Сеть</string>
+    <string name="memory_backup_failed">Ошибка операции резервного копирования</string>
 </resources>

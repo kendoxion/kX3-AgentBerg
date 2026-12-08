@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Add
 import com.composables.icons.materialsymbols.rounded.Open_in_new
+import com.composables.icons.materialsymbols.rounded.Screenshot
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.AppContainer
 import com.kendoxion.kx3ag.R
@@ -220,6 +221,8 @@ fun AssistantOverlay(
             ) { chrome ->
                 OverlayHeader(
                     agentName = state.agentName,
+                    onScreenshot = attachScreenshot,
+                    capturing = capturing,
                     onOpenInApp = {
                         viewModel.saveDraft(input)
                         onOpenInApp(state.chatId)
@@ -321,15 +324,20 @@ private fun ColumnScope.Conversation(content: @Composable BoxScope.() -> Unit) {
 @Composable
 private fun OverlayHeader(
     agentName: String,
+    onScreenshot: () -> Unit,
+    capturing: Boolean,
     onOpenInApp: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         modifier = modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp),
     ) {
         Text(agentName, style = MaterialTheme.typography.titleLargeEmphasized, modifier = Modifier.weight(1f))
+        IconButton(onClick = onScreenshot, enabled = !capturing, shapes = IconButtonDefaults.shapes()) {
+            Icon(MaterialSymbols.Rounded.Screenshot, contentDescription = stringResource(R.string.overlay_screenshot))
+        }
         IconButton(onClick = onOpenInApp, shapes = IconButtonDefaults.shapes()) {
             Icon(MaterialSymbols.Rounded.Open_in_new, contentDescription = stringResource(R.string.overlay_open_in_app))
         }

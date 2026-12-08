@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <!-- Lite edition removes the AccessibilityService declaration to avoid Play Protect sideload blocks -->
+    <application>
+        <service
+            android:name=".system.control.PhoneControlService"
+            tools:node="remove" />
+    </application>
+</manifest>

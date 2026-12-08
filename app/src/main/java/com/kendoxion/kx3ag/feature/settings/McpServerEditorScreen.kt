@@ -3,9 +3,11 @@ package com.kendoxion.kx3ag.feature.settings
 import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ButtonDefaults
@@ -26,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
@@ -86,6 +89,16 @@ fun McpServerEditorScreen(serverId: String?, onDone: () -> Unit) {
     ) { padding ->
         val current = form ?: return@SettingsScaffold
         Column(Modifier.settingsPage(padding), verticalArrangement = Arrangement.spacedBy(EDITOR_GROUP_GAP)) {
+            if (current.isNew) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MCP_PRESETS.forEach { (presetName, presetUrl) ->
+                        AssistChip(
+                            onClick = { viewModel.edit { it.copy(name = presetName, url = presetUrl) } },
+                            label = { Text(presetName) },
+                        )
+                    }
+                }
+            }
             CardGroup {
                 card { shape ->
                     FieldsCard(shape) {
@@ -226,3 +239,9 @@ private fun SignInStatus.serverIdOrNull(): String? = when (this) {
     is SignInStatus.InProgress -> serverId
     is SignInStatus.Failed -> serverId
 }
+
+private val MCP_PRESETS = listOf(
+    "GitHub MCP" to "https://api.githubcopilot.com/mcp/",
+    "Context7" to "https://mcp.context7.com/mcp",
+    "DeepWiki" to "https://mcp.deepwiki.com/mcp",
+)

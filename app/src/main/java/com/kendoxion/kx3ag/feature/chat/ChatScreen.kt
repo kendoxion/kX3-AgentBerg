@@ -401,7 +401,7 @@ fun ChatScreen(
                                             } else {
                                                 if (!state.isStreaming) sendEntrance.arm()
                                                 sendCount++
-                                                viewModel.send(input)
+                                                viewModel.send(SlashCommands.expandPrompt(input))
                                                 updateInput("")
                                             }
                                         },
