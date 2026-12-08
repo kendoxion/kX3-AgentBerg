@@ -11,7 +11,7 @@ Vendor glyphs in `app/src/main/res/drawable/ic_vendor_*.xml` are monochrome trac
 
 # Cursors
 
-- [Bibata Cursor](https://github.com/ful1e5/Bibata_Cursor) (GPL-3.0, Copyright (c) ful1e5): the Modern and Original arrow outlines (`left_ptr`) and their hotspot, drawn by the phone use overlay in `app/src/main/java/dev/huecoder/md3agent/feature/phoneuse/CursorShapes.kt`
+- [Bibata Cursor](https://github.com/ful1e5/Bibata_Cursor) (GPL-3.0, Copyright (c) ful1e5): the Modern and Original arrow outlines (`left_ptr`) and their hotspot, drawn by the phone use overlay in `app/src/main/java/com/kendoxion/kx3ag/feature/phoneuse/CursorShapes.kt`
 
 # Sounds
 
@@ -28,7 +28,7 @@ Vendor glyphs in `app/src/main/res/drawable/ic_vendor_*.xml` are monochrome trac
 
 # Native binaries
 
-- [PRoot](https://github.com/proot-me/proot) (GPL-2.0-or-later, Copyright (C) 2015 STMicroelectronics), [talloc](https://talloc.samba.org) (LGPL-3.0-or-later) and [libandroid-shmem](https://github.com/termux/libandroid-shmem) (BSD-3-Clause), prebuilt for aarch64 Android as packaged by [Termux](https://github.com/termux/termux-packages): `libproot.so`, `libproot-loader.so`, `libtalloc.so` and `libandroid-shmem.so` in `app/src/main/jniLibs/arm64-v8a/`, started by the Linux shell in `app/src/main/java/dev/huecoder/md3agent/system/shell/LinuxShell.kt` as separate processes
+- [PRoot](https://github.com/proot-me/proot) (GPL-2.0-or-later, Copyright (C) 2015 STMicroelectronics), [talloc](https://talloc.samba.org) (LGPL-3.0-or-later) and [libandroid-shmem](https://github.com/termux/libandroid-shmem) (BSD-3-Clause), prebuilt for aarch64 Android as packaged by [Termux](https://github.com/termux/termux-packages): `libproot.so`, `libproot-loader.so`, `libtalloc.so` and `libandroid-shmem.so` in `app/src/main/jniLibs/arm64-v8a/`, started by the Linux shell in `app/src/main/java/com/kendoxion/kx3ag/system/shell/LinuxShell.kt` as separate processes
 
 # Agent design
 
