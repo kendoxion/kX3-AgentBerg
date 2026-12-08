@@ -15,14 +15,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LocalContentColor
@@ -100,6 +102,14 @@ fun AssistantSheet(
         onDismissed()
     }
 
+    LaunchedEffect(draggable, keyboard, density) {
+        snapshotFlow { keyboard.getBottom(density) > 0 }.collect { imeVisible ->
+            if (imeVisible && hasOpened && draggable.targetValue == SheetValue.Compact) {
+                draggable.animateTo(SheetValue.Half, settleSpec)
+            }
+        }
+    }
+
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val windowHeight = constraints.maxHeight.toFloat()
         val compactHeight = compactContentHeight?.let { with(density) { it.toPx() } }
@@ -161,7 +171,7 @@ fun AssistantSheet(
                         val placeable = measurable.measure(constraints.copy(maxHeight = (constraints.maxHeight - inset).coerceAtLeast(0), minHeight = 0))
                         layout(placeable.width, constraints.maxHeight) { placeable.place(0, inset) }
                     }
-                    .navigationBarsPadding(),
+                    .windowInsetsPadding(WindowInsets.navigationBars.exclude(WindowInsets.ime)),
             ) {
                 Box(Modifier.align(Alignment.CenterHorizontally).collapsing(chrome)) { SheetHandle() }
                 CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {

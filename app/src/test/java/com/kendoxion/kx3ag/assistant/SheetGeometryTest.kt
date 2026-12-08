@@ -89,4 +89,13 @@ class SheetGeometryTest {
         assertEquals(1f, panel.openness(0f), 0f)
         assertEquals(0.45f, panel.openness(panel.halfOffset), 0.001f)
     }
+
+    @Test
+    fun `dismissing the keyboard restores the exact resting sheet top without leftover gap`() {
+        val before = compact.top(compact.halfOffset, keyboard = 0f)
+        val lifted = compact.top(compact.halfOffset, keyboard = 780f)
+        val after = compact.top(compact.halfOffset, keyboard = 0f)
+        assertTrue(lifted < before)
+        assertEquals(before, after, 0f)
+    }
 }

@@ -281,6 +281,7 @@ fun AssistantOverlay(
                         onPasteImages = viewModel::attach,
                         dictation = dictation,
                         focusRequester = focusRequester,
+                        enterToSend = state.enterToSend,
                         modifier = composerModifier,
                     )
                 }

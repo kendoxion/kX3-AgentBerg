@@ -377,8 +377,7 @@ private fun AddSkillSheet(
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = SHEET_PADDING)
-                    .navigationBarsPadding()
-                    .imePadding(),
+                    .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
             Text(stringResource(R.string.skills_add_title), style = MaterialTheme.typography.titleLargeEmphasized)

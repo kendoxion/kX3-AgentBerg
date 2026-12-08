@@ -2,9 +2,13 @@ package com.kendoxion.kx3ag.feature.home
 
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.clearText
@@ -118,7 +122,7 @@ private fun SearchLeadingIcon(bar: SearchBarState, onBack: () -> Unit) {
 
 @Composable
 private fun RecentSearches(recent: List<String>, onPick: (String) -> Unit, onForget: (String) -> Unit) {
-    LazyColumn(Modifier.imePadding()) {
+    LazyColumn(Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))) {
         items(recent, key = { it }) { query ->
             ListItem(
                 onClick = { onPick(query) },
@@ -138,7 +142,7 @@ private fun SearchResultsList(results: SearchResults, onChat: (String) -> Unit, 
     val highlight = SpanStyle(fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
     LazyColumn(
         contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-        modifier = Modifier.imePadding(),
+        modifier = Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
     ) {
         if (results.chats.isNotEmpty()) {
             item(key = "chats-header") { SectionHeader(stringResource(R.string.home_search_section_chats), topPadding = 8.dp) }

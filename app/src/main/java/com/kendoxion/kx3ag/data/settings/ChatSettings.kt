@@ -8,6 +8,7 @@ data class ChatSettings(
     val showContext: Boolean = false,
     val autoTitle: Boolean = true,
     val autoRetry: Boolean = false,
+    val enterToSend: Boolean = false,
     val blockIncognitoScreenshots: Boolean = false,
     val attachMenu: AttachMenuStyle = AttachMenuStyle.COMPACT,
     val imageQuality: ImageQuality = ImageQuality.BALANCED,

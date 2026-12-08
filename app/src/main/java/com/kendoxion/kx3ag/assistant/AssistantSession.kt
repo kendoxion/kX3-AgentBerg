@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Build
 import android.os.Bundle
 import android.service.voice.VoiceInteractionSession
 import android.view.Gravity
@@ -15,6 +16,7 @@ import android.widget.FrameLayout
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -121,12 +123,19 @@ class AssistantSession(context: Context) :
             WindowCompat.setDecorFitsSystemWindows(sessionWindow, false)
             sessionWindow.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
             sessionWindow.setGravity(Gravity.FILL)
-            sessionWindow.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-            sessionWindow.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
+            sessionWindow.clearFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+            @Suppress("DEPRECATION")
+            val softInputMode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
+            } else {
+                WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            }
+            sessionWindow.setSoftInputMode(softInputMode)
             sessionWindow.decorView.let { decor ->
                 decor.setViewTreeLifecycleOwner(this)
                 decor.setViewTreeViewModelStoreOwner(this)
                 decor.setViewTreeSavedStateRegistryOwner(this)
+                ViewCompat.requestApplyInsets(decor)
             }
         }
     }

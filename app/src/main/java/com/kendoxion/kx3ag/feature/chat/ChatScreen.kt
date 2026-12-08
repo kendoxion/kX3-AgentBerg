@@ -27,12 +27,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imeNestedScroll
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -304,10 +310,23 @@ fun ChatScreen(
                     }
                     Scaffold(
                         topBar = { if (!compactHeader) topBar(Modifier) },
-                        snackbarHost = { SnackbarHost(snackbarHost) },
-                        contentWindowInsets = if (compactHeader) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                        snackbarHost = {
+                            SnackbarHost(
+                                snackbarHost,
+                                Modifier.windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime)),
+                            )
+                        },
+                        contentWindowInsets = if (compactHeader) WindowInsets(0) else WindowInsets.statusBars,
                     ) { padding ->
-                        Box(Modifier.fillMaxSize().padding(top = padding.calculateTopPadding()).imePadding().knockoutArea(knockout)) {
+                        val topInset = padding.calculateTopPadding()
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .padding(top = topInset)
+                                .consumeWindowInsets(PaddingValues(top = topInset))
+                                .windowInsetsPadding(WindowInsets.navigationBars.union(WindowInsets.ime))
+                                .knockoutArea(knockout),
+                        ) {
                             val isEmpty = state.messages.isEmpty()
                             if (!isEmpty) {
                                 MessageList(
@@ -353,7 +372,6 @@ fun ChatScreen(
                                 .onSizeChanged { composerHeight = with(density) { it.height.toDp() } }
                                 .knockoutObstacle(knockout, COMPOSER_OBSTACLE)
                                 .background(MaterialTheme.colorScheme.surface)
-                                .navigationBarsPadding()
                                 .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
                             val asked = prompt
                             if (asked != null) {
@@ -404,6 +422,7 @@ fun ChatScreen(
                                         dictation = dictation,
                                         focusRequester = composerFocus,
                                         onLetterTyped = typingAttention::onLetter,
+                                        enterToSend = state.enterToSend,
                                     )
                                 }
                             }
@@ -459,6 +478,7 @@ fun ChatScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MessageList(
     messages: List<ChatItem>,
@@ -547,7 +567,7 @@ fun MessageList(
         LazyColumn(
             state = listState,
             reverseLayout = true,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().imeNestedScroll(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = bottomPadding),
             verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.Bottom),
         ) {

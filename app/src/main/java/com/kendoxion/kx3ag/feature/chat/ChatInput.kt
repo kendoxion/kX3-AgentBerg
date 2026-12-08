@@ -43,6 +43,7 @@ import androidx.compose.foundation.content.consume
 import androidx.compose.foundation.content.contentReceiver
 import androidx.compose.foundation.content.hasMediaType
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -80,6 +81,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -125,6 +127,7 @@ fun ChatInput(
     steerable: Boolean = false,
     skills: List<SlashEntry> = emptyList(),
     queue: QueueControls? = null,
+    enterToSend: Boolean = false,
 ) {
     val haptics = rememberHaptics()
     val slashMatches = SlashCommands.matches(text, skills)
@@ -210,6 +213,13 @@ fun ChatInput(
                     onLineCount = { lines, laidOut -> wrappedAt = ComposerStacking.wrappedAfter(wrappedAt, laidOut, lines) },
                     onLetterTyped = onLetterTyped,
                     onPasteImages = onPasteImages,
+                    enterToSend = enterToSend,
+                    canSend = canSend && !isDictating,
+                    onSend = {
+                        haptics.confirm()
+                        sentText = QuoteMarks.plain(text).ifBlank { null }
+                        onSend()
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 sentText?.let { SentTextFade(it, onFaded = { sentText = null }) }
@@ -317,6 +327,9 @@ private fun MessageField(
     onLineCount: (lineCount: Int, laidOutText: String) -> Unit,
     onLetterTyped: (Offset) -> Unit,
     onPasteImages: ((List<Uri>) -> Unit)?,
+    enterToSend: Boolean,
+    canSend: Boolean,
+    onSend: () -> Unit,
     modifier: Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -325,6 +338,8 @@ private fun MessageField(
     val field = rememberTextFieldState(text)
     val latestText by rememberUpdatedState(text)
     val latestOnTextChange by rememberUpdatedState(onTextChange)
+    val latestCanSend by rememberUpdatedState(canSend)
+    val latestOnSend by rememberUpdatedState(onSend)
     val reportEdits = remember {
         InputTransformation {
             val before = originalText.toString()
@@ -356,7 +371,17 @@ private fun MessageField(
         lineLimits = TextFieldLineLimits.MultiLine(maxHeightInLines = MAX_VISIBLE_LINES),
         scrollState = scroll,
         cursorBrush = SolidColor(colors.primary),
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        keyboardOptions = KeyboardOptions(
+            capitalization = KeyboardCapitalization.Sentences,
+            imeAction = if (enterToSend) ImeAction.Send else ImeAction.Default,
+        ),
+        onKeyboardAction = if (enterToSend) {
+            KeyboardActionHandler {
+                if (latestCanSend) latestOnSend()
+            }
+        } else {
+            null
+        },
         onTextLayout = { layout ->
             layout()?.let { result ->
                 layoutResult = result

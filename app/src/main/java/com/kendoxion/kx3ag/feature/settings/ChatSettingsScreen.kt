@@ -22,6 +22,7 @@ import com.composables.icons.materialsymbols.rounded.Numbers
 import com.composables.icons.materialsymbols.rounded.Pie_chart
 import com.composables.icons.materialsymbols.rounded.Web_asset
 import com.composables.icons.materialsymbols.rounded.Compress
+import com.composables.icons.materialsymbols.rounded.Send
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.feature.chat.TokenText
 import com.kendoxion.kx3ag.data.settings.AttachMenuStyle
@@ -160,6 +161,16 @@ fun ChatSettingsScreen(onBack: () -> Unit) {
 
             SectionHeader(stringResource(R.string.chat_settings_section_input))
             CardGroup {
+                card { shape ->
+                    SwitchCard(
+                        icon = MaterialSymbols.Rounded.Send,
+                        title = stringResource(R.string.chat_settings_enter_to_send),
+                        summary = stringResource(R.string.chat_settings_enter_to_send_summary),
+                        checked = current.chat.enterToSend,
+                        onCheckedChange = { value -> viewModel.updateChat { it.copy(enterToSend = value) } },
+                        shape = shape,
+                    )
+                }
                 card { shape ->
                     MenuCard(
                         icon = MaterialSymbols.Rounded.Attach_file,

@@ -1259,4 +1259,6 @@
     <string name="overlay_screenshot">Снимок</string>
     <string name="overlay_screenshot_failed">Не удалось сделать снимок экрана: %1$s</string>
     <string name="overlay_screenshot_no_phone_control">Управление телефоном выключено. Включите его в Настройки > Специальные возможности.</string>
+    <string name="chat_settings_enter_to_send">Отправка по Enter</string>
+    <string name="chat_settings_enter_to_send_summary">Клавиша Enter отправляет сообщение вместо переноса строки</string>
 </resources>

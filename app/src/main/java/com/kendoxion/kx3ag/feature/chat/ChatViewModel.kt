@@ -97,6 +97,7 @@ data class ChatUiState(
     val focusItemId: String? = null,
     val incognito: Boolean = false,
     val blockScreenshots: Boolean = false,
+    val enterToSend: Boolean = false,
     val compactSuggestAt: Int = 0,
     val isCompacting: Boolean = false,
     val canSpeak: Boolean = false,
@@ -389,6 +390,7 @@ class ChatViewModel(
         contextDisplay = chat.contextDisplay,
         typing = chat.typing,
         blockScreenshots = chat.blockIncognitoScreenshots,
+        enterToSend = chat.enterToSend,
         compactSuggestAt = chat.compactSuggestAt,
     )
 
