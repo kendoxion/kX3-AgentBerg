@@ -716,8 +716,8 @@
     <string name="chat_tool_diagram">Схема %1$s</string>
     <string name="tools_show_diagram_title">Показать схему</string>
     <string name="tools_show_diagram_summary">Рисует планы и процессы блоками со стрелками</string>
-    <string name="phone_control_label">Управление телефоном Kx3AG</string>
-    <string name="phone_control_description">Позволяет ассистенту Kx3AG читать экран, нажимать, вводить текст и листать по вашей просьбе. Каждое действие требует подтверждения, если вы не разрешили его в настройках инструментов. С экрана ничего не уходит с телефона, кроме того что отправляется выбранной вами модели.</string>
+    <string name="phone_control_label">Управление телефоном InvokerKX3</string>
+    <string name="phone_control_description">Позволяет ассистенту InvokerKX3 читать экран, нажимать, вводить текст и листать по вашей просьбе. Каждое действие требует подтверждения, если вы не разрешили его в настройках инструментов. С экрана ничего не уходит с телефона, кроме того что отправляется выбранной вами модели.</string>
     <string name="permission_phone_control">Управление телефоном</string>
     <string name="permission_phone_control_summary">Служба специальных возможностей, чтобы ассистент читал экран и нажимал за вас</string>
     <string name="tools_category_phone">Управление телефоном</string>
@@ -1261,10 +1261,10 @@
     <string name="overlay_screenshot_no_phone_control">Управление телефоном выключено. Включите его в Настройки > Специальные возможности.</string>
     <string name="chat_settings_enter_to_send">Отправка по Enter</string>
     <string name="chat_settings_enter_to_send_summary">Клавиша Enter отправляет сообщение вместо переноса строки</string>
-    <string name="cloud_backend_section">Облачный бэкенд Kx3AG</string>
-    <string name="cloud_backend_title">Использовать шлюз Kx3AG Cloud</string>
-    <string name="cloud_backend_summary">Хранит все API-ключи строго на сервере (Cloudflare Workers) с JWT-авторизацией и квотами</string>
-    <string name="cloud_backend_connected_summary">Подключено (%1$s) · Дневная квота: %2$d токенов</string>
+    <string name="cloud_backend_section">Режим InvokerKX3: God Mode / GrandMaster</string>
+    <string name="cloud_backend_title">God Mode (Облачный бэкенд)</string>
+    <string name="cloud_backend_summary">ВЫКЛ = GrandMaster (свои API-ключи на телефоне). ВКЛ = God Mode (Cloudflare Workers 24/7, ПК не нужен)</string>
+    <string name="cloud_backend_connected_summary">God Mode активен (%1$s) · Квота: %2$d токенов/день</string>
     <string name="cloud_backend_search_title">Веб-поиск через бэкенд</string>
     <string name="cloud_backend_search_summary">Автоматически направляет web_search через /v1/search без ключей на телефоне</string>
     <string name="cloud_backend_url">Адрес шлюза</string>
@@ -1297,4 +1297,9 @@
     <string name="memory_sync_upload_done">Зашифрованный снимок памяти загружен в облако</string>
     <string name="memory_sync_not_connected">Сначала подключите Kx3AG Cloud в Настройки > Сеть</string>
     <string name="memory_backup_failed">Ошибка операции резервного копирования</string>
+    <string name="engine_mode_god_short">God Mode</string>
+    <string name="engine_mode_grandmaster_short">GrandMaster</string>
+    <string name="engine_mode_switched_god">Включён God Mode (облачный бэкенд)</string>
+    <string name="engine_mode_switched_grandmaster">Включён GrandMaster (свои API-ключи)</string>
+    <string name="engine_mode_setup_needed">Укажите URL и ключ доступа бэкенда в Настройки > Сеть, чтобы включить God Mode</string>
 </resources>

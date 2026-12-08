@@ -1,11 +1,12 @@
 <h1 align="center">
-  <img src="docs/header.svg" alt="Kx3AG" width="560">
+  <img src="docs/invoker-icon.png" alt="InvokerKX3" width="96"><br>
+  InvokerKX3
 </h1>
 
 <p align="center">
-  Open-source AI Agent System for Android (Material 3 Expressive, Kotlin + Jetpack Compose).<br>
-  Summon it by gesture, connect via your zero-secrets Cloudflare Backend Gateway or bring your own API key,<br>
-  search live with Perplexity Sonar, read the screen, parse documents, and operate your phone.
+  Hybrid AI Agent System for Android (Material 3 Expressive, Kotlin + Jetpack Compose).<br>
+  Switch between <strong>God Mode</strong> (24/7 Cloudflare Workers Backend — zero keys in APK, no PC needed)<br>
+  and <strong>GrandMaster</strong> (your own API keys / BYOK), with Perplexity Sonar, screen control, and MCP.
 </p>
 
 <p align="center">
@@ -75,8 +76,8 @@ Ask it to search the live web with clickable sources, inspect your screen in 1 t
 ## Install
 
 Download from the [latest release](https://github.com/kendoxion/kX3-AgentBerg/releases/latest):
-- **`Kx3AG.apk`** (`com.kendoxion.kx3ag`) — Full edition (all tools, Python 3.13, accessibility phone control).
-- **`Kx3AG-lite.apk`** (`com.kendoxion.kx3ag.lite`) — Lite edition without the `AccessibilityService` declaration (Play Protect friendly).
+- **`InvokerKX3.apk`** (`com.kendoxion.kx3ag`) — Full unrestricted edition (all tools, Python 3.13, accessibility phone control, God Mode + GrandMaster).
+- **`InvokerKX3-lite.apk`** (`com.kendoxion.kx3ag.lite`) — Lite edition without the `AccessibilityService` declaration (Play Protect friendly).
 - **`source.code.zip`** — Clean source snapshot.
 
 Needs Android 10 or newer (`arm64-v8a`).

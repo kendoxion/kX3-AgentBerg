@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "Kx3AG"
+rootProject.name = "InvokerKX3"
 include(":app")

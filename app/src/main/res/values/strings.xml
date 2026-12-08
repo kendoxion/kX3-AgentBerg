@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Kx3AG</string>
+    <string name="app_name" translatable="false">InvokerKX3</string>
     <string name="settings_title">Settings</string>
     <string name="settings_section_assistant">Assistant</string>
     <string name="settings_section_chat">Chat</string>
@@ -724,8 +724,8 @@
     <string name="chat_tool_diagram">Diagram %1$s</string>
     <string name="tools_show_diagram_title">Show a diagram</string>
     <string name="tools_show_diagram_summary">Draws plans and processes as blocks with arrows</string>
-    <string name="phone_control_label">Kx3AG phone control</string>
-    <string name="phone_control_description">Lets the Kx3AG assistant read the screen and tap, type and scroll for you when you ask it to. Every action asks for your approval unless you allow it in the tool settings. Nothing from the screen leaves the phone except what is sent to your chosen model.</string>
+    <string name="phone_control_label">InvokerKX3 phone control</string>
+    <string name="phone_control_description">Lets the InvokerKX3 assistant read the screen and tap, type and scroll for you when you ask it to. Every action asks for your approval unless you allow it in the tool settings. Nothing from the screen leaves the phone except what is sent to your chosen model.</string>
     <string name="permission_phone_control">Phone control</string>
     <string name="permission_phone_control_summary">Accessibility service so the assistant can read the screen and tap for you</string>
     <string name="tools_category_phone">Phone control</string>
@@ -1259,10 +1259,10 @@
     <string name="overlay_screenshot_no_phone_control">Phone control is off. Turn it on in Settings > Accessibility.</string>
     <string name="chat_settings_enter_to_send">Send with Enter</string>
     <string name="chat_settings_enter_to_send_summary">Pressing Enter sends the message instead of inserting a new line</string>
-    <string name="cloud_backend_section">Kx3AG Cloud Backend</string>
-    <string name="cloud_backend_title">Use Kx3AG Cloud Gateway</string>
-    <string name="cloud_backend_summary">Keep API keys securely on your Cloudflare Worker backend with JWT auth and quotas</string>
-    <string name="cloud_backend_connected_summary">Connected as %1$s · Daily quota: %2$d tokens</string>
+    <string name="cloud_backend_section">InvokerKX3 Mode: God Mode / GrandMaster</string>
+    <string name="cloud_backend_title">God Mode (Cloud Backend)</string>
+    <string name="cloud_backend_summary">OFF = GrandMaster (your own API keys on phone). ON = God Mode (Cloudflare Workers backend, no PC needed 24/7)</string>
+    <string name="cloud_backend_connected_summary">God Mode ON (%1$s) · Daily quota: %2$d tokens</string>
     <string name="cloud_backend_search_title">Proxy web search via backend</string>
     <string name="cloud_backend_search_summary">Automatically route web_search through /v1/search without keys on the phone</string>
     <string name="cloud_backend_url">Gateway URL</string>
@@ -1295,4 +1295,9 @@
     <string name="memory_sync_upload_done">Encrypted memory snapshot uploaded</string>
     <string name="memory_sync_not_connected">Connect Kx3AG Cloud Backend in Settings > Network first</string>
     <string name="memory_backup_failed">Memory backup operation failed</string>
+    <string name="engine_mode_god_short">God Mode</string>
+    <string name="engine_mode_grandmaster_short">GrandMaster</string>
+    <string name="engine_mode_switched_god">Switched to God Mode (Cloud Backend)</string>
+    <string name="engine_mode_switched_grandmaster">Switched to GrandMaster (Your API keys)</string>
+    <string name="engine_mode_setup_needed">Enter your Cloudflare Backend URL and access key in Settings > Network to enable God Mode</string>
 </resources>

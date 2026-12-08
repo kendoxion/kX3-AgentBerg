@@ -1,16 +1,23 @@
 package com.kendoxion.kx3ag.feature.home
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -18,7 +25,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
@@ -40,11 +49,19 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Bolt
 import com.composables.icons.materialsymbols.rounded.Close
+import com.composables.icons.materialsymbols.rounded.Key
 import com.composables.icons.materialsymbols.rounded.Menu
 import com.composables.icons.materialsymbols.rounded.Select_all
+import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
+import com.kendoxion.kx3ag.data.settings.EngineMode
+import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
+import com.kendoxion.kx3ag.data.settings.ModeSwitchResult
 import com.kendoxion.kx3ag.feature.models.ModelPickerSheet
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import com.kendoxion.kx3ag.ui.avatar.AgentLook
 import com.kendoxion.kx3ag.ui.components.BackButton
 import com.kendoxion.kx3ag.ui.components.appViewModel
@@ -67,6 +84,11 @@ fun HomeScreen(
     val snackbar = remember { SnackbarHostState() }
     val resources = LocalResources.current
     val context = LocalContext.current
+    val container = (context.applicationContext as App).container
+    val scope = rememberCoroutineScope()
+    val cloud by remember(container) { container.settings.settings.map { it.cloud } }
+        .collectAsStateWithLifecycle(initialValue = null)
+    val isGodMode = cloud?.isGodModeActive == true
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.import { context.contentResolver.openInputStream(uri) }
     }
@@ -127,6 +149,29 @@ fun HomeScreen(
                             Text(stringResource(R.string.home_empty_trash))
                         }
                     } else if (collection == null) {
+                        EngineModePill(
+                            isGodMode = isGodMode,
+                            onClick = {
+                                val target = if (isGodMode) EngineMode.GRANDMASTER else EngineMode.GOD_MODE
+                                scope.launch {
+                                    when (EngineModeSwitcher.switchTo(container.settings, target)) {
+                                        is ModeSwitchResult.Switched -> {
+                                            val msg = if (target == EngineMode.GOD_MODE) {
+                                                R.string.engine_mode_switched_god
+                                            } else {
+                                                R.string.engine_mode_switched_grandmaster
+                                            }
+                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                        }
+                                        ModeSwitchResult.NeedsBackendSetup -> {
+                                            Toast.makeText(context, R.string.engine_mode_setup_needed, Toast.LENGTH_LONG).show()
+                                            onOpenSettings()
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.padding(end = 4.dp),
+                        )
                         BarAction(MaterialSymbols.Rounded.Download, R.string.home_import) { importPicker.launch(arrayOf("*/*")) }
                         if (state.hasProvider) DefaultAgentButton(
                             look = AgentLook.of(state.agents.active),
@@ -195,6 +240,40 @@ fun HomeScreen(
 }
 
 private fun android.content.Context.shareArchive(file: com.kendoxion.kx3ag.data.files.ViewableFile) = shareFiles(listOf(file))
+
+@Composable
+private fun EngineModePill(
+    isGodMode: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (isGodMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
+    val contentColor = if (isGodMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = containerColor,
+        contentColor = contentColor,
+        modifier = modifier,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+        ) {
+            Icon(
+                imageVector = if (isGodMode) MaterialSymbols.Rounded.Bolt else MaterialSymbols.Rounded.Key,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(if (isGodMode) R.string.engine_mode_god_short else R.string.engine_mode_grandmaster_short),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+            )
+        }
+    }
+}
 
 private fun selectionActions(filter: ChatFilter): List<RowAction> = when (filter) {
     ChatFilter.Trash -> listOf(RowAction.RESTORE, RowAction.DELETE_FOREVER)

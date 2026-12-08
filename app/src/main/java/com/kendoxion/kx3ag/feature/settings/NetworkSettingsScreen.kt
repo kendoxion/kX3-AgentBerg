@@ -33,6 +33,9 @@ import com.composables.icons.materialsymbols.rounded.Search
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.CloudBackendSettings
+import com.kendoxion.kx3ag.data.settings.EngineMode
+import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
+import com.kendoxion.kx3ag.data.settings.ModeSwitchResult
 import com.kendoxion.kx3ag.data.settings.NetworkSettings
 import com.kendoxion.kx3ag.data.settings.SearchBackend
 import com.kendoxion.kx3ag.net.DohUrl
@@ -81,6 +84,7 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                 runCatching {
                     val session = container.gateway.exchangeAccessKey(url, key)
                     val updated = cloud.copy(
+                        mode = EngineMode.GOD_MODE,
                         enabled = true,
                         baseUrl = Kx3GatewayClient.normalizeUrl(url),
                         accessToken = session.accessToken,
@@ -91,7 +95,7 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                         dailyTokensUsed = session.user.dailyTokensUsed,
                     )
                     container.settings.updateCloud { updated }
-                    container.settings.upsertProvider(Kx3GatewayClient.managedProvider(updated.baseUrl, updated.accessToken))
+                    EngineModeSwitcher.switchTo(container.settings, EngineMode.GOD_MODE)
                     if (updated.routeSearchThroughBackend) {
                         container.settings.updateTools { tools ->
                             tools.copy(
@@ -116,9 +120,12 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
 
     val disconnectBackend: () -> Unit = {
         scope.launch {
-            container.settings.updateCloud { it.copy(enabled = false, accessToken = "", refreshToken = "", userLabel = "") }
+            container.settings.updateCloud {
+                it.copy(mode = EngineMode.GRANDMASTER, enabled = false, accessToken = "", refreshToken = "", userLabel = "")
+            }
             container.settings.deleteProvider(CloudBackendSettings.MANAGED_PROVIDER_ID)
-            cloud = cloud.copy(enabled = false, accessToken = "", refreshToken = "", userLabel = "")
+            EngineModeSwitcher.switchTo(container.settings, EngineMode.GRANDMASTER)
+            cloud = cloud.copy(mode = EngineMode.GRANDMASTER, enabled = false, accessToken = "", refreshToken = "", userLabel = "")
             Toast.makeText(context, context.getString(R.string.cloud_backend_disconnected_toast), Toast.LENGTH_SHORT).show()
         }
     }
@@ -134,15 +141,24 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                     SwitchCard(
                         icon = MaterialSymbols.Rounded.Public,
                         title = stringResource(R.string.cloud_backend_title),
-                        summary = if (cloud.isConnected) {
-                            stringResource(R.string.cloud_backend_connected_summary, cloud.userLabel.ifBlank { "member" }, cloud.dailyTokenQuota)
+                        summary = if (cloud.isGodModeActive) {
+                            stringResource(R.string.cloud_backend_connected_summary, cloud.userLabel.ifBlank { "owner" }, cloud.dailyTokenQuota)
                         } else {
                             stringResource(R.string.cloud_backend_summary)
                         },
-                        checked = cloud.enabled,
-                        onCheckedChange = { enabled ->
-                            cloud = cloud.copy(enabled = enabled)
-                            scope.launch { container.settings.updateCloud { it.copy(enabled = enabled) } }
+                        checked = cloud.isGodModeActive,
+                        onCheckedChange = { wantGodMode ->
+                            val target = if (wantGodMode) EngineMode.GOD_MODE else EngineMode.GRANDMASTER
+                            scope.launch {
+                                when (EngineModeSwitcher.switchTo(container.settings, target)) {
+                                    is ModeSwitchResult.Switched -> {
+                                        cloud = container.settings.current().cloud
+                                    }
+                                    ModeSwitchResult.NeedsBackendSetup -> {
+                                        Toast.makeText(context, R.string.engine_mode_setup_needed, Toast.LENGTH_SHORT).show()
+                                    }
+                                }
+                            }
                         },
                         shape = shape,
                     )

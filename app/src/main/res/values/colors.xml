@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#FF0E1428</color>
-    <color name="ic_launcher_body">#FF60A5FA</color>
+    <color name="ic_launcher_background">#FF120824</color>
+    <color name="ic_launcher_body">#FFC084FC</color>
     <color name="notification_accent">#FF60A5FA</color>
     <color name="notification_accent_ask">#FFF29900</color>
     <color name="notification_accent_done">#FF1E9E52</color>

@@ -103,24 +103,24 @@ jobs:
         if: always()
         run: rm -rf keystore
 
-      - name: Collect Kx3AG.apk and source.code.zip
+      - name: Collect InvokerKX3.apk and source.code.zip
         run: |
           mkdir -p dist
           if [ -f app/build/outputs/apk/full/release/app-full-release.apk ]; then
-            cp app/build/outputs/apk/full/release/app-full-release.apk dist/Kx3AG.apk
+            cp app/build/outputs/apk/full/release/app-full-release.apk dist/InvokerKX3.apk
           else
-            cp app/build/outputs/apk/release/app-release.apk dist/Kx3AG.apk
+            cp app/build/outputs/apk/release/app-release.apk dist/InvokerKX3.apk
           fi
           if [ -f app/build/outputs/apk/lite/release/app-lite-release.apk ]; then
-            cp app/build/outputs/apk/lite/release/app-lite-release.apk dist/Kx3AG-lite.apk
+            cp app/build/outputs/apk/lite/release/app-lite-release.apk dist/InvokerKX3-lite.apk
           fi
           git archive --format=zip --output=dist/source.code.zip HEAD
           ls -lh dist/
 
-      - name: Upload Kx3AG release artifacts
+      - name: Upload InvokerKX3 release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: Kx3AG-${{ env.APP_VERSION }}
+          name: InvokerKX3-${{ env.APP_VERSION }}
           path: dist/
           retention-days: 30
 
@@ -130,6 +130,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "Kx3AG $GITHUB_REF_NAME" \
-            --notes "Automated build of Kx3AG ($GITHUB_REF_NAME): signed Kx3AG.apk and source.code.zip." \
+            --title "InvokerKX3 $GITHUB_REF_NAME" \
+            --notes "Automated build of InvokerKX3 ($GITHUB_REF_NAME): signed InvokerKX3.apk, InvokerKX3-lite.apk, and source.code.zip." \
             --verify-tag
