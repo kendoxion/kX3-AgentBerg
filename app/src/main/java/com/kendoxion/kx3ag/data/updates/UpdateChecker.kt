@@ -1,5 +1,6 @@
 package com.kendoxion.kx3ag.data.updates
 
+import com.kendoxion.kx3ag.BuildConfig
 import com.kendoxion.kx3ag.net.HttpClientProvider
 import com.kendoxion.kx3ag.net.HttpStatusException
 import com.kendoxion.kx3ag.net.fetchText
@@ -20,6 +21,7 @@ sealed interface UpdateStatus {
 class UpdateChecker(
     private val http: HttpClientProvider,
     installedVersion: String,
+    private val preferLiteApk: Boolean = BuildConfig.FLAVOR == "lite",
     private val customUpdateUrl: suspend () -> String? = { null },
 ) {
     private val installed = AppVersion.parse(installedVersion)
@@ -39,7 +41,14 @@ class UpdateChecker(
         }
         val latest = AppVersion.parse(release.tag) ?: return UpdateStatus.Unreachable
         if (installed != null && latest <= installed) return UpdateStatus.UpToDate(latest.label)
-        val apk = release.assets.firstOrNull { it.name.endsWith(APK_SUFFIX) }?.downloadUrl
+        val apkAssets = release.assets.filter { it.name.endsWith(APK_SUFFIX, ignoreCase = true) }
+        val apk = (
+            if (preferLiteApk) {
+                apkAssets.firstOrNull { it.name.contains(LITE_MARKER, ignoreCase = true) }
+            } else {
+                apkAssets.firstOrNull { !it.name.contains(LITE_MARKER, ignoreCase = true) }
+            } ?: apkAssets.firstOrNull()
+        )?.downloadUrl
         return UpdateStatus.Available(latest.label, release.pageUrl, apk)
     }
 
@@ -59,5 +68,6 @@ class UpdateChecker(
         private const val GITHUB_JSON = "application/vnd.github+json"
         private const val HTTP_NOT_FOUND = 404
         private const val APK_SUFFIX = ".apk"
+        private const val LITE_MARKER = "lite"
     }
 }

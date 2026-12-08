@@ -687,8 +687,8 @@
     <string name="chat_tool_diagram">Diagram %1$s</string>
     <string name="tools_show_diagram_title">Tampilkan diagram</string>
     <string name="tools_show_diagram_summary">Menggambar rencana dan proses sebagai blok dengan panah</string>
-    <string name="phone_control_label">Kendali ponsel Kx3AG</string>
-    <string name="phone_control_description">Memungkinkan asisten Kx3AG membaca layar dan mengetuk, mengetik, serta menggulir untukmu saat diminta. Setiap tindakan meminta persetujuanmu kecuali kamu mengizinkannya di pengaturan alat. Tidak ada data layar yang keluar dari ponsel selain yang dikirim ke model pilihanmu.</string>
+    <string name="phone_control_label">Kendali ponsel InvokerKX3</string>
+    <string name="phone_control_description">Memungkinkan asisten InvokerKX3 membaca layar dan mengetuk, mengetik, serta menggulir untukmu saat diminta. Setiap tindakan meminta persetujuanmu kecuali kamu mengizinkannya di pengaturan alat. Tidak ada data layar yang keluar dari ponsel selain yang dikirim ke model pilihanmu.</string>
     <string name="permission_phone_control">Kendali ponsel</string>
     <string name="permission_phone_control_summary">Layanan aksesibilitas agar asisten bisa membaca layar dan mengetuk untukmu</string>
     <string name="tools_category_phone">Kendali ponsel</string>

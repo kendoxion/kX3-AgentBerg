@@ -202,7 +202,7 @@ class AttachmentStore(
 
     private companion object {
         const val DIRECTORY = "attachments"
-        const val DOWNLOADS_FOLDER = "Kx3AG"
+        const val DOWNLOADS_FOLDER = "InvokerKX3"
         const val FALLBACK_NAME = "file"
         const val STORED_IMAGE_MIME = "image/jpeg"
         const val JPEG_EXTENSION = "jpg"

@@ -49,6 +49,7 @@ data class AppSettings(
     val assistant: AssistantSettings = AssistantSettings(),
     val mode: ModeSettings = ModeSettings(),
     val cloud: CloudBackendSettings = CloudBackendSettings(),
+    val profile: ProfileProgress = ProfileProgress(),
 ) {
     fun provider(id: String?): ProviderProfile? = providers.firstOrNull { it.id == id }
 

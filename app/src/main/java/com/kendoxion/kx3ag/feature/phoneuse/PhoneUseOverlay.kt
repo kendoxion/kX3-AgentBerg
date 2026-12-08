@@ -305,7 +305,7 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
             LayoutParams.FLAG_NOT_FOCUSABLE or LayoutParams.FLAG_NOT_TOUCH_MODAL,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            softInputMode = LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         }.also(::applyPanel)
 
         private fun refreshFrame() {
@@ -341,7 +341,7 @@ class PhoneUseOverlay(private val service: AccessibilityService, private val con
             LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT, LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             LayoutParams.FLAG_LAYOUT_IN_SCREEN,
             PixelFormat.TRANSLUCENT,
-        ).apply { softInputMode = LayoutParams.SOFT_INPUT_ADJUST_RESIZE or LayoutParams.SOFT_INPUT_STATE_UNCHANGED }
+        ).apply { softInputMode = LayoutParams.SOFT_INPUT_ADJUST_NOTHING or LayoutParams.SOFT_INPUT_STATE_UNCHANGED }
 
         @Composable
         private fun Themed(content: @Composable () -> Unit) {

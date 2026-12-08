@@ -713,8 +713,8 @@
     <string name="chat_tool_diagram">图表 %1$s</string>
     <string name="tools_show_diagram_title">显示图表</string>
     <string name="tools_show_diagram_summary">将计划和流程绘制为带箭头的块</string>
-    <string name="phone_control_label">Kx3AG 手机控制</string>
-    <string name="phone_control_description">让 Kx3AG 助手在你要求时读取屏幕并为你点击, 输入和滚动. 除非你在工具设置中允许, 否则每个操作都会请求你的批准. 除了发送给你选择的模型的内容外, 屏幕上的任何内容都不会离开手机.</string>
+    <string name="phone_control_label">InvokerKX3 手机控制</string>
+    <string name="phone_control_description">让 InvokerKX3 助手在你要求时读取屏幕并为你点击, 输入和滚动. 除非你在工具设置中允许, 否则每个操作都会请求你的批准. 除了发送给你选择的模型的内容外, 屏幕上的任何内容都不会离开手机.</string>
     <string name="permission_phone_control">手机控制</string>
     <string name="permission_phone_control_summary">无障碍服务, 让助手可以读取屏幕并为你点击</string>
     <string name="tools_category_phone">手机控制</string>

@@ -115,10 +115,10 @@ fun MemorySettingsScreen(onBack: () -> Unit, onOpenPage: (String) -> Unit) {
                     val all = lists.instant + lists.longTerm
                     val bytes = withContext(Dispatchers.Default) { MemoryBackup.buildZipBytes(all) }
                     val tmp = withContext(Dispatchers.IO) {
-                        File(context.cacheDir, "kx3ag-memories.zip").apply { writeBytes(bytes) }
+                        File(context.cacheDir, "invokerkx3-memories.zip").apply { writeBytes(bytes) }
                     }
                     try {
-                        container.attachments.exportToDownloads(ViewableFile(tmp, "kx3ag-memories.zip", "application/zip"))
+                        container.attachments.exportToDownloads(ViewableFile(tmp, "invokerkx3-memories.zip", "application/zip"))
                     } finally {
                         tmp.delete()
                     }

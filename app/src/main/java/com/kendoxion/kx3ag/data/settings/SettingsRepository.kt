@@ -140,6 +140,11 @@ class SettingsRepository(
         prefs[Keys.CLOUD_ENCRYPTED] = cipher.encrypt(json.encodeToString(CloudBackendSettings.serializer(), updated))
     }
 
+    suspend fun recordUserRequest(xpGain: Long = DotaLevelCurve.XP_PER_REQUEST) = store.edit { prefs ->
+        val current = decodeOrDefault(prefs[Keys.PROFILE], ProfileProgress.serializer(), ProfileProgress())
+        prefs[Keys.PROFILE] = json.encodeToString(ProfileProgress.serializer(), current.recordRequest(xpGain))
+    }
+
     fun newProviderId(): String = UUID.randomUUID().toString()
 
     private suspend fun editProviders(transform: (List<ProviderProfile>) -> List<ProviderProfile>) {
@@ -169,6 +174,7 @@ class SettingsRepository(
             assistant = decodeOrDefault(prefs[Keys.ASSISTANT], AssistantSettings.serializer(), AssistantSettings()),
             mode = decodeOrDefault(prefs[Keys.MODE], ModeSettings.serializer(), ModeSettings()),
             cloud = decodeCloud(prefs[Keys.CLOUD_ENCRYPTED]),
+            profile = decodeOrDefault(prefs[Keys.PROFILE], ProfileProgress.serializer(), ProfileProgress()),
         )
     }
 
@@ -279,6 +285,7 @@ class SettingsRepository(
         val ASSISTANT = stringPreferencesKey("assistant")
         val MODE = stringPreferencesKey("mode")
         val CLOUD_ENCRYPTED = stringPreferencesKey("cloud_encrypted")
+        val PROFILE = stringPreferencesKey("profile_progress")
     }
 
     private class LastDecoded<T> {

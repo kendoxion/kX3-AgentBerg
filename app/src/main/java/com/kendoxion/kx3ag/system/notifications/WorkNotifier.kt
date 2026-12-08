@@ -105,7 +105,7 @@ class WorkNotifier(
             done.forEach { (chatId, outcome) -> postResult(manager, chatId, outcome) }
             return onIdle()
         }
-        manager?.notify(NotificationIds.WORK, factory.live(finalContent(done.keys.first()), settings.lockScreen))
+        manager.notify(NotificationIds.WORK, factory.live(finalContent(done.keys.first()), settings.lockScreen))
         finishing = scope?.launch {
             delay(DONE_HOLD_MS)
             done.forEach { (chatId, outcome) -> postResult(manager, chatId, outcome) }

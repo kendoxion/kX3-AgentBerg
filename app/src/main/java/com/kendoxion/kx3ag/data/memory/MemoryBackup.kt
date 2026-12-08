@@ -60,13 +60,13 @@ object MemoryBackup {
             zip.writeUtf8(
                 "README.md",
                 buildString {
-                    appendLine("# Kx3AG Memory Backup")
+                    appendLine("# InvokerKX3 Memory Backup")
                     appendLine()
                     appendLine("- Total memories: ${memories.size}")
                     appendLine("- Instant: ${instant.size}")
                     appendLine("- Long-term: ${longTerm.size}")
                     appendLine()
-                    appendLine("Import `memories.json` or this `.zip` archive back into Kx3AG at any time.")
+                    appendLine("Import `memories.json` or this `.zip` archive back into InvokerKX3 at any time.")
                 },
             )
             memories.forEach { memory ->

@@ -696,8 +696,8 @@
     <string name="chat_tool_diagram">Diyagram: %1$s</string>
     <string name="tools_show_diagram_title">Diyagram gösterme</string>
     <string name="tools_show_diagram_summary">Planları ve süreçleri oklarla bağlı bloklar olarak çizer</string>
-    <string name="phone_control_label">Kx3AG telefon kontrolü</string>
-    <string name="phone_control_description">Kx3AG asistanının, sen istediğinde ekranı okumasına ve senin yerine dokunmasına, yazmasına ve kaydırmasına izin verir. Araç ayarlarında izin vermediğin sürece her eylem için onayın istenir. Ekrandaki hiçbir şey, seçtiğin modele gönderilenler dışında telefondan çıkmaz.</string>
+    <string name="phone_control_label">InvokerKX3 telefon kontrolü</string>
+    <string name="phone_control_description">InvokerKX3 asistanının, sen istediğinde ekranı okumasına ve senin yerine dokunmasına, yazmasına ve kaydırmasına izin verir. Araç ayarlarında izin vermediğin sürece her eylem için onayın istenir. Ekrandaki hiçbir şey, seçtiğin modele gönderilenler dışında telefondan çıkmaz.</string>
     <string name="permission_phone_control">Telefon kontrolü</string>
     <string name="permission_phone_control_summary">Asistanın ekranı okuyup senin yerine dokunabilmesi için erişilebilirlik hizmeti</string>
     <string name="tools_category_phone">Telefon kontrolü</string>

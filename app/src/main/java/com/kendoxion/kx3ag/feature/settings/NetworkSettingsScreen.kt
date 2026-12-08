@@ -120,8 +120,18 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
 
     val disconnectBackend: () -> Unit = {
         scope.launch {
+            val previousUrl = cloud.normalizedBaseUrl
             container.settings.updateCloud {
                 it.copy(mode = EngineMode.GRANDMASTER, enabled = false, accessToken = "", refreshToken = "", userLabel = "")
+            }
+            if (previousUrl.isNotBlank()) {
+                container.settings.updateTools { tools ->
+                    if (tools.search.backend == SearchBackend.CUSTOM && tools.search.custom.url.startsWith(previousUrl)) {
+                        tools.copy(search = tools.search.copy(backend = SearchBackend.HTML_SCRAPE))
+                    } else {
+                        tools
+                    }
+                }
             }
             container.settings.deleteProvider(CloudBackendSettings.MANAGED_PROVIDER_ID)
             EngineModeSwitcher.switchTo(container.settings, EngineMode.GRANDMASTER)
@@ -171,7 +181,25 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                         checked = cloud.routeSearchThroughBackend,
                         onCheckedChange = { enabled ->
                             cloud = cloud.copy(routeSearchThroughBackend = enabled)
-                            scope.launch { container.settings.updateCloud { it.copy(routeSearchThroughBackend = enabled) } }
+                            scope.launch {
+                                container.settings.updateCloud { it.copy(routeSearchThroughBackend = enabled) }
+                                if (cloud.isConnected) {
+                                    container.settings.updateTools { tools ->
+                                        if (enabled) {
+                                            tools.copy(
+                                                search = tools.search.copy(
+                                                    backend = SearchBackend.CUSTOM,
+                                                    custom = Kx3GatewayClient.managedSearch(cloud.normalizedBaseUrl, cloud.accessToken),
+                                                ),
+                                            )
+                                        } else if (tools.search.backend == SearchBackend.CUSTOM && tools.search.custom.url.startsWith(cloud.normalizedBaseUrl)) {
+                                            tools.copy(search = tools.search.copy(backend = SearchBackend.HTML_SCRAPE))
+                                        } else {
+                                            tools
+                                        }
+                                    }
+                                }
+                            }
                         },
                         shape = shape,
                     )

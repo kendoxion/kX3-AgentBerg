@@ -687,8 +687,8 @@
     <string name="chat_tool_diagram">Sơ đồ %1$s</string>
     <string name="tools_show_diagram_title">Hiện sơ đồ</string>
     <string name="tools_show_diagram_summary">Vẽ kế hoạch và quy trình thành các khối có mũi tên</string>
-    <string name="phone_control_label">Điều khiển điện thoại của Kx3AG</string>
-    <string name="phone_control_description">Cho phép trợ lý Kx3AG đọc màn hình và chạm, nhập, cuộn thay bạn khi bạn yêu cầu. Mỗi hành động đều hỏi ý bạn trừ khi bạn cho phép trong cài đặt công cụ. Không có gì từ màn hình rời khỏi điện thoại ngoài những gì được gửi tới mô hình bạn đã chọn.</string>
+    <string name="phone_control_label">Điều khiển điện thoại của InvokerKX3</string>
+    <string name="phone_control_description">Cho phép trợ lý InvokerKX3 đọc màn hình và chạm, nhập, cuộn thay bạn khi bạn yêu cầu. Mỗi hành động đều hỏi ý bạn trừ khi bạn cho phép trong cài đặt công cụ. Không có gì từ màn hình rời khỏi điện thoại ngoài những gì được gửi tới mô hình bạn đã chọn.</string>
     <string name="permission_phone_control">Điều khiển điện thoại</string>
     <string name="permission_phone_control_summary">Dịch vụ trợ năng để trợ lý đọc màn hình và chạm thay bạn</string>
     <string name="tools_category_phone">Điều khiển điện thoại</string>

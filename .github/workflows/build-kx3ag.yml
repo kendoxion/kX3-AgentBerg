@@ -1,4 +1,4 @@
-name: Build Kx3AG
+name: Build InvokerKX3
 
 on:
   push:
@@ -78,7 +78,7 @@ jobs:
               -keyalg RSA -keysize 2048 -validity 10000 \
               -alias "$k_alias" \
               -storepass "$ks_pass" -keypass "$k_pass" \
-              -dname "CN=Kx3AG, OU=AgentBerg, O=kendoxion, L=Unknown, ST=Unknown, C=US"
+              -dname "CN=InvokerKX3, OU=AgentBerg, O=kendoxion, L=Unknown, ST=Unknown, C=US"
             echo "Generated ephemeral signing keystore (add KEYSTORE_BASE64 secret for persistent signing)."
           fi
           {

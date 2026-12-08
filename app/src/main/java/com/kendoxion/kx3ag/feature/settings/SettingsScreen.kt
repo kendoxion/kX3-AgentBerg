@@ -134,6 +134,15 @@ fun SettingsScreen(destinations: SettingsDestinations) {
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = padding.calculateTopPadding(), bottom = MainNavBarClearance),
             verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap),
         ) {
+            if (query.isBlank()) {
+                item(key = "profile-level-card") {
+                    ProfileLevelCard(
+                        progress = current.profile,
+                        isGodMode = current.cloud.isGodModeActive,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+                    )
+                }
+            }
             item { SearchField(query, { query = it }, stringResource(R.string.settings_search_hint), Modifier.padding(vertical = 8.dp)) }
             if (query.isBlank()) {
                 groups.forEach { (section, entries) ->

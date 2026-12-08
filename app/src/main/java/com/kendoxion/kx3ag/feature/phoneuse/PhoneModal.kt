@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
@@ -56,6 +58,8 @@ fun PhoneModal(request: ModalRequest, actions: ModalActions) {
             .fillMaxSize()
             .background(Color.Black.copy(alpha = SCRIM_ALPHA))
             .pointerInput(Unit) { detectTapGestures { } }
+            .navigationBarsPadding()
+            .imePadding()
             .padding(MODAL_MARGIN),
     ) {
         val card = Modifier.widthIn(max = MODAL_MAX_WIDTH).clickHaptics()

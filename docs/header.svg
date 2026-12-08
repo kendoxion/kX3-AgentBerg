@@ -1,23 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 560 120" width="560" height="120" role="img" aria-label="Kx3AG">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 120" width="640" height="120" role="img" aria-label="InvokerKX3">
   <defs>
     <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#1E2B58"/>
-      <stop offset="55%" stop-color="#111833"/>
-      <stop offset="100%" stop-color="#090D1C"/>
+      <stop offset="0%" stop-color="#2A124D"/>
+      <stop offset="55%" stop-color="#170B2E"/>
+      <stop offset="100%" stop-color="#0B0616"/>
     </linearGradient>
-    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#5EEAD4"/>
-      <stop offset="50%" stop-color="#60A5FA"/>
+    <linearGradient id="gold" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE57F"/>
+      <stop offset="45%" stop-color="#F59E0B"/>
       <stop offset="100%" stop-color="#C084FC"/>
     </linearGradient>
+    <linearGradient id="titleGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FDE68A"/>
+      <stop offset="55%" stop-color="#C4B5FD"/>
+      <stop offset="100%" stop-color="#818CF8"/>
+    </linearGradient>
   </defs>
-  <rect x="8" y="14" width="92" height="92" rx="26" fill="url(#bg)" stroke="url(#accent)" stroke-width="2.5"/>
-  <rect x="30" y="34" width="11" height="52" rx="4" fill="#E0F2FE"/>
-  <path d="M44 58 L61 36 C62.5 34.2 65 34 66.8 35.4 L69.5 37.6 C71.2 39 71.4 41.5 70 43.2 L55.5 60.5 L70.5 77.2 C72 78.9 71.8 81.4 70.1 82.8 L67.3 85 C65.6 86.4 63.1 86.2 61.6 84.5 L44 64.5 C42.4 62.6 42.4 59.8 44 58 Z" fill="url(#accent)"/>
-  <path d="M79 34 L81.2 40.2 L87.4 42.4 L81.2 44.6 L79 50.8 L76.8 44.6 L70.6 42.4 L76.8 40.2 Z" fill="#FFFFFF"/>
-  <circle cx="80" cy="61" r="2.8" fill="#5EEAD4"/>
-  <circle cx="80" cy="70" r="2.8" fill="#93C5FD"/>
-  <circle cx="80" cy="79" r="2.8" fill="#C084FC"/>
-  <text x="122" y="68" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="52" font-weight="800" fill="url(#accent)" letter-spacing="-1">Kx3AG</text>
-  <text x="124" y="96" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="16" font-weight="500" fill="#94A3B8" letter-spacing="1.2">ANDROID AI AGENT · BACKEND GATEWAY · PERPLEXITY SONAR</text>
+  <rect x="8" y="14" width="92" height="92" rx="26" fill="url(#bg)" stroke="url(#gold)" stroke-width="2.5"/>
+  <circle cx="38" cy="40" r="9" fill="#60A5FA"/>
+  <circle cx="70" cy="40" r="9" fill="#C084FC"/>
+  <circle cx="54" cy="76" r="10" fill="#F59E0B"/>
+  <path d="M38 40 L70 40 L54 76 Z" fill="none" stroke="url(#gold)" stroke-width="2.2" stroke-linejoin="round" opacity="0.85"/>
+  <text x="122" y="68" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="52" font-weight="800" fill="url(#titleGrad)" letter-spacing="-1">InvokerKX3</text>
+  <text x="124" y="96" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif" font-size="14.5" font-weight="600" fill="#A5B4FC" letter-spacing="1.1">ANDROID AI AGENT · GOD MODE &amp; GRANDMASTER · DOTA TIERS</text>
 </svg>

@@ -24,6 +24,8 @@ import com.composables.icons.materialsymbols.rounded.Delete
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.chat.look
 import com.kendoxion.kx3ag.data.db.FolderEntity
+import com.kendoxion.kx3ag.data.settings.ProfileProgress
+import com.kendoxion.kx3ag.feature.settings.CompactDrawerProfileHeader
 import com.kendoxion.kx3ag.ui.components.FolderBadge
 import com.kendoxion.kx3ag.ui.components.SectionHeader
 import com.kendoxion.kx3ag.ui.navigation.SlideBackHandler
@@ -35,6 +37,8 @@ import com.kendoxion.kx3ag.ui.navigation.slideBack
 fun ChatsDrawer(
     drawerState: DrawerState,
     folders: List<FolderEntity>,
+    profile: ProfileProgress = ProfileProgress(),
+    isGodMode: Boolean = false,
     onFolder: (FolderEntity) -> Unit,
     onNewFolder: () -> Unit,
     onArchive: () -> Unit,
@@ -47,7 +51,12 @@ fun ChatsDrawer(
     }
     ModalDrawerSheet(modifier = Modifier.width(DRAWER_WIDTH).slideBack(back, SlideEdge.START)) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
-            SectionHeader(stringResource(R.string.home_folders), topPadding = 24.dp)
+            CompactDrawerProfileHeader(
+                progress = profile,
+                isGodMode = isGodMode,
+                modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
+            )
+            SectionHeader(stringResource(R.string.home_folders), topPadding = 12.dp)
             folders.forEach { folder ->
                 NavigationDrawerItem(
                     label = { Text(folder.name, maxLines = 1) },

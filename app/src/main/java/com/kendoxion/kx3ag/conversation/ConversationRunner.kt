@@ -123,7 +123,7 @@ class ConversationRunner(
     }
 
     private suspend fun receiveBackgroundReport(report: BackgroundCommands.Report) {
-        if (chats.chat(report.chatId) != null) send(report.chatId, report.text, emptyList())
+        if (chats.chat(report.chatId) != null) send(report.chatId, report.text, emptyList(), countForProfile = false)
     }
 
     suspend fun startChat(
@@ -140,7 +140,14 @@ class ConversationRunner(
         return chat
     }
 
-    suspend fun send(chatId: String, text: String, attached: List<Attachment>, screenNote: String? = null) {
+    suspend fun send(
+        chatId: String,
+        text: String,
+        attached: List<Attachment>,
+        screenNote: String? = null,
+        countForProfile: Boolean = true,
+    ) {
+        if (countForProfile) runCatching { settings.recordUserRequest() }
         if (enqueueIfBusy(chatId, QueuedMessage(UUID.randomUUID().toString(), text.trim(), attached))) return
         chats.appendUserMessage(chatId, text.trim(), attached, systemPrompt.contextNote(withSkillNote(text, screenNote)))
         launchReply(chatId)

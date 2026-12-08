@@ -697,7 +697,7 @@
     <string name="tools_show_diagram_title">Diagramm anzeigen</string>
     <string name="tools_show_diagram_summary">Zeichnet Pläne und Abläufe als Blöcke mit Pfeilen</string>
     <string name="phone_control_label">InvokerKX3-Handysteuerung</string>
-    <string name="phone_control_description">Erlaubt dem Assistenten Kx3AG, den Bildschirm zu lesen und für dich zu tippen, zu schreiben und zu scrollen, wenn du ihn darum bittest. Jede Aktion verlangt deine Freigabe, außer du erlaubst sie in den Tool-Einstellungen. Nichts vom Bildschirm verlässt das Handy, außer dem, was an das von dir gewählte Modell gesendet wird.</string>
+    <string name="phone_control_description">Erlaubt dem Assistenten InvokerKX3, den Bildschirm zu lesen und für dich zu tippen, zu schreiben und zu scrollen, wenn du ihn darum bittest. Jede Aktion verlangt deine Freigabe, außer du erlaubst sie in den Tool-Einstellungen. Nichts vom Bildschirm verlässt das Handy, außer dem, was an das von dir gewählte Modell gesendet wird.</string>
     <string name="permission_phone_control">Handysteuerung</string>
     <string name="permission_phone_control_summary">Bedienungshilfe, damit der Assistent den Bildschirm lesen und für dich tippen kann</string>
     <string name="tools_category_phone">Handysteuerung</string>
