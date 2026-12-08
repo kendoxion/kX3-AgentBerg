@@ -1,8 +1,19 @@
 package com.kendoxion.kx3ag.feature.settings
 
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -13,26 +24,42 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Dns
+import com.composables.icons.materialsymbols.rounded.Public
+import com.composables.icons.materialsymbols.rounded.Search
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
+import com.kendoxion.kx3ag.data.settings.CloudBackendSettings
 import com.kendoxion.kx3ag.data.settings.NetworkSettings
+import com.kendoxion.kx3ag.data.settings.SearchBackend
 import com.kendoxion.kx3ag.net.DohUrl
+import com.kendoxion.kx3ag.net.Kx3GatewayClient
 import com.kendoxion.kx3ag.ui.components.FormField
 import com.kendoxion.kx3ag.ui.components.SaveAction
+import com.kendoxion.kx3ag.ui.components.SectionHeader
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
 import kotlinx.coroutines.launch
 
 @Composable
 fun NetworkSettingsScreen(onBack: () -> Unit) {
-    val container = (LocalContext.current.applicationContext as App).container
+    val context = LocalContext.current
+    val container = (context.applicationContext as App).container
     val scope = rememberCoroutineScope()
     var network by remember { mutableStateOf<NetworkSettings?>(null) }
     var saved by remember { mutableStateOf<NetworkSettings?>(null) }
+    var cloud by remember { mutableStateOf(CloudBackendSettings()) }
+    var accessKeyInput by remember { mutableStateOf("") }
+    var connecting by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { container.settings.current().network.let { saved = it; network = it } }
+    LaunchedEffect(Unit) {
+        val current = container.settings.current()
+        saved = current.network
+        network = current.network
+        cloud = current.cloud
+    }
 
     val save = network?.let { current ->
         val draft = current.copy(dohUrl = current.dohUrl.trim())
@@ -45,11 +72,145 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    val connectBackend: () -> Unit = {
+        val url = cloud.baseUrl.trim()
+        val key = accessKeyInput.trim()
+        if (url.isNotBlank() && key.isNotBlank() && !connecting) {
+            connecting = true
+            scope.launch {
+                runCatching {
+                    val session = container.gateway.exchangeAccessKey(url, key)
+                    val updated = cloud.copy(
+                        enabled = true,
+                        baseUrl = Kx3GatewayClient.normalizeUrl(url),
+                        accessToken = session.accessToken,
+                        refreshToken = session.refreshToken,
+                        userLabel = session.user.label,
+                        rpmLimit = session.user.rpmLimit,
+                        dailyTokenQuota = session.user.dailyTokenQuota,
+                        dailyTokensUsed = session.user.dailyTokensUsed,
+                    )
+                    container.settings.updateCloud { updated }
+                    container.settings.upsertProvider(Kx3GatewayClient.managedProvider(updated.baseUrl, updated.accessToken))
+                    if (updated.routeSearchThroughBackend) {
+                        container.settings.updateTools { tools ->
+                            tools.copy(
+                                search = tools.search.copy(
+                                    backend = SearchBackend.CUSTOM,
+                                    custom = Kx3GatewayClient.managedSearch(updated.baseUrl, updated.accessToken),
+                                ),
+                            )
+                        }
+                    }
+                    cloud = updated
+                    accessKeyInput = ""
+                }.onSuccess {
+                    Toast.makeText(context, context.getString(R.string.cloud_backend_connected_toast), Toast.LENGTH_SHORT).show()
+                }.onFailure { err ->
+                    Toast.makeText(context, err.message ?: context.getString(R.string.cloud_backend_failed_toast), Toast.LENGTH_LONG).show()
+                }
+                connecting = false
+            }
+        }
+    }
+
+    val disconnectBackend: () -> Unit = {
+        scope.launch {
+            container.settings.updateCloud { it.copy(enabled = false, accessToken = "", refreshToken = "", userLabel = "") }
+            container.settings.deleteProvider(CloudBackendSettings.MANAGED_PROVIDER_ID)
+            cloud = cloud.copy(enabled = false, accessToken = "", refreshToken = "", userLabel = "")
+            Toast.makeText(context, context.getString(R.string.cloud_backend_disconnected_toast), Toast.LENGTH_SHORT).show()
+        }
+    }
+
     SettingsScaffold(stringResource(R.string.settings_network), onBack, save = save) { padding ->
         val current = network ?: return@SettingsScaffold
         val resolvedUrl = DohUrl.parse(current.dohUrl)
         val urlError = current.dohEnabled && current.dohUrl.isNotBlank() && resolvedUrl == null
         Column(Modifier.settingsPage(padding)) {
+            SectionHeader(stringResource(R.string.cloud_backend_section), topPadding = 8.dp)
+            CardGroup {
+                card { shape ->
+                    SwitchCard(
+                        icon = MaterialSymbols.Rounded.Public,
+                        title = stringResource(R.string.cloud_backend_title),
+                        summary = if (cloud.isConnected) {
+                            stringResource(R.string.cloud_backend_connected_summary, cloud.userLabel.ifBlank { "member" }, cloud.dailyTokenQuota)
+                        } else {
+                            stringResource(R.string.cloud_backend_summary)
+                        },
+                        checked = cloud.enabled,
+                        onCheckedChange = { enabled ->
+                            cloud = cloud.copy(enabled = enabled)
+                            scope.launch { container.settings.updateCloud { it.copy(enabled = enabled) } }
+                        },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SwitchCard(
+                        icon = MaterialSymbols.Rounded.Search,
+                        title = stringResource(R.string.cloud_backend_search_title),
+                        summary = stringResource(R.string.cloud_backend_search_summary),
+                        checked = cloud.routeSearchThroughBackend,
+                        onCheckedChange = { enabled ->
+                            cloud = cloud.copy(routeSearchThroughBackend = enabled)
+                            scope.launch { container.settings.updateCloud { it.copy(routeSearchThroughBackend = enabled) } }
+                        },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    FieldsCard(shape) {
+                        FormField(
+                            value = cloud.baseUrl,
+                            onValueChange = { cloud = cloud.copy(baseUrl = it) },
+                            label = stringResource(R.string.cloud_backend_url),
+                            placeholder = stringResource(R.string.cloud_backend_url_placeholder),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        FormField(
+                            value = accessKeyInput,
+                            onValueChange = { accessKeyInput = it },
+                            label = stringResource(R.string.cloud_backend_access_key),
+                            placeholder = stringResource(R.string.cloud_backend_access_key_placeholder),
+                            visualTransformation = PasswordVisualTransformation(),
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                        ) {
+                            Button(
+                                onClick = connectBackend,
+                                enabled = !connecting && cloud.baseUrl.isNotBlank() && accessKeyInput.isNotBlank(),
+                                shape = MaterialTheme.shapes.extraLarge,
+                                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                if (connecting) {
+                                    CircularProgressIndicator(Modifier.size(ButtonDefaults.IconSize), strokeWidth = 2.dp)
+                                } else {
+                                    Text(stringResource(R.string.cloud_backend_connect))
+                                }
+                            }
+                            if (cloud.isConnected) {
+                                OutlinedButton(
+                                    onClick = disconnectBackend,
+                                    enabled = !connecting,
+                                    shape = MaterialTheme.shapes.extraLarge,
+                                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
+                                ) {
+                                    Text(stringResource(R.string.cloud_backend_disconnect))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            SectionCaption(stringResource(R.string.cloud_backend_hybrid_note), Modifier.padding(top = CAPTION_TOP))
+
+            SectionHeader(stringResource(R.string.network_doh_title))
             CardGroup {
                 card { shape ->
                     SwitchCard(

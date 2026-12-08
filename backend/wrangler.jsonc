@@ -1,0 +1,38 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "kx3ag-gateway",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-04-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": {
+    "enabled": true,
+    "head_sampling_rate": 1,
+    "logs": {
+      "enabled": true,
+      "invocation_logs": true
+    },
+    "traces": {
+      "enabled": true,
+      "head_sampling_rate": 0.2
+    }
+  },
+  "vars": {
+    "APP_LATEST_VERSION": "1.0.0",
+    "APP_RELEASE_URL": "https://github.com/kendoxion/kX3-AgentBerg/releases/latest",
+    "DEFAULT_RPM_LIMIT": "60",
+    "DEFAULT_DAILY_TOKEN_QUOTA": "500000"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "kx3ag-gateway-db",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ],
+  "kv_namespaces": [
+    {
+      "binding": "RATE_LIMIT_KV",
+      "id": "00000000000000000000000000000000"
+    }
+  ]
+}

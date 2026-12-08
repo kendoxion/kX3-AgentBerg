@@ -1,0 +1,15 @@
+# Copy to .dev.vars for local `npm run dev` (never commit .dev.vars!)
+# In production, set these with: npx wrangler secret put <NAME>
+
+JWT_SECRET=replace-with-at-least-32-random-hex-bytes
+ADMIN_TOKEN=replace-with-strong-admin-token
+
+# Upstream provider keys (configure whichever providers you want to expose)
+OPENAI_API_KEY=
+ANTHROPIC_API_KEY=
+GEMINI_API_KEY=
+PERPLEXITY_API_KEY=
+OPENROUTER_API_KEY=
+ELEVENLABS_API_KEY=
+TAVILY_API_KEY=
+BRAVE_API_KEY=

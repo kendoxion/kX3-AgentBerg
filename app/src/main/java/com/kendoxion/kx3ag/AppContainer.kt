@@ -58,6 +58,7 @@ import com.kendoxion.kx3ag.llm.auth.ChatGptTokenAuthorizer
 import com.kendoxion.kx3ag.llm.TranscriptionClient
 import com.kendoxion.kx3ag.llm.VoiceListClient
 import com.kendoxion.kx3ag.net.HttpClientProvider
+import com.kendoxion.kx3ag.net.Kx3GatewayClient
 import com.kendoxion.kx3ag.prompt.DeviceInfoProvider
 import com.kendoxion.kx3ag.prompt.SystemPromptRenderer
 import com.kendoxion.kx3ag.tools.ReadScreenTool
@@ -139,6 +140,7 @@ class AppContainer(context: Context) {
         .stateIn(applicationScope, SharingStarted.Eagerly, null)
     val hapticEngine = HapticEngine(appContext)
     val httpClients = HttpClientProvider(settings.networkSettings, applicationScope)
+    val gateway = Kx3GatewayClient(httpClients)
 
     private val database = AppDatabase.build(context)
     private val imageQuality: suspend () -> ImageQuality = { settings.settings.first().chat.imageQuality }
@@ -264,7 +266,9 @@ class AppContainer(context: Context) {
         }
     }
 
-    val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME)
+    val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME) {
+        settings.current().cloud.updateUrl()
+    }
 
     val approvals = ToolApprovals()
 

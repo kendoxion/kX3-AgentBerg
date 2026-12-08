@@ -48,6 +48,7 @@ data class AppSettings(
     val notifications: NotificationSettings = NotificationSettings(),
     val assistant: AssistantSettings = AssistantSettings(),
     val mode: ModeSettings = ModeSettings(),
+    val cloud: CloudBackendSettings = CloudBackendSettings(),
 ) {
     fun provider(id: String?): ProviderProfile? = providers.firstOrNull { it.id == id }
 

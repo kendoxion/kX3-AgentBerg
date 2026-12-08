@@ -1,0 +1,134 @@
+import { describe, expect, it, vi, afterEach } from "vitest";
+import { createApp } from "../src/index.js";
+import { signJwt, timingSafeEqualString, verifyJwt } from "../src/crypto.js";
+import { availableModels, resolveRouteChain } from "../src/routing.js";
+import type { GatewayEnv } from "../src/types.js";
+
+const BASE_ENV: GatewayEnv = {
+  JWT_SECRET: "test-jwt-secret-with-at-least-32-characters-123456",
+  ADMIN_TOKEN: "test-admin-secret-key",
+  PERPLEXITY_API_KEY: "pplx-test-key",
+  OPENAI_API_KEY: "sk-test-key",
+  GEMINI_API_KEY: "AIza-test-key",
+  APP_LATEST_VERSION: "1.0.0",
+};
+
+const fakeCtx = {
+  waitUntil: vi.fn(),
+  passThroughOnException: vi.fn(),
+} as unknown as ExecutionContext;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("crypto", () => {
+  it("signs and verifies JWT claims", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const token = await signJwt(
+      { sub: "u1", label: "alice", rpm: 60, dailyQuota: 1000, type: "access", iat: now, exp: now + 300 },
+      BASE_ENV.JWT_SECRET!,
+    );
+    const parsed = await verifyJwt(token, BASE_ENV.JWT_SECRET!);
+    expect(parsed?.sub).toBe("u1");
+    expect(parsed?.label).toBe("alice");
+  });
+
+  it("rejects tampered or expired JWTs", async () => {
+    const now = Math.floor(Date.now() / 1000);
+    const expired = await signJwt(
+      { sub: "u1", label: "alice", rpm: 60, dailyQuota: 1000, type: "access", iat: now - 200, exp: now - 10 },
+      BASE_ENV.JWT_SECRET!,
+    );
+    expect(await verifyJwt(expired, BASE_ENV.JWT_SECRET!)).toBeNull();
+    expect(await verifyJwt(expired + "x", BASE_ENV.JWT_SECRET!)).toBeNull();
+  });
+
+  it("performs constant-time equality checks", async () => {
+    expect(await timingSafeEqualString("secret-1", "secret-1")).toBe(true);
+    expect(await timingSafeEqualString("secret-1", "secret-2")).toBe(false);
+  });
+});
+
+describe("routing", () => {
+  it("filters catalog to configured providers and exposes kx3/auto", () => {
+    const models = availableModels({ PERPLEXITY_API_KEY: "pplx-x" });
+    expect(models.some((m) => m.id === "kx3/auto")).toBe(true);
+    expect(models.some((m) => m.id === "perplexity/sonar-pro")).toBe(true);
+    expect(models.some((m) => m.id === "openai/gpt-4.1")).toBe(false);
+  });
+
+  it("routes live queries to Perplexity Sonar first under kx3/auto", () => {
+    const chain = resolveRouteChain(BASE_ENV, "kx3/auto", "What is the latest news today?");
+    expect(chain[0]?.provider).toBe("perplexity");
+    expect(chain[0]?.model).toBe("sonar-pro");
+  });
+
+  it("routes coding queries to reasoning models first under kx3/auto", () => {
+    const chain = resolveRouteChain(BASE_ENV, "kx3/auto", "Refactor this Kotlin coroutine architecture");
+    expect(chain[0]?.provider).toBe("gemini");
+    expect(chain[0]?.model).toBe("gemini-2.5-pro");
+  });
+});
+
+describe("gateway HTTP routes", () => {
+  it("exchanges admin/owner key for JWT and lists models", async () => {
+    const app = createApp();
+    const exchangeRes = await app.fetch(
+      new Request("http://localhost/v1/auth/exchange", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ access_key: BASE_ENV.ADMIN_TOKEN }),
+      }),
+      BASE_ENV,
+      fakeCtx,
+    );
+    expect(exchangeRes.status).toBe(200);
+    const tokens = (await exchangeRes.json()) as { access_token: string };
+    expect(tokens.access_token).toBeTruthy();
+
+    const modelsRes = await app.fetch(
+      new Request("http://localhost/v1/models", {
+        headers: { Authorization: `Bearer ${tokens.access_token}` },
+      }),
+      BASE_ENV,
+      fakeCtx,
+    );
+    expect(modelsRes.status).toBe(200);
+    const body = (await modelsRes.json()) as { data: Array<{ id: string }> };
+    expect(body.data.map((m) => m.id)).toContain("perplexity/sonar-pro");
+  });
+
+  it("fails over automatically when primary upstream returns 429", async () => {
+    const app = createApp();
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(new Response("rate limited", { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ id: "cmpl-1", choices: [{ message: { role: "assistant", content: "ok" } }] }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        }),
+      );
+
+    const res = await app.fetch(
+      new Request("http://localhost/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${BASE_ENV.ADMIN_TOKEN}`,
+        },
+        body: JSON.stringify({
+          model: "perplexity/sonar-pro",
+          messages: [{ role: "user", content: "hello" }],
+        }),
+      }),
+      BASE_ENV,
+      fakeCtx,
+    );
+
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(res.headers.get("X-Kx3-Provider")).toBe("gemini");
+  });
+});

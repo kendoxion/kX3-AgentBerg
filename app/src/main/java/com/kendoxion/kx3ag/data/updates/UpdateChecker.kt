@@ -17,13 +17,18 @@ sealed interface UpdateStatus {
     data object Unreachable : UpdateStatus
 }
 
-class UpdateChecker(private val http: HttpClientProvider, installedVersion: String) {
+class UpdateChecker(
+    private val http: HttpClientProvider,
+    installedVersion: String,
+    private val customUpdateUrl: suspend () -> String? = { null },
+) {
     private val installed = AppVersion.parse(installedVersion)
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun check(): UpdateStatus {
+        val targetUrl = customUpdateUrl()?.takeIf { it.isNotBlank() } ?: LATEST_RELEASE_URL
         val release = try {
-            val request = Request.Builder().url(LATEST_RELEASE_URL).header("Accept", GITHUB_JSON).build()
+            val request = Request.Builder().url(targetUrl).header("Accept", GITHUB_JSON).build()
             json.decodeFromString(Release.serializer(), http.current().fetchText(request))
         } catch (e: HttpStatusException) {
             return if (e.code == HTTP_NOT_FOUND) UpdateStatus.NotPublished else UpdateStatus.Unreachable

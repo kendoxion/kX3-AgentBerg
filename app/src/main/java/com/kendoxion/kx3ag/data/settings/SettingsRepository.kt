@@ -42,6 +42,7 @@ class SettingsRepository(
     private val providersCache = LastDecoded<List<ProviderProfile>>()
     private val toolsCache = LastDecoded<ToolSettings>()
     private val voiceCache = LastDecoded<VoiceSettings>()
+    private val cloudCache = LastDecoded<CloudBackendSettings>()
 
     val settings: Flow<AppSettings> = store.data
         .map(::toAppSettings)
@@ -134,6 +135,11 @@ class SettingsRepository(
         prefs[Keys.PHONE_PANEL] = json.encodeToString(PhonePanelState.serializer(), transform(current))
     }
 
+    suspend fun updateCloud(transform: (CloudBackendSettings) -> CloudBackendSettings) = store.edit { prefs ->
+        val updated = transform(decodeCloud(prefs[Keys.CLOUD_ENCRYPTED]))
+        prefs[Keys.CLOUD_ENCRYPTED] = cipher.encrypt(json.encodeToString(CloudBackendSettings.serializer(), updated))
+    }
+
     fun newProviderId(): String = UUID.randomUUID().toString()
 
     private suspend fun editProviders(transform: (List<ProviderProfile>) -> List<ProviderProfile>) {
@@ -162,6 +168,7 @@ class SettingsRepository(
             notifications = decodeOrDefault(prefs[Keys.NOTIFICATIONS], NotificationSettings.serializer(), NotificationSettings()),
             assistant = decodeOrDefault(prefs[Keys.ASSISTANT], AssistantSettings.serializer(), AssistantSettings()),
             mode = decodeOrDefault(prefs[Keys.MODE], ModeSettings.serializer(), ModeSettings()),
+            cloud = decodeCloud(prefs[Keys.CLOUD_ENCRYPTED]),
         )
     }
 
@@ -233,6 +240,16 @@ class SettingsRepository(
         }
     }
 
+    private fun decodeCloud(encrypted: String?): CloudBackendSettings {
+        if (encrypted == null) return CloudBackendSettings()
+        return try {
+            cloudCache.of(encrypted) { decodeOrDefault(cipher.decrypt(it), CloudBackendSettings.serializer(), CloudBackendSettings()) }
+        } catch (e: GeneralSecurityException) {
+            Log.e(TAG, "Cloud backend settings could not be decrypted, using defaults", e)
+            CloudBackendSettings()
+        }
+    }
+
     private fun <T> decodeOrDefault(raw: String?, serializer: KSerializer<T>, default: T): T {
         if (raw == null) return default
         return try {
@@ -261,6 +278,7 @@ class SettingsRepository(
         val NOTIFICATIONS = stringPreferencesKey("notifications")
         val ASSISTANT = stringPreferencesKey("assistant")
         val MODE = stringPreferencesKey("mode")
+        val CLOUD_ENCRYPTED = stringPreferencesKey("cloud_encrypted")
     }
 
     private class LastDecoded<T> {
