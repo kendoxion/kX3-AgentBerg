@@ -14,15 +14,15 @@ val signingProperties = Properties().apply {
 }
 
 android {
-    namespace = "dev.huecoder.md3agent"
+    namespace = "com.kendoxion.kx3ag"
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "dev.huecoder.md3agent"
+        applicationId = "com.kendoxion.kx3ag"
         minSdk = 29
         targetSdk = 36
-        versionCode = 14
-        versionName = "0.9.8"
+        versionCode = 1
+        versionName = "1.0.0"
 
         ndk { abiFilters += "arm64-v8a" }
     }

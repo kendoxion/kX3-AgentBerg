@@ -692,7 +692,7 @@
     <string name="about_update_not_published">Публичных релизов пока нет</string>
     <string name="about_update_unreachable">Не получилось достучаться до GitHub, попробуй позже</string>
     <string name="about_source">Исходный код</string>
-    <string name="about_source_summary">github.com/huecoder/md3-agent</string>
+    <string name="about_source_summary">github.com/kendoxion/kX3-AgentBerg</string>
     <string name="about_license">Лицензия</string>
     <string name="about_license_summary">GNU GPL v3.0</string>
     <string name="about_third_party">Сторонние ресурсы</string>
@@ -716,8 +716,8 @@
     <string name="chat_tool_diagram">Схема %1$s</string>
     <string name="tools_show_diagram_title">Показать схему</string>
     <string name="tools_show_diagram_summary">Рисует планы и процессы блоками со стрелками</string>
-    <string name="phone_control_label">Управление телефоном MD3 Agent</string>
-    <string name="phone_control_description">Позволяет ассистенту MD3 Agent читать экран, нажимать, вводить текст и листать по вашей просьбе. Каждое действие требует подтверждения, если вы не разрешили его в настройках инструментов. С экрана ничего не уходит с телефона, кроме того что отправляется выбранной вами модели.</string>
+    <string name="phone_control_label">Управление телефоном Kx3AG</string>
+    <string name="phone_control_description">Позволяет ассистенту Kx3AG читать экран, нажимать, вводить текст и листать по вашей просьбе. Каждое действие требует подтверждения, если вы не разрешили его в настройках инструментов. С экрана ничего не уходит с телефона, кроме того что отправляется выбранной вами модели.</string>
     <string name="permission_phone_control">Управление телефоном</string>
     <string name="permission_phone_control_summary">Служба специальных возможностей, чтобы ассистент читал экран и нажимал за вас</string>
     <string name="tools_category_phone">Управление телефоном</string>

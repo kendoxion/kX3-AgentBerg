@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">MD3 Agent</string>
+    <string name="app_name" translatable="false">Kx3AG</string>
     <string name="settings_title">Settings</string>
     <string name="settings_section_assistant">Assistant</string>
     <string name="settings_section_chat">Chat</string>
@@ -700,7 +700,7 @@
     <string name="about_update_not_published">No public releases yet</string>
     <string name="about_update_unreachable">Couldn\'t reach GitHub, try again later</string>
     <string name="about_source">Source code</string>
-    <string name="about_source_summary">github.com/huecoder/md3-agent</string>
+    <string name="about_source_summary">github.com/kendoxion/kX3-AgentBerg</string>
     <string name="about_license">License</string>
     <string name="about_license_summary">GNU GPL v3.0</string>
     <string name="about_third_party">Third-party assets</string>
@@ -724,8 +724,8 @@
     <string name="chat_tool_diagram">Diagram %1$s</string>
     <string name="tools_show_diagram_title">Show a diagram</string>
     <string name="tools_show_diagram_summary">Draws plans and processes as blocks with arrows</string>
-    <string name="phone_control_label">MD3 Agent phone control</string>
-    <string name="phone_control_description">Lets the MD3 Agent assistant read the screen and tap, type and scroll for you when you ask it to. Every action asks for your approval unless you allow it in the tool settings. Nothing from the screen leaves the phone except what is sent to your chosen model.</string>
+    <string name="phone_control_label">Kx3AG phone control</string>
+    <string name="phone_control_description">Lets the Kx3AG assistant read the screen and tap, type and scroll for you when you ask it to. Every action asks for your approval unless you allow it in the tool settings. Nothing from the screen leaves the phone except what is sent to your chosen model.</string>
     <string name="permission_phone_control">Phone control</string>
     <string name="permission_phone_control_summary">Accessibility service so the assistant can read the screen and tap for you</string>
     <string name="tools_category_phone">Phone control</string>

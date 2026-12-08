@@ -681,7 +681,7 @@
     <string name="about_update_not_published">Aún no hay versiones públicas</string>
     <string name="about_update_unreachable">No se pudo conectar con GitHub, inténtalo más tarde</string>
     <string name="about_source">Código fuente</string>
-    <string name="about_source_summary">github.com/huecoder/md3-agent</string>
+    <string name="about_source_summary">github.com/kendoxion/kX3-AgentBerg</string>
     <string name="about_license">Licencia</string>
     <string name="about_license_summary">GNU GPL v3.0</string>
     <string name="about_third_party">Recursos de terceros</string>
@@ -705,8 +705,8 @@
     <string name="chat_tool_diagram">Diagrama %1$s</string>
     <string name="tools_show_diagram_title">Mostrar un diagrama</string>
     <string name="tools_show_diagram_summary">Dibuja planes y procesos como bloques con flechas</string>
-    <string name="phone_control_label">Control del teléfono de MD3 Agent</string>
-    <string name="phone_control_description">Permite que el asistente MD3 Agent lea la pantalla y toque, escriba y se desplace por ti cuando se lo pides. Cada acción pide tu aprobación, salvo que la permitas en los ajustes de la herramienta. Nada de la pantalla sale del teléfono salvo lo que se envía al modelo que elegiste.</string>
+    <string name="phone_control_label">Control del teléfono de Kx3AG</string>
+    <string name="phone_control_description">Permite que el asistente Kx3AG lea la pantalla y toque, escriba y se desplace por ti cuando se lo pides. Cada acción pide tu aprobación, salvo que la permitas en los ajustes de la herramienta. Nada de la pantalla sale del teléfono salvo lo que se envía al modelo que elegiste.</string>
     <string name="permission_phone_control">Control del teléfono</string>
     <string name="permission_phone_control_summary">Servicio de accesibilidad para que el asistente lea la pantalla y toque por ti</string>
     <string name="tools_category_phone">Control del teléfono</string>

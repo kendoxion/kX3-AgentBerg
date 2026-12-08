@@ -1,0 +1,324 @@
+package com.kendoxion.kx3ag
+
+import android.content.Context
+import com.kendoxion.kx3ag.data.files.ChatSentFiles
+import com.kendoxion.kx3ag.data.files.FileLibrary
+import com.kendoxion.kx3ag.data.files.RemovalFallback
+import com.kendoxion.kx3ag.data.chat.SearchHistory
+import com.kendoxion.kx3ag.ui.haptics.HapticEngine
+import com.kendoxion.kx3ag.assistant.AssistantPresence
+import com.kendoxion.kx3ag.assistant.ScreenContextStore
+import com.kendoxion.kx3ag.conversation.BackgroundWorkService
+import com.kendoxion.kx3ag.conversation.ChatSpace
+import com.kendoxion.kx3ag.conversation.ConversationRunner
+import com.kendoxion.kx3ag.data.changes.ChangeRollback
+import com.kendoxion.kx3ag.data.changes.FileHistory
+import com.kendoxion.kx3ag.data.changes.FileSnapshots
+import com.kendoxion.kx3ag.data.changes.RevisionBlobs
+import com.kendoxion.kx3ag.system.lifecycle.AppVisibility
+import com.kendoxion.kx3ag.conversation.GeneratedImages
+import com.kendoxion.kx3ag.conversation.UserPrompts
+import com.kendoxion.kx3ag.tools.TodoWriteTool
+import com.kendoxion.kx3ag.tools.ToolOutputOverflow
+import com.kendoxion.kx3ag.tools.files.EditFileTool
+import com.kendoxion.kx3ag.tools.AskUserTool
+import com.kendoxion.kx3ag.data.models.ModelCatalog
+import com.kendoxion.kx3ag.conversation.ToolApprovals
+import com.kendoxion.kx3ag.data.attachments.AttachmentStore
+import com.kendoxion.kx3ag.data.chat.ChatDrafts
+import com.kendoxion.kx3ag.tools.chats.ExportChatTool
+import com.kendoxion.kx3ag.tools.chats.ListChatsTool
+import com.kendoxion.kx3ag.tools.chats.ReadChatTool
+import com.kendoxion.kx3ag.tools.chats.SearchMessagesTool
+import com.kendoxion.kx3ag.data.updates.UpdateChecker
+import com.kendoxion.kx3ag.data.chat.ChatRepository
+import com.kendoxion.kx3ag.data.db.AppDatabase
+import com.kendoxion.kx3ag.data.memory.MemoryStore
+import com.kendoxion.kx3ag.llm.EmbeddingClient
+import com.kendoxion.kx3ag.tools.memory.MemoryDeleteTool
+import com.kendoxion.kx3ag.tools.memory.MemorySaveTool
+import com.kendoxion.kx3ag.tools.memory.MemorySearchTool
+import com.kendoxion.kx3ag.tools.memory.MemoryUpdateTool
+import com.kendoxion.kx3ag.data.settings.AssistantSettings
+import com.kendoxion.kx3ag.data.settings.ImageQuality
+import com.kendoxion.kx3ag.feature.mode.ModeController
+import com.kendoxion.kx3ag.data.settings.LockGuard
+import com.kendoxion.kx3ag.data.settings.ShellMode
+import com.kendoxion.kx3ag.data.settings.SecretCipher
+import com.kendoxion.kx3ag.data.settings.SettingsRepository
+import com.kendoxion.kx3ag.llm.ChatCompletionClient
+import com.kendoxion.kx3ag.llm.ToolCall
+import com.kendoxion.kx3ag.mcp.McpToolbox
+import com.kendoxion.kx3ag.mcp.auth.McpOAuth
+import com.kendoxion.kx3ag.mcp.auth.McpSignIn
+import com.kendoxion.kx3ag.data.settings.McpOAuthSession
+import com.kendoxion.kx3ag.llm.ModelCatalogClient
+import com.kendoxion.kx3ag.llm.auth.ChatGptAuthClient
+import com.kendoxion.kx3ag.llm.auth.ChatGptTokenAuthorizer
+import com.kendoxion.kx3ag.llm.TranscriptionClient
+import com.kendoxion.kx3ag.llm.VoiceListClient
+import com.kendoxion.kx3ag.net.HttpClientProvider
+import com.kendoxion.kx3ag.prompt.DeviceInfoProvider
+import com.kendoxion.kx3ag.prompt.SystemPromptRenderer
+import com.kendoxion.kx3ag.tools.ReadScreenTool
+import com.kendoxion.kx3ag.system.control.PhoneControl
+import com.kendoxion.kx3ag.system.control.PhoneUseSounds
+import com.kendoxion.kx3ag.tools.phone.PhoneActionTool
+import com.kendoxion.kx3ag.tools.phone.PhoneScreenTool
+import com.kendoxion.kx3ag.system.lock.DeviceLock
+import com.kendoxion.kx3ag.tools.phone.PhoneHandoffTool
+import com.kendoxion.kx3ag.tools.phone.PhoneScreenshotTool
+import com.kendoxion.kx3ag.tools.ShowChartTool
+import com.kendoxion.kx3ag.tools.ShowDiagramTool
+import com.kendoxion.kx3ag.tools.ShowUiTool
+import com.kendoxion.kx3ag.tools.UseSkillTool
+import com.kendoxion.kx3ag.skills.SkillInstaller
+import com.kendoxion.kx3ag.skills.SkillSearchClient
+import com.kendoxion.kx3ag.skills.SkillStore
+import com.kendoxion.kx3ag.tools.system.RunCommandTool
+import com.kendoxion.kx3ag.tools.system.StopCommandTool
+import com.kendoxion.kx3ag.tools.system.RunPythonTool
+import com.kendoxion.kx3ag.system.health.DeviceHealth
+import com.kendoxion.kx3ag.system.health.NetworkWatch
+import com.kendoxion.kx3ag.system.health.WorkKeepAlive
+import com.kendoxion.kx3ag.system.shell.AccessStatus
+import com.kendoxion.kx3ag.system.shell.ShellAccess
+import com.kendoxion.kx3ag.tools.ToolRegistry
+import com.kendoxion.kx3ag.data.reminders.ReminderRepository
+import com.kendoxion.kx3ag.system.reminders.ClockApp
+import com.kendoxion.kx3ag.system.reminders.ReminderAlarms
+import com.kendoxion.kx3ag.tools.reminders.CancelReminderTool
+import com.kendoxion.kx3ag.tools.reminders.ListRemindersTool
+import com.kendoxion.kx3ag.tools.reminders.SetAlarmTool
+import com.kendoxion.kx3ag.tools.reminders.SetReminderTool
+import com.kendoxion.kx3ag.tools.reminders.SetTimerTool
+import com.kendoxion.kx3ag.system.files.DeviceFiles
+import com.kendoxion.kx3ag.system.files.ShellRemoval
+import com.kendoxion.kx3ag.system.python.PythonRuntime
+import com.kendoxion.kx3ag.tools.files.ListFilesTool
+import com.kendoxion.kx3ag.tools.files.ReadFileTool
+import com.kendoxion.kx3ag.tools.files.SendFilesTool
+import com.kendoxion.kx3ag.tools.files.WriteFileTool
+import com.kendoxion.kx3ag.tools.weather.WeatherTool
+import com.kendoxion.kx3ag.tools.web.PageFetcher
+import com.kendoxion.kx3ag.tools.web.ReadWebpageTool
+import com.kendoxion.kx3ag.tools.web.WebSearchTool
+import com.kendoxion.kx3ag.tools.web.WebSearcher
+import com.kendoxion.kx3ag.data.settings.AgentProfile
+import com.kendoxion.kx3ag.data.settings.VoiceSettings
+import com.kendoxion.kx3ag.data.media.InlineMedia
+import com.kendoxion.kx3ag.voice.ProviderSpeechSynthesizer
+import com.kendoxion.kx3ag.voice.SpeechSynthesizer
+import com.kendoxion.kx3ag.voice.SystemSpeechSynthesizer
+import com.kendoxion.kx3ag.voice.VoicePreviewPlayer
+import com.kendoxion.kx3ag.voice.VoiceRecorder
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import java.io.File
+
+class AppContainer(context: Context) {
+    val appContext: Context = context.applicationContext
+    val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val visibility = AppVisibility()
+    val assistant = AssistantPresence()
+
+    val settings = SettingsRepository(context, SecretCipher(), applicationScope)
+    val mode = ModeController(settings)
+    val assistantSettings: StateFlow<AssistantSettings?> = settings.settings.map { it.assistant }.distinctUntilChanged()
+        .stateIn(applicationScope, SharingStarted.Eagerly, null)
+    val hapticEngine = HapticEngine(appContext)
+    val httpClients = HttpClientProvider(settings.networkSettings, applicationScope)
+
+    private val database = AppDatabase.build(context)
+    private val imageQuality: suspend () -> ImageQuality = { settings.settings.first().chat.imageQuality }
+    val attachments = AttachmentStore(context, imageQuality = imageQuality)
+    val chats = ChatRepository(database.chatDao(), database.messageDao(), database.folderDao(), attachments, ChatDrafts(appContext), forgetChanges = { fileHistory.forget(it) })
+    private val incognitoDirectory = File(appContext.cacheDir, INCOGNITO_DIR)
+    private val incognitoDatabase = AppDatabase.buildInMemory(context)
+    private val incognitoAttachments = AttachmentStore(appContext, incognitoDirectory, imageQuality)
+    private val incognitoChats = ChatRepository(
+        incognitoDatabase.chatDao(), incognitoDatabase.messageDao(), incognitoDatabase.folderDao(), incognitoAttachments, ChatDrafts(appContext, persisted = false),
+    )
+    val searchHistory = SearchHistory(appContext)
+    val reminders = ReminderRepository(database.reminderDao(), ReminderAlarms(appContext))
+    val memories = MemoryStore(database.memoryDao(), EmbeddingClient(httpClients), settings.settings.map { it.tools.memory })
+
+    private val networkWatch = NetworkWatch(appContext)
+    val health = DeviceHealth(appContext, networkWatch, { visibility.isVisible.value }, { BackgroundWorkService.running })
+    val keepAlive = WorkKeepAlive(appContext, networkWatch, health)
+
+    val chatGptAuth = ChatGptAuthClient(httpClients)
+    private val chatGptAuthorizer = ChatGptTokenAuthorizer(settings, chatGptAuth)
+    val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR))
+    val skillInstaller = SkillInstaller(httpClients, skills)
+    val skillSearch = SkillSearchClient(httpClients)
+    val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
+    val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
+    val voiceList = VoiceListClient(httpClients)
+    val modelCatalog = ModelCatalog(modelCatalogClient, File(appContext.filesDir, MODEL_CATALOG_DIR))
+    val transcriptions = TranscriptionClient(httpClients)
+    val voicePreviews = VoicePreviewPlayer(httpClients, appContext.cacheDir, applicationScope)
+    val inlineMedia = InlineMedia(appContext, visibility, applicationScope)
+    val systemPrompt = SystemPromptRenderer(DeviceInfoProvider(context))
+
+    val screenContext = ScreenContextStore()
+    val shellAccess = ShellAccess(appContext)
+    private val uploads = File(appContext.filesDir, UPLOADS_DIR)
+    val deviceFiles = DeviceFiles(shellAccess.workspace, attachments.directory, File(appContext.cacheDir, FILE_STAGING_DIR), uploads)
+    private val revisionBlobs = RevisionBlobs(File(appContext.filesDir, REVISIONS_DIR))
+    private val fileSnapshots = FileSnapshots(deviceFiles)
+    val fileHistory = FileHistory(database.revisionDao(), revisionBlobs, fileSnapshots)
+    val changeRollback = ChangeRollback(database.revisionDao(), revisionBlobs, deviceFiles, fileSnapshots)
+    val library = FileLibrary(
+        appContext.contentResolver,
+        uploads,
+        shellAccess.workspace,
+        ChatSentFiles(database.messageDao(), attachments),
+        removalFallback = RemovalFallback.firstOf(
+            ShellRemoval(appContext.filesDir) { shellAccess.shell(ShellMode.SANDBOX) },
+            ShellRemoval(appContext.filesDir) { shellAccess.privilegedShell(settings.current().tools.access) },
+        ),
+    )
+
+    val python = PythonRuntime(appContext)
+    val phoneControl = PhoneControl(appContext, assistant) {
+        when {
+            shellAccess.shizuku.status() == AccessStatus.READY -> shellAccess.shizuku
+            shellAccess.root.status() == AccessStatus.READY -> shellAccess.root
+            else -> null
+        }
+    }
+    val phoneSounds = PhoneUseSounds(appContext)
+
+    val prompts = UserPrompts()
+    private val clockApp = ClockApp(appContext) { visibility.isVisible.value }
+    private val mcpOAuth = McpOAuth(httpClients::current)
+    val mcpSignIn = McpSignIn(mcpOAuth, settings)
+    val mcp = McpToolbox(httpClients, attachments, prompts, mcpOAuth, ::saveMcpSession, applicationScope)
+
+    val tools = ToolRegistry(
+        listOf(
+            WebSearchTool(WebSearcher(httpClients)),
+            ReadWebpageTool(PageFetcher(httpClients)),
+            WeatherTool(httpClients),
+            ReadScreenTool(screenContext),
+            PhoneScreenTool(phoneControl),
+            PhoneScreenshotTool(phoneControl, attachments),
+            PhoneActionTool(phoneControl, attachments),
+            PhoneHandoffTool(phoneControl, prompts, phoneSounds, appContext),
+            ShowUiTool(),
+            ShowChartTool(),
+            ShowDiagramTool(),
+            AskUserTool(prompts),
+            UseSkillTool(skills),
+            TodoWriteTool(),
+            MemorySaveTool(memories),
+            MemoryUpdateTool(memories),
+            MemoryDeleteTool(memories),
+            MemorySearchTool(memories),
+            RunCommandTool(shellAccess),
+            StopCommandTool(),
+            RunPythonTool(python, shellAccess.workspace, phoneControl),
+            ListFilesTool(deviceFiles),
+            ReadFileTool(deviceFiles, attachments),
+            WriteFileTool(deviceFiles, fileHistory),
+            EditFileTool(deviceFiles, fileHistory),
+            SendFilesTool(deviceFiles, attachments),
+            SetReminderTool(reminders),
+            ListRemindersTool(reminders),
+            CancelReminderTool(reminders),
+            SetAlarmTool(clockApp),
+            SetTimerTool(clockApp),
+            ListChatsTool(chats),
+            ReadChatTool(chats),
+            SearchMessagesTool(chats),
+            ExportChatTool(chats, deviceFiles),
+        ),
+        sources = listOf(mcp),
+        overflow = ToolOutputOverflow(File(shellAccess.workspace, ToolOutputOverflow.DIRECTORY)),
+    )
+
+    private suspend fun saveMcpSession(serverId: String, session: McpOAuthSession) = settings.updateTools { tools ->
+        tools.copy(mcpServers = tools.mcpServers.map { if (it.id == serverId) it.copy(oauth = session) else it })
+    }
+
+    fun newVoiceRecorder() = VoiceRecorder(appContext)
+
+    fun newSpeechSynthesizer(voice: VoiceSettings, agent: AgentProfile): SpeechSynthesizer {
+        val provider = voice.speechProviderFor(agent.voice)
+        return if (provider != null) {
+            ProviderSpeechSynthesizer(httpClients, provider, appContext.cacheDir)
+        } else {
+            SystemSpeechSynthesizer(appContext, voice.language)
+        }
+    }
+
+    val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME)
+
+    val approvals = ToolApprovals()
+
+    val deviceLock = DeviceLock(appContext, { assistantSettings.value?.lockGuard ?: LockGuard.BIOMETRIC })
+
+    val conversations = ConversationRunner(
+        chats, settings, completions, systemPrompt, tools, attachments, approvals, prompts,
+        modelCatalog, GeneratedImages(attachments, httpClients), memories, skills, applicationScope, deviceLock,
+    )
+
+    private val incognitoConversations = ConversationRunner(
+        incognitoChats, settings, completions, systemPrompt, tools, incognitoAttachments, approvals, prompts,
+        modelCatalog, GeneratedImages(incognitoAttachments, httpClients), memories, skills, applicationScope, deviceLock, incognito = true,
+    )
+
+    fun chatSpace(incognito: Boolean): ChatSpace =
+        if (incognito) ChatSpace(incognitoChats, incognitoConversations, incognitoAttachments) else ChatSpace(chats, conversations, attachments)
+
+    init {
+        applicationScope.launch {
+            settings.settings.map { it.tools.mcpServers }.distinctUntilChanged().collect(mcp::sync)
+        }
+        applicationScope.launch {
+            settings.settings.map { it.tools.phoneUse }.distinctUntilChanged().collect { phoneControl.session.settings.value = it }
+        }
+        applicationScope.launch {
+            conversations.drafts.collect { drafts ->
+                drafts.forEach { (chatId, draft) ->
+                    val awaiting = draft.toolCalls.firstOrNull { it.id == draft.awaitingCallId }
+                    if (awaiting != null && awaiting.drivesPhone()) phoneControl.session.begin(chatId)
+                }
+                val active = phoneControl.session.chatId.value
+                if (active != null && active !in drafts) phoneControl.session.end()
+            }
+        }
+        listOf(conversations, incognitoConversations).forEach { runner ->
+            applicationScope.launch {
+                runner.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
+                    if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
+                }
+            }
+        }
+        applicationScope.launch(Dispatchers.IO) { incognitoDirectory.deleteRecursively() }
+    }
+
+    private fun ToolCall.drivesPhone(): Boolean = name in PHONE_TOOLS || (name == RunPythonTool.NAME && runCatching { RunPythonTool.usesPhone(Json.parseToJsonElement(arguments).jsonObject) }.getOrDefault(false))
+
+    private companion object {
+        val PHONE_TOOLS = setOf(PhoneScreenTool.NAME, PhoneScreenshotTool.NAME, PhoneActionTool.NAME, PhoneHandoffTool.NAME)
+        const val FILE_STAGING_DIR = "file-staging"
+        const val UPLOADS_DIR = "uploads"
+        const val REVISIONS_DIR = "revisions"
+        const val MODEL_CATALOG_DIR = "model-catalog"
+        const val SKILLS_DIR = "skills"
+        const val INCOGNITO_DIR = "incognito"
+    }
+}

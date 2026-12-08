@@ -1,0 +1,132 @@
+name: Build Kx3AG
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  backend-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        if: hashFiles('backend/package.json') != ''
+        with:
+          node-version: '22'
+      - name: Install, typecheck, and test backend
+        if: hashFiles('backend/package.json') != ''
+        working-directory: backend
+        run: |
+          npm ci || npm install
+          npm run typecheck
+          npm test
+
+  android-build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+
+      - name: Make gradlew executable
+        run: chmod +x gradlew
+
+      - name: Read app version
+        run: |
+          version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
+          test -n "$version"
+          echo "APP_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Prepare signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          umask 077
+          mkdir -p keystore
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > keystore/release.jks
+            ks_pass="$KEYSTORE_PASSWORD"
+            k_alias="$KEY_ALIAS"
+            k_pass="$KEY_PASSWORD"
+            echo "Using repository release keystore from secrets."
+          else
+            ks_pass="kx3ag-ci-keystore"
+            k_alias="kx3ag"
+            k_pass="kx3ag-ci-keystore"
+            keytool -genkeypair -v \
+              -keystore keystore/release.jks \
+              -storetype PKCS12 \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -alias "$k_alias" \
+              -storepass "$ks_pass" -keypass "$k_pass" \
+              -dname "CN=Kx3AG, OU=AgentBerg, O=kendoxion, L=Unknown, ST=Unknown, C=US"
+            echo "Generated ephemeral signing keystore (add KEYSTORE_BASE64 secret for persistent signing)."
+          fi
+          {
+            printf 'storeFile=keystore/release.jks\n'
+            printf 'storePassword=%s\n' "$ks_pass"
+            printf 'keyAlias=%s\n' "$k_alias"
+            printf 'keyPassword=%s\n' "$k_pass"
+          } > keystore/keystore.properties
+
+      - name: Run Android unit tests and build release APK(s)
+        run: |
+          if grep -q 'productFlavors' app/build.gradle.kts; then
+            ./gradlew --no-daemon testFullDebugUnitTest assembleFullRelease assembleLiteRelease
+          else
+            ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          fi
+
+      - name: Remove signing keystore
+        if: always()
+        run: rm -rf keystore
+
+      - name: Collect Kx3AG.apk and source.code.zip
+        run: |
+          mkdir -p dist
+          if [ -f app/build/outputs/apk/full/release/app-full-release.apk ]; then
+            cp app/build/outputs/apk/full/release/app-full-release.apk dist/Kx3AG.apk
+          else
+            cp app/build/outputs/apk/release/app-release.apk dist/Kx3AG.apk
+          fi
+          if [ -f app/build/outputs/apk/lite/release/app-lite-release.apk ]; then
+            cp app/build/outputs/apk/lite/release/app-lite-release.apk dist/Kx3AG-lite.apk
+          fi
+          git archive --format=zip --output=dist/source.code.zip HEAD
+          ls -lh dist/
+
+      - name: Upload Kx3AG release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Kx3AG-${{ env.APP_VERSION }}
+          path: dist/
+          retention-days: 30
+
+      - name: Publish GitHub Release on tag
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --title "Kx3AG $GITHUB_REF_NAME" \
+            --notes "Automated build of Kx3AG ($GITHUB_REF_NAME): signed Kx3AG.apk and source.code.zip." \
+            --verify-tag

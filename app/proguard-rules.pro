@@ -1,5 +1,5 @@
 -dontwarn org.slf4j.**
--keep class dev.huecoder.md3agent.system.shell.ShellUserService { <init>(); }
+-keep class com.kendoxion.kx3ag.system.shell.ShellUserService { <init>(); }
 -keep class org.scilab.forge.jlatexmath.** { *; }
 -keep class ru.noties.jlatexmath.** { *; }
--keep class dev.huecoder.md3agent.tools.phone.PhoneScriptBridge { public *; }
+-keep class com.kendoxion.kx3ag.tools.phone.PhoneScriptBridge { public *; }

@@ -663,7 +663,7 @@
     <string name="about_update_not_published">Belum ada rilis publik</string>
     <string name="about_update_unreachable">Tidak dapat menjangkau GitHub, coba lagi nanti</string>
     <string name="about_source">Kode sumber</string>
-    <string name="about_source_summary">github.com/huecoder/md3-agent</string>
+    <string name="about_source_summary">github.com/kendoxion/kX3-AgentBerg</string>
     <string name="about_license">Lisensi</string>
     <string name="about_license_summary">GNU GPL v3.0</string>
     <string name="about_third_party">Aset pihak ketiga</string>
@@ -687,8 +687,8 @@
     <string name="chat_tool_diagram">Diagram %1$s</string>
     <string name="tools_show_diagram_title">Tampilkan diagram</string>
     <string name="tools_show_diagram_summary">Menggambar rencana dan proses sebagai blok dengan panah</string>
-    <string name="phone_control_label">Kendali ponsel MD3 Agent</string>
-    <string name="phone_control_description">Memungkinkan asisten MD3 Agent membaca layar dan mengetuk, mengetik, serta menggulir untukmu saat diminta. Setiap tindakan meminta persetujuanmu kecuali kamu mengizinkannya di pengaturan alat. Tidak ada data layar yang keluar dari ponsel selain yang dikirim ke model pilihanmu.</string>
+    <string name="phone_control_label">Kendali ponsel Kx3AG</string>
+    <string name="phone_control_description">Memungkinkan asisten Kx3AG membaca layar dan mengetuk, mengetik, serta menggulir untukmu saat diminta. Setiap tindakan meminta persetujuanmu kecuali kamu mengizinkannya di pengaturan alat. Tidak ada data layar yang keluar dari ponsel selain yang dikirim ke model pilihanmu.</string>
     <string name="permission_phone_control">Kendali ponsel</string>
     <string name="permission_phone_control_summary">Layanan aksesibilitas agar asisten bisa membaca layar dan mengetuk untukmu</string>
     <string name="tools_category_phone">Kendali ponsel</string>
