@@ -91,9 +91,12 @@ jobs:
       - name: Run Android unit tests and build release APK(s)
         run: |
           if grep -q 'productFlavors' app/build.gradle.kts; then
-            ./gradlew --no-daemon testFullDebugUnitTest assembleFullRelease assembleLiteRelease
+            ./gradlew --no-daemon --max-workers=2 testFullDebugUnitTest
+            ./gradlew --no-daemon --max-workers=2 assembleFullRelease
+            ./gradlew --no-daemon --max-workers=2 assembleLiteRelease
           else
-            ./gradlew --no-daemon testDebugUnitTest assembleRelease
+            ./gradlew --no-daemon --max-workers=2 testDebugUnitTest
+            ./gradlew --no-daemon --max-workers=2 assembleRelease
           fi
 
       - name: Remove signing keystore
