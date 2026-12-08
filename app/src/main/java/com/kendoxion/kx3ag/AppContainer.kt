@@ -147,11 +147,13 @@ class AppContainer(context: Context) {
     val attachments = AttachmentStore(context, imageQuality = imageQuality)
     val chats = ChatRepository(database.chatDao(), database.messageDao(), database.folderDao(), attachments, ChatDrafts(appContext), forgetChanges = { fileHistory.forget(it) })
     private val incognitoDirectory = File(appContext.cacheDir, INCOGNITO_DIR)
-    private val incognitoDatabase = AppDatabase.buildInMemory(context)
-    private val incognitoAttachments = AttachmentStore(appContext, incognitoDirectory, imageQuality)
-    private val incognitoChats = ChatRepository(
-        incognitoDatabase.chatDao(), incognitoDatabase.messageDao(), incognitoDatabase.folderDao(), incognitoAttachments, ChatDrafts(appContext, persisted = false),
-    )
+    private val incognitoDatabase by lazy { AppDatabase.buildInMemory(appContext) }
+    private val incognitoAttachments by lazy { AttachmentStore(appContext, incognitoDirectory, imageQuality) }
+    private val incognitoChats by lazy {
+        ChatRepository(
+            incognitoDatabase.chatDao(), incognitoDatabase.messageDao(), incognitoDatabase.folderDao(), incognitoAttachments, ChatDrafts(appContext, persisted = false),
+        )
+    }
     val searchHistory = SearchHistory(appContext)
     val reminders = ReminderRepository(database.reminderDao(), ReminderAlarms(appContext))
     val memories = MemoryStore(database.memoryDao(), EmbeddingClient(httpClients), settings.settings.map { it.tools.memory })
@@ -164,13 +166,13 @@ class AppContainer(context: Context) {
     private val chatGptAuthorizer = ChatGptTokenAuthorizer(settings, chatGptAuth)
     val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR))
     val skillInstaller = SkillInstaller(httpClients, skills)
-    val skillSearch = SkillSearchClient(httpClients)
+    val skillSearch by lazy { SkillSearchClient(httpClients) }
     val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
     val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
     val voiceList = VoiceListClient(httpClients)
     val modelCatalog = ModelCatalog(modelCatalogClient, File(appContext.filesDir, MODEL_CATALOG_DIR))
     val transcriptions = TranscriptionClient(httpClients)
-    val voicePreviews = VoicePreviewPlayer(httpClients, appContext.cacheDir, applicationScope)
+    val voicePreviews by lazy { VoicePreviewPlayer(httpClients, appContext.cacheDir, applicationScope) }
     val inlineMedia = InlineMedia(appContext, visibility, applicationScope)
     val systemPrompt = SystemPromptRenderer(DeviceInfoProvider(context))
 
@@ -266,8 +268,10 @@ class AppContainer(context: Context) {
         }
     }
 
-    val updates = UpdateChecker(httpClients, BuildConfig.VERSION_NAME) {
-        settings.current().cloud.updateUrl()
+    val updates by lazy {
+        UpdateChecker(httpClients, BuildConfig.VERSION_NAME) {
+            settings.current().cloud.updateUrl()
+        }
     }
 
     val approvals = ToolApprovals()
@@ -279,13 +283,23 @@ class AppContainer(context: Context) {
         modelCatalog, GeneratedImages(attachments, httpClients), memories, skills, applicationScope, deviceLock,
     )
 
-    private val incognitoConversations = ConversationRunner(
-        incognitoChats, settings, completions, systemPrompt, tools, incognitoAttachments, approvals, prompts,
-        modelCatalog, GeneratedImages(incognitoAttachments, httpClients), memories, skills, applicationScope, deviceLock, incognito = true,
-    )
+    private val incognitoConversations by lazy {
+        ConversationRunner(
+            incognitoChats, settings, completions, systemPrompt, tools, incognitoAttachments, approvals, prompts,
+            modelCatalog, GeneratedImages(incognitoAttachments, httpClients), memories, skills, applicationScope, deviceLock, incognito = true,
+        ).also(::observeForegroundActivity)
+    }
 
     fun chatSpace(incognito: Boolean): ChatSpace =
         if (incognito) ChatSpace(incognitoChats, incognitoConversations, incognitoAttachments) else ChatSpace(chats, conversations, attachments)
+
+    private fun observeForegroundActivity(runner: ConversationRunner) {
+        applicationScope.launch {
+            runner.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
+                if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
+            }
+        }
+    }
 
     init {
         applicationScope.launch {
@@ -304,13 +318,7 @@ class AppContainer(context: Context) {
                 if (active != null && active !in drafts) phoneControl.session.end()
             }
         }
-        listOf(conversations, incognitoConversations).forEach { runner ->
-            applicationScope.launch {
-                runner.activity.map { it.isNotEmpty() }.distinctUntilChanged().collect { busy ->
-                    if (busy) withContext(Dispatchers.Main) { BackgroundWorkService.start(appContext) }
-                }
-            }
-        }
+        observeForegroundActivity(conversations)
         applicationScope.launch(Dispatchers.IO) { incognitoDirectory.deleteRecursively() }
     }
 

@@ -24,7 +24,9 @@ abstract class AppDatabase : RoomDatabase() {
         private const val FILE_NAME = "assistant.db"
 
         fun build(context: Context): AppDatabase =
-            Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME).build()
+            Room.databaseBuilder(context, AppDatabase::class.java, FILE_NAME)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                .build()
 
         fun buildInMemory(context: Context): AppDatabase =
             Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()

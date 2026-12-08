@@ -358,29 +358,70 @@ class ConversationRunner(
         val turns = buildTurns(agent, toolSettings, chats.history(chatId).filterNot { it.id == message.id }, continuing = written, family = info.family)
         val prompt = promptFingerprint(turns, toolSpecs)
         val accumulator = ToolCallAccumulator()
+        val contentBuf = StringBuilder(written)
+        val reasoningBuf = StringBuilder()
         var draft = StreamingDraft(message.id, content = written, reasoning = "", toolCalls = emptyList(), runningCallIds = emptySet(), awaitingCallId = null, usage = null)
+        var lastPublishAt = 0L
+        var dirtyText = false
+        fun syncDraft(): StreamingDraft {
+            if (!dirtyText) return draft
+            dirtyText = false
+            draft = draft.copy(content = contentBuf.toString(), reasoning = reasoningBuf.toString())
+            return draft
+        }
         publish(chatId, draft)
         try {
             streamResilient(model, turns, toolSpecs, options).collect { event ->
-                draft = when (event) {
-                    is CompletionEvent.ContentDelta -> draft.copy(content = draft.content + event.text)
-                    is CompletionEvent.ReasoningDelta -> draft.copy(reasoning = draft.reasoning + event.text)
-                    is CompletionEvent.ReasoningBlockDone -> draft.copy(reasoningBlocks = draft.reasoningBlocks + event.block)
-                    is CompletionEvent.ImageOutput -> draft.copy(images = draft.images + event.url)
-                    is CompletionEvent.ToolCallDelta -> draft.copy(toolCalls = accumulator.apply { add(event) }.calls())
-                    is CompletionEvent.Finished -> draft
-                    is CompletionEvent.Usage -> draft.copy(usage = event.usage.pricedWith(info.pricing))
+                val urgent = when (event) {
+                    is CompletionEvent.ContentDelta -> {
+                        contentBuf.append(event.text)
+                        dirtyText = true
+                        false
+                    }
+                    is CompletionEvent.ReasoningDelta -> {
+                        reasoningBuf.append(event.text)
+                        dirtyText = true
+                        false
+                    }
+                    is CompletionEvent.ReasoningBlockDone -> {
+                        draft = syncDraft().copy(reasoningBlocks = draft.reasoningBlocks + event.block)
+                        true
+                    }
+                    is CompletionEvent.ImageOutput -> {
+                        draft = syncDraft().copy(images = draft.images + event.url)
+                        true
+                    }
+                    is CompletionEvent.ToolCallDelta -> {
+                        draft = syncDraft().copy(toolCalls = accumulator.apply { add(event) }.calls())
+                        true
+                    }
+                    is CompletionEvent.Finished -> {
+                        syncDraft()
+                        true
+                    }
+                    is CompletionEvent.Usage -> {
+                        draft = syncDraft().copy(usage = event.usage.pricedWith(info.pricing))
+                        true
+                    }
                 }
-                publish(chatId, draft)
+                val now = clock()
+                if (urgent || now - lastPublishAt >= STREAM_PUBLISH_INTERVAL_MS) {
+                    publish(chatId, syncDraft())
+                    lastPublishAt = now
+                }
             }
-            persist(message, draft, MessageStatus.COMPLETE, errorText = null, trace = reasoningTrace(model, prompt, draft))
-            return RoundOutcome.Finished(draft)
+            val finalDraft = syncDraft()
+            publish(chatId, finalDraft)
+            persist(message, finalDraft, MessageStatus.COMPLETE, errorText = null, trace = reasoningTrace(model, prompt, finalDraft))
+            return RoundOutcome.Finished(finalDraft)
         } catch (e: CancellationException) {
-            withContext(NonCancellable) { persist(message, draft, MessageStatus.CANCELLED, errorText = null, trace = reasoningTrace(model, prompt, draft)) }
+            val finalDraft = syncDraft()
+            withContext(NonCancellable) { persist(message, finalDraft, MessageStatus.CANCELLED, errorText = null, trace = reasoningTrace(model, prompt, finalDraft)) }
             throw e
         } catch (e: Exception) {
+            val finalDraft = syncDraft()
             val error = ReplyErrors.encode(e)
-            return RoundOutcome.Failed(draft, persist(message, draft, MessageStatus.ERROR, errorText = error, trace = null), e, error)
+            return RoundOutcome.Failed(finalDraft, persist(message, finalDraft, MessageStatus.ERROR, errorText = error, trace = null), e, error)
         }
     }
 
@@ -497,6 +538,7 @@ class ConversationRunner(
         const val NO_MODEL_SELECTED = "No model selected. Add a provider in settings."
         const val LOCKED_REFUSAL = "The phone is locked and the user did not confirm it, so this tool did not run. Do not retry it; tell the user to unlock the phone or confirm when asked, then try again."
         val WHITESPACE = Regex("""\s+""")
+        const val STREAM_PUBLISH_INTERVAL_MS = 32L
     }
 }
 
