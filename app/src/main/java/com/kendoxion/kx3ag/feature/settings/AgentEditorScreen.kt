@@ -276,6 +276,7 @@ fun AgentEditorScreen(agentId: String?, onOpenPage: (String) -> Unit, onDone: ()
             DotaInventoryGrid(
                 slots = draft.resolvedInventorySlots(),
                 accentColor = heroAccent,
+                slotStats = { idx, value -> draft.resolvedSlotStats(idx, value) },
                 onSlotClick = { editingSlot = it },
                 modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             )
@@ -306,6 +307,7 @@ fun AgentEditorScreen(agentId: String?, onOpenPage: (String) -> Unit, onDone: ()
                 slotImagePicker.launch(arrayOf("image/*"))
             },
             onSelectValue = { value -> vm.agent = vm.agent.withInventorySlot(idx, value) },
+            onSaveStats = { newStats -> vm.agent = vm.agent.withInventorySlotStats(idx, newStats) },
             onDismiss = { editingSlot = null },
         )
     }

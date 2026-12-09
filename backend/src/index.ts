@@ -63,12 +63,12 @@ export function createApp() {
     c.json({
       status: "ok",
       service: "kx3ag-gateway",
-      version: c.env.APP_LATEST_VERSION ?? "1.2.0",
+      version: c.env.APP_LATEST_VERSION ?? "1.3.0",
     }),
   );
 
   app.get("/v1/app/update", (c) => {
-    const version = c.env.APP_LATEST_VERSION ?? "1.2.0";
+    const version = c.env.APP_LATEST_VERSION ?? "1.3.0";
     const pageUrl = c.env.APP_RELEASE_URL ?? "https://github.com/kendoxion/kX3-AgentBerg/releases/latest";
     const apkUrl = c.env.APP_APK_URL || null;
     return c.json({
@@ -337,7 +337,7 @@ export function createApp() {
     return c.json({
       online: true,
       service: "kx3ag-gateway",
-      version: c.env.APP_LATEST_VERSION ?? "1.2.0",
+      version: c.env.APP_LATEST_VERSION ?? "1.3.0",
       timestamp: Date.now(),
       user: {
         id: auth.sub,

@@ -3,12 +3,14 @@ package com.kendoxion.kx3ag.feature.home
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,6 +25,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,14 +48,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -60,13 +66,15 @@ import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Check
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Image
-import com.composables.icons.materialsymbols.rounded.Shield
 import com.composables.icons.materialsymbols.rounded.Tune
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AgentSettings
 import com.kendoxion.kx3ag.data.settings.AgentTalents
+import com.kendoxion.kx3ag.data.settings.ComputedHeroStats
+import com.kendoxion.kx3ag.data.settings.DotaHeroStats
+import com.kendoxion.kx3ag.data.settings.DotaLevelCurve
 import com.kendoxion.kx3ag.data.settings.InterfaceSettings
 import com.kendoxion.kx3ag.data.settings.ProfileProgress
 import com.kendoxion.kx3ag.data.settings.SpecialHeroKind
@@ -83,13 +91,17 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
- * Dedicated full-screen Dota 2 Hero Arena & Lobby tab adapted for mobile phones.
- * Zero clutter copy: floating foreground PNG hero cutouts (no background),
- * custom PNG lobby backdrop, Dota 2 Talent Tree icon, Counterspell / Attribute Shift skills,
- * and a sleek 3x2 6-slot item HUD above the Liquid Glass dock.
+ * Completely rebuilt authentic Dota 2 Hero Arena & HUD tab adapted for mobile screens:
+ * - Official Dota 2 hero selector portraits (Morphling & Anti-Mage)
+ * - Transparent foreground hero cutout over custom PNG lobby background
+ * - Live Dota 2 HUD Console: Portrait + Gold Level Ring (1..30 synced to Profile XP),
+ *   5-Stat Matrix (DMG / AS / ARM / MR% / MS), 3 Colored Attribute Orbs (STR / AGI / INT),
+ *   Talent Tree Medallion + Official Ability Icons (interactive Counterspell & Attribute Shift),
+ *   Vibrant Glowing Green HP Bar (+Regen) & Blue Mana Bar (+Regen), and 3x2 6-Slot Editable Item HUD!
  */
 @Composable
 fun HeroesScreen() {
@@ -101,6 +113,8 @@ fun HeroesScreen() {
     val agents = appSettings?.agents ?: AgentSettings()
     val ui = appSettings?.ui ?: InterfaceSettings()
     val profileLevel = remember(appSettings?.profile) { (appSettings?.profile ?: ProfileProgress()).status().level }
+    var previewLevelOverride by rememberSaveable { mutableIntStateOf(0) }
+    val effectiveLevel = if (previewLevelOverride in DotaLevelCurve.MIN_LEVEL..DotaLevelCurve.MAX_LEVEL) previewLevelOverride else profileLevel
 
     val hero = remember(agents, ui.lobbyAgentId) {
         agents.find(ui.lobbyAgentId)
@@ -110,7 +124,7 @@ fun HeroesScreen() {
     }
     val customBg = rememberLocalImageBitmap(ui.lobbyBackgroundPath)
 
-    // Screen-level persistent image pickers (rememberSaveable survives Activity recreation in Gallery!)
+    // Screen-level persistent image pickers (survive sheet dismissal & Activity recreation!)
     var pendingSlotAgentId by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingSlotIndex by rememberSaveable { mutableIntStateOf(-1) }
     val bgPickerLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -168,40 +182,45 @@ fun HeroesScreen() {
         }
     }
 
+    // Live Official Dota 2 Patch Attributes & Derived HP/Mana/Armor/DMG Calculator
+    val computedStats = remember(hero, effectiveLevel, counterspellActive) {
+        DotaHeroStats.compute(hero, effectiveLevel, counterspellActive)
+    }
+
     val accentColor by animateColorAsState(
         targetValue = when (hero.specialKind) {
             SpecialHeroKind.ANTI_MAGE -> Color(0xFFC084FC)
             SpecialHeroKind.MORPHLING -> when (shiftPulse) {
                 AttributeShiftPulse.AGILITY -> Color(0xFF22C55E)
                 AttributeShiftPulse.STRENGTH -> Color(0xFFEF4444)
-                AttributeShiftPulse.IDLE -> Color(0xFF34EAB9)
+                AttributeShiftPulse.IDLE -> Color(0xFF38BDF8)
             }
-            SpecialHeroKind.NONE -> MaterialTheme.colorScheme.primary
+            SpecialHeroKind.NONE -> Color(0xFFF5B841)
         },
-        animationSpec = tween(300),
-        label = "arenaAccent",
+        animationSpec = tween(260),
+        label = "dotaHudAccent",
     )
 
     val arenaGradient = remember(hero.specialKind) {
         when (hero.specialKind) {
             SpecialHeroKind.ANTI_MAGE -> Brush.verticalGradient(
-                listOf(Color(0xFF140926), Color(0xFF0A0D18), Color(0xFF1A0B2E), Color(0xFF070910)),
+                listOf(Color(0xFF190B2E), Color(0xFF0B0E18), Color(0xFF1C0C30), Color(0xFF06080E)),
             )
             SpecialHeroKind.MORPHLING -> Brush.verticalGradient(
-                listOf(Color(0xFF051C2B), Color(0xFF081421), Color(0xFF072622), Color(0xFF060B11)),
+                listOf(Color(0xFF042030), Color(0xFF07131E), Color(0xFF062524), Color(0xFF050910)),
             )
             SpecialHeroKind.NONE -> Brush.verticalGradient(
-                listOf(Color(0xFF16121C), Color(0xFF0C1018), Color(0xFF1A140C), Color(0xFF07090F)),
+                listOf(Color(0xFF1C140A), Color(0xFF0C1018), Color(0xFF1B130B), Color(0xFF06080E)),
             )
         }
     }
 
-    val heroSize = (204f * ui.clampedLobbyScale).coerceIn(132f, 300f).dp
+    val heroSize = (168f * ui.clampedLobbyScale).coerceIn(112f, 240f).dp
     val isActiveChatAgent = hero.id == agents.active.id
-    val allTalentsUnlocked = AgentTalents.isAllUnlocked(hero, profileLevel)
+    val allTalentsUnlocked = AgentTalents.isAllUnlocked(hero, effectiveLevel)
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF070A10))) {
-        // 1. Full-bleed custom PNG Lobby Background OR Hero Arena Gradient
+    Box(Modifier.fillMaxSize().background(Color(0xFF06080E))) {
+        // 1. Full-bleed Custom PNG Lobby Backdrop or Atmospheric Arena Gradient
         if (customBg != null) {
             Image(
                 bitmap = customBg,
@@ -214,10 +233,10 @@ fun HeroesScreen() {
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0f to Color(0x8A060910),
-                            0.35f to Color(0x28060910),
-                            0.68f to Color(0x70060910),
-                            1f to Color(0xE8060910),
+                            0f to Color(0x88060910),
+                            0.30f to Color(0x26060910),
+                            0.55f to Color(0x78060910),
+                            1f to Color(0xF2060910),
                         ),
                     ),
             )
@@ -225,20 +244,20 @@ fun HeroesScreen() {
             Box(Modifier.fillMaxSize().background(arenaGradient))
         }
 
-        // 2. Main Phone-Adapted Hero Arena Layout
+        // 2. Main Phone-Adapted Dota 2 Arena + Authentic Bottom HUD Console
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp)
-                .padding(top = 8.dp, bottom = MainNavBarClearance + 4.dp),
+                .padding(horizontal = 10.dp)
+                .padding(top = 6.dp, bottom = MainNavBarClearance),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            // Top Compact Bar: Hero selector chips + Icon Controls (Active / Bg / Scale)
+            // Top Bar: Official Dota 2 Hero Portrait Selector Cards + Utility Icons
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -247,7 +266,6 @@ fun HeroesScreen() {
                         .weight(1f)
                         .horizontalScroll(rememberScrollState()),
                 ) {
-                    // Put Morphling & Anti-Mage prominently first!
                     val orderedHeroes = remember(agents.agents) {
                         agents.agents.sortedBy {
                             when (it.specialKind) {
@@ -258,44 +276,25 @@ fun HeroesScreen() {
                         }
                     }
                     orderedHeroes.forEach { candidate ->
-                        val selected = candidate.id == hero.id
-                        val chipFill = when {
-                            !selected -> Color(0x66101622)
-                            candidate.isAntiMage -> Color(0x559333EA)
-                            candidate.isMorphling -> Color(0x5510B981)
-                            else -> Color(0x55EAB308)
-                        }
-                        Surface(
+                        HeroSelectorPortraitCard(
+                            agent = candidate,
+                            selected = candidate.id == hero.id,
+                            accent = when (candidate.specialKind) {
+                                SpecialHeroKind.MORPHLING -> Color(0xFF38BDF8)
+                                SpecialHeroKind.ANTI_MAGE -> Color(0xFFC084FC)
+                                SpecialHeroKind.NONE -> Color(0xFFF5B841)
+                            },
                             onClick = {
                                 haptics.tick()
                                 container.applicationScope.launch {
                                     container.settings.updateInterface { it.copy(lobbyAgentId = candidate.id) }
                                 }
                             },
-                            shape = CircleShape,
-                            color = chipFill,
-                            border = BorderStroke(
-                                width = if (selected) 1.3.dp else 0.8.dp,
-                                color = if (selected) accentColor else Color(0x38FFFFFF),
-                            ),
-                        ) {
-                            Text(
-                                text = candidate.name,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontFamily = if (candidate.isSpecialHero) FontFamily.Serif else FontFamily.Default,
-                                    letterSpacing = if (candidate.isSpecialHero) 0.7.sp else 0.sp,
-                                ),
-                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (selected) Color.White else Color(0xCCCBD5E1),
-                                maxLines = 1,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                            )
-                        }
+                        )
                     }
                 }
 
-                // Set Active in Chat button
-                GlassRoundIconButton(
+                HudRoundUtilityButton(
                     icon = MaterialSymbols.Rounded.Check,
                     contentDesc = stringResource(if (isActiveChatAgent) R.string.lobby_hero_active else R.string.lobby_hero_set_active),
                     highlighted = isActiveChatAgent,
@@ -314,8 +313,7 @@ fun HeroesScreen() {
                         }
                     },
                 )
-                // Direct 1-tap Lobby Background PNG picker
-                GlassRoundIconButton(
+                HudRoundUtilityButton(
                     icon = MaterialSymbols.Rounded.Image,
                     contentDesc = stringResource(R.string.lobby_bg_pick_btn),
                     highlighted = ui.lobbyBackgroundPath.isNotBlank(),
@@ -325,11 +323,10 @@ fun HeroesScreen() {
                         bgPickerLauncher.launch(arrayOf("image/*"))
                     },
                 )
-                // Hero Size & Background Settings
-                GlassRoundIconButton(
+                HudRoundUtilityButton(
                     icon = MaterialSymbols.Rounded.Tune,
                     contentDesc = stringResource(R.string.lobby_customize_title),
-                    highlighted = false,
+                    highlighted = previewLevelOverride > 0,
                     accent = accentColor,
                     onClick = {
                         haptics.tick()
@@ -338,7 +335,7 @@ fun HeroesScreen() {
                 )
             }
 
-            // Center Open Foreground Hero Stage (Transparent PNG cutout — ZERO black background!)
+            // Center Open Hero Stage (Transparent Foreground Cutout — Zero Black Box!)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -347,7 +344,7 @@ fun HeroesScreen() {
             ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     if (hero.isSpecialHero) {
                         SpecialHeroCutoutStage(
@@ -378,101 +375,64 @@ fun HeroesScreen() {
 
                     AgentNameText(
                         agent = hero,
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.titleLarge,
                         showSpecialBadge = hero.isSpecialHero,
                         dotaFont = true,
                     )
                 }
             }
 
-            // Bottom Compact Dota 2 Mobile HUD (NO лишний текст!)
-            Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            // 3. Authentic Dota 2 Bottom Console HUD (Modeled after Reference Screenshots!)
+            Dota2LiveHudConsole(
+                hero = hero,
+                stats = computedStats,
+                accentColor = accentColor,
+                allTalentsUnlocked = allTalentsUnlocked,
+                counterspellActive = counterspellActive,
+                shiftPulse = shiftPulse,
+                onTapLevel = {
+                    haptics.tick()
+                    showingCustomize = true
+                },
+                onOpenTalents = {
+                    haptics.tick()
+                    showingTalents = true
+                },
+                onTriggerCounterspell = {
+                    haptics.tap()
+                    counterspellActive = !counterspellActive
+                    skillTrigger++
+                },
+                onShiftAgility = {
+                    haptics.tick()
+                    val next = (hero.morphlingAgility + 12).coerceAtMost(100)
+                    shiftPulse = AttributeShiftPulse.AGILITY
+                    skillTrigger++
+                    container.applicationScope.launch {
+                        container.settings.updateAgents { cur ->
+                            val found = cur.find(hero.id) ?: return@updateAgents cur
+                            cur.upsert(found.withMorphlingAgility(next))
+                        }
+                    }
+                },
+                onShiftStrength = {
+                    haptics.tick()
+                    val next = (hero.morphlingAgility - 12).coerceAtLeast(0)
+                    shiftPulse = AttributeShiftPulse.STRENGTH
+                    skillTrigger++
+                    container.applicationScope.launch {
+                        container.settings.updateAgents { cur ->
+                            val found = cur.find(hero.id) ?: return@updateAgents cur
+                            cur.upsert(found.withMorphlingAgility(next))
+                        }
+                    }
+                },
+                onSlotClick = { idx ->
+                    haptics.tick()
+                    editingSlot = idx
+                },
                 modifier = Modifier.fillMaxWidth(),
-            ) {
-                // Row 1: Uploaded Dota 2 Talent Medallion + Hero Skills
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    // Authentic uploaded Dota 2 Talent Tree Medallion button
-                    Surface(
-                        onClick = {
-                            haptics.tick()
-                            showingTalents = true
-                        },
-                        shape = CircleShape,
-                        color = Color(0xCC0D131D),
-                        border = BorderStroke(
-                            width = if (allTalentsUnlocked) 2.dp else 1.2.dp,
-                            color = if (allTalentsUnlocked) Color(0xFFF5B841) else Color(0x88EAB308),
-                        ),
-                        shadowElevation = 8.dp,
-                        modifier = Modifier.size(56.dp),
-                    ) {
-                        Image(
-                            painter = painterResource(R.drawable.ic_dota_talents),
-                            contentDescription = stringResource(R.string.lobby_talents_btn),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-                    when (hero.specialKind) {
-                        SpecialHeroKind.ANTI_MAGE -> CompactCounterspellBar(
-                            active = counterspellActive,
-                            onTrigger = {
-                                haptics.tap()
-                                counterspellActive = !counterspellActive
-                                skillTrigger++
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        SpecialHeroKind.MORPHLING -> CompactAttributeShiftBar(
-                            agility = hero.morphlingAgility,
-                            activePulse = shiftPulse,
-                            onShiftAgility = {
-                                haptics.tick()
-                                val next = (hero.morphlingAgility + 15).coerceAtMost(100)
-                                shiftPulse = AttributeShiftPulse.AGILITY
-                                skillTrigger++
-                                container.applicationScope.launch {
-                                    container.settings.updateAgents { cur ->
-                                        val found = cur.find(hero.id) ?: return@updateAgents cur
-                                        cur.upsert(found.withMorphlingAgility(next))
-                                    }
-                                }
-                            },
-                            onShiftStrength = {
-                                haptics.tick()
-                                val next = (hero.morphlingAgility - 15).coerceAtLeast(0)
-                                shiftPulse = AttributeShiftPulse.STRENGTH
-                                skillTrigger++
-                                container.applicationScope.launch {
-                                    container.settings.updateAgents { cur ->
-                                        val found = cur.find(hero.id) ?: return@updateAgents cur
-                                        cur.upsert(found.withMorphlingAgility(next))
-                                    }
-                                }
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        SpecialHeroKind.NONE -> Spacer(Modifier.weight(1f))
-                    }
-                }
-
-                // Row 2: Pure 3x2 6-slot Dota item bar (zero noisy labels!)
-                DotaInventoryGrid(
-                    slots = hero.resolvedInventorySlots(),
-                    accentColor = accentColor,
-                    onSlotClick = { idx ->
-                        haptics.tick()
-                        editingSlot = idx
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            )
         }
     }
 
@@ -493,6 +453,14 @@ fun HeroesScreen() {
                     }
                 }
             },
+            onSaveStats = { newStats ->
+                container.applicationScope.launch {
+                    container.settings.updateAgents { cur ->
+                        val found = cur.find(hero.id) ?: return@updateAgents cur
+                        cur.upsert(found.withInventorySlotStats(idx, newStats))
+                    }
+                }
+            },
             onDismiss = { editingSlot = null },
         )
     }
@@ -500,7 +468,7 @@ fun HeroesScreen() {
     if (showingTalents) {
         HeroTalentTreeSheet(
             agent = hero,
-            profileLevel = profileLevel,
+            profileLevel = effectiveLevel,
             onToggleChoice = { tier, choice ->
                 container.applicationScope.launch {
                     container.settings.updateAgents { cur ->
@@ -524,6 +492,11 @@ fun HeroesScreen() {
     if (showingCustomize) {
         HeroArenaCustomizeSheet(
             ui = ui,
+            profileLevel = profileLevel,
+            effectiveLevel = effectiveLevel,
+            isPreviewingLevel = previewLevelOverride > 0,
+            onChangePreviewLevel = { previewLevelOverride = it },
+            onResetLevelToProfile = { previewLevelOverride = 0 },
             onUpdateScale = { scale ->
                 container.applicationScope.launch {
                     container.settings.updateInterface { it.copy(lobbyHeroScale = scale) }
@@ -544,8 +517,658 @@ fun HeroesScreen() {
     }
 }
 
+/**
+ * Official Dota 2 Hero Selector Card using the real Anti-Mage & Morphling portraits from AITEMS.zip!
+ */
 @Composable
-private fun GlassRoundIconButton(
+private fun HeroSelectorPortraitCard(
+    agent: AgentProfile,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+) {
+    val portraitRes = heroPortraitDrawable(agent.specialKind)
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) accent.copy(alpha = 0.24f) else Color(0x99101622),
+        border = BorderStroke(if (selected) 1.5.dp else 0.9.dp, if (selected) accent else Color(0x40FFFFFF)),
+        modifier = Modifier.height(40.dp),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier.padding(start = 4.dp, end = 10.dp, top = 3.dp, bottom = 3.dp),
+        ) {
+            if (portraitRes != null) {
+                Image(
+                    painter = painterResource(portraitRes),
+                    contentDescription = agent.name,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 46.dp, height = 32.dp)
+                        .clip(RoundedCornerShape(7.dp)),
+                )
+            } else {
+                AgentAvatar(isWorking = false, size = 28.dp, look = AgentLook.of(agent), interactive = false)
+            }
+            Text(
+                text = agent.name.uppercase(),
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFamily = FontFamily.Serif,
+                    fontWeight = if (selected) FontWeight.Black else FontWeight.SemiBold,
+                    letterSpacing = 0.7.sp,
+                ),
+                color = if (selected) Color.White else Color(0xCCCBD5E1),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Dota2LiveHudConsole(
+    hero: AgentProfile,
+    stats: ComputedHeroStats,
+    accentColor: Color,
+    allTalentsUnlocked: Boolean,
+    counterspellActive: Boolean,
+    shiftPulse: AttributeShiftPulse,
+    onTapLevel: () -> Unit,
+    onOpenTalents: () -> Unit,
+    onTriggerCounterspell: () -> Unit,
+    onShiftAgility: () -> Unit,
+    onShiftStrength: () -> Unit,
+    onSlotClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val hudPanelBrush = Brush.verticalGradient(
+        listOf(Color(0xEB1A212E), Color(0xF2111620), Color(0xFA0B0F17)),
+    )
+    val hudBorderBrush = Brush.verticalGradient(
+        listOf(Color(0x99D4AF37), accentColor.copy(alpha = 0.55f), Color(0x66475569)),
+    )
+
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent,
+        border = BorderStroke(1.2.dp, hudBorderBrush),
+        shadowElevation = 12.dp,
+        modifier = modifier,
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(7.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(hudPanelBrush)
+                .padding(8.dp),
+        ) {
+            // ROW 1: Dota 2 Portrait + Gold Level Ring | 5-Stat Matrix | STR / AGI / INT Orbs
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                // Hero Portrait Box + Gold Level Circle Badge (bottom-left just like Dota 2!)
+                Box(
+                    modifier = Modifier
+                        .size(width = 76.dp, height = 64.dp)
+                        .clickable(onClick = onTapLevel),
+                ) {
+                    val portrait = heroPortraitDrawable(hero.specialKind)
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color(0xFF090D14),
+                        border = BorderStroke(1.2.dp, Color(0x99D4AF37)),
+                        modifier = Modifier.fillMaxSize().padding(start = 6.dp, bottom = 4.dp),
+                    ) {
+                        if (portrait != null) {
+                            Image(
+                                painter = painterResource(portrait),
+                                contentDescription = hero.name,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Box(contentAlignment = Alignment.Center) {
+                                AgentAvatar(isWorking = false, size = 42.dp, look = AgentLook.of(hero), interactive = false)
+                            }
+                        }
+                    }
+                    // Gold Level Ring (matches Dota 2 "19" / "21" circle badge!)
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF140E08),
+                        border = BorderStroke(1.8.dp, Color(0xFFF5B841)),
+                        shadowElevation = 6.dp,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .size(28.dp),
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = stats.level.toString(),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Black,
+                                fontFamily = FontFamily.Serif,
+                                color = Color(0xFFFEF08A),
+                            )
+                        }
+                    }
+                }
+
+                // 5-Stat Dota Matrix (DMG, ARM, MR%, MS, AS)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        HudStatCell(
+                            glyph = "⚔",
+                            value = stats.attackDamage.toString(),
+                            bonus = stats.bonusDamage,
+                            glyphColor = Color(0xFFF59E0B),
+                            modifier = Modifier.weight(1f),
+                        )
+                        HudStatCell(
+                            glyph = "🛡",
+                            value = String.format(Locale.US, "%.0f", stats.armor),
+                            bonus = 0,
+                            glyphColor = Color(0xFFCBD5E1),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        HudStatCell(
+                            glyph = "✦",
+                            value = "${stats.magicResPct}%",
+                            bonus = 0,
+                            glyphColor = if (counterspellActive) Color(0xFFE879F9) else Color(0xFF60A5FA),
+                            modifier = Modifier.weight(1f),
+                        )
+                        HudStatCell(
+                            glyph = "⚡",
+                            value = stats.moveSpeed.toString(),
+                            bonus = 0,
+                            glyphColor = Color(0xFF4ADE80),
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // 3 Authentic Dota Attribute Orbs (Red STR, Green AGI, Blue INT)
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalAlignment = Alignment.End,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(Color(0x8A080C12))
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                ) {
+                    AttributeOrbRow(orbColor = Color(0xFFEF4444), base = stats.baseStr, bonus = stats.bonusStr)
+                    AttributeOrbRow(orbColor = Color(0xFF22C55E), base = stats.baseAgi, bonus = stats.bonusAgi)
+                    AttributeOrbRow(orbColor = Color(0xFF38BDF8), base = stats.baseInt, bonus = stats.bonusInt)
+                }
+            }
+
+            // ROW 2: Authentic Dota Talent Tree Medallion + Hero Ability Icons Bar
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Surface(
+                    onClick = onOpenTalents,
+                    shape = CircleShape,
+                    color = Color(0xFF0D131D),
+                    border = BorderStroke(
+                        width = if (allTalentsUnlocked) 1.8.dp else 1.2.dp,
+                        color = if (allTalentsUnlocked) Color(0xFFFDE047) else Color(0xB8EAB308),
+                    ),
+                    shadowElevation = 6.dp,
+                    modifier = Modifier.size(46.dp),
+                ) {
+                    Image(
+                        painter = painterResource(R.drawable.ic_dota_talents),
+                        contentDescription = stringResource(R.string.lobby_talents_btn),
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+
+                when (hero.specialKind) {
+                    SpecialHeroKind.MORPHLING -> MorphlingAbilityStrip(
+                        agilitySlider = hero.morphlingAgility,
+                        activePulse = shiftPulse,
+                        baseAgi = stats.totalAgi,
+                        baseStr = stats.totalStr,
+                        onShiftAgility = onShiftAgility,
+                        onShiftStrength = onShiftStrength,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SpecialHeroKind.ANTI_MAGE -> AntiMageAbilityStrip(
+                        counterspellActive = counterspellActive,
+                        onToggleCounterspell = onTriggerCounterspell,
+                        modifier = Modifier.weight(1f),
+                    )
+                    SpecialHeroKind.NONE -> {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0x66121824),
+                            border = BorderStroke(0.8.dp, Color(0x40F5B841)),
+                            modifier = Modifier.weight(1f).height(46.dp),
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
+                                Text(
+                                    text = hero.name.uppercase(),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = FontFamily.Serif, letterSpacing = 1.sp),
+                                    color = Color(0xFFFEF08A),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ROW 3: Authentic Glowing Green Health Bar & Glowing Blue Mana Bar (+ Live Regen!)
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                DotaResourceBar(
+                    current = stats.maxHp,
+                    max = stats.maxHp,
+                    regen = stats.hpRegen,
+                    barBrush = Brush.horizontalGradient(
+                        listOf(Color(0xFF15803D), Color(0xFF22C55E), Color(0xFF4ADE80), Color(0xFF16A34A)),
+                    ),
+                    regenColor = Color(0xFFBBF7D0),
+                    borderColor = Color(0x884ADE80),
+                    heightDp = 21,
+                )
+                DotaResourceBar(
+                    current = stats.maxMana,
+                    max = stats.maxMana,
+                    regen = stats.manaRegen,
+                    barBrush = Brush.horizontalGradient(
+                        listOf(Color(0xFF1E40AF), Color(0xFF2563EB), Color(0xFF38BDF8), Color(0xFF1D4ED8)),
+                    ),
+                    regenColor = Color(0xFFBAE6FD),
+                    borderColor = Color(0x8838BDF8),
+                    heightDp = 19,
+                )
+            }
+
+            // ROW 4: Compact 3x2 6-Slot Dota 2 Editable Item Inventory
+            DotaInventoryGrid(
+                slots = hero.resolvedInventorySlots(),
+                accentColor = accentColor,
+                slotStats = { idx, value -> hero.resolvedSlotStats(idx, value) },
+                onSlotClick = onSlotClick,
+                compact = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MorphlingAbilityStrip(
+    agilitySlider: Int,
+    activePulse: AttributeShiftPulse,
+    baseAgi: Int,
+    baseStr: Int,
+    onShiftAgility: () -> Unit,
+    onShiftStrength: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val agiFraction by animateFloatAsState(
+        targetValue = (agilitySlider / 100f).coerceIn(0.08f, 0.92f),
+        label = "morphShiftBar",
+    )
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        DotaAbilityTile(
+            drawableRes = R.drawable.ability_morph_waveform,
+            hotkey = "Q",
+            pips = 4,
+            modifier = Modifier.weight(1f),
+        )
+        DotaAbilityTile(
+            drawableRes = R.drawable.ability_morph_adaptive_agi,
+            hotkey = "W",
+            pips = 4,
+            modifier = Modifier.weight(1f),
+        )
+        // Interactive Attribute Shift pair (D = AGI, F = STR) with live Green/Red bar underneath!
+        Column(
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.weight(2.15f),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                DotaAbilityTile(
+                    drawableRes = R.drawable.skill_morph_agi,
+                    hotkey = "D",
+                    badgeText = baseAgi.toString(),
+                    badgeColor = Color(0xFF4ADE80),
+                    highlighted = activePulse == AttributeShiftPulse.AGILITY,
+                    highlightColor = Color(0xFF22C55E),
+                    pips = 0,
+                    onClick = onShiftAgility,
+                    modifier = Modifier.weight(1f),
+                )
+                DotaAbilityTile(
+                    drawableRes = R.drawable.skill_morph_str,
+                    hotkey = "F",
+                    badgeText = baseStr.toString(),
+                    badgeColor = Color(0xFFF87171),
+                    highlighted = activePulse == AttributeShiftPulse.STRENGTH,
+                    highlightColor = Color(0xFFEF4444),
+                    pips = 0,
+                    onClick = onShiftStrength,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color(0xFF1F2937)),
+            ) {
+                Box(
+                    Modifier
+                        .weight(agiFraction)
+                        .fillMaxSize()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFF16A34A), Color(0xFF4ADE80)))),
+                )
+                Box(
+                    Modifier
+                        .weight((1f - agiFraction).coerceAtLeast(0.08f))
+                        .fillMaxSize()
+                        .background(Brush.horizontalGradient(listOf(Color(0xFFF87171), Color(0xFFB91C1C)))),
+                )
+            }
+        }
+        DotaAbilityTile(
+            drawableRes = R.drawable.ability_morph_ult,
+            hotkey = "R",
+            pips = 3,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun AntiMageAbilityStrip(
+    counterspellActive: Boolean,
+    onToggleCounterspell: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        DotaAbilityTile(
+            drawableRes = R.drawable.ability_am_manabreak,
+            hotkey = "Q",
+            pips = 4,
+            modifier = Modifier.weight(1f),
+        )
+        DotaAbilityTile(
+            drawableRes = R.drawable.ability_am_blink,
+            hotkey = "W",
+            badgeText = "45",
+            badgeColor = Color(0xFF7DD3FC),
+            pips = 4,
+            modifier = Modifier.weight(1f),
+        )
+        DotaAbilityTile(
+            drawableRes = R.drawable.ability_am_counterspell,
+            hotkey = "E",
+            badgeText = if (counterspellActive) "ON" else "45",
+            badgeColor = if (counterspellActive) Color(0xFFF0ABFC) else Color(0xFF7DD3FC),
+            highlighted = counterspellActive,
+            highlightColor = Color(0xFFE879F9),
+            pips = 4,
+            onClick = onToggleCounterspell,
+            modifier = Modifier.weight(1f),
+        )
+        DotaAbilityTile(
+            drawableRes = R.drawable.ability_am_manavoid,
+            hotkey = "R",
+            badgeText = "200",
+            badgeColor = Color(0xFF7DD3FC),
+            pips = 3,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
+private fun DotaAbilityTile(
+    @DrawableRes drawableRes: Int,
+    hotkey: String,
+    pips: Int,
+    modifier: Modifier = Modifier,
+    badgeText: String = "",
+    badgeColor: Color = Color(0xFF7DD3FC),
+    highlighted: Boolean = false,
+    highlightColor: Color = Color(0xFFF5B841),
+    onClick: (() -> Unit)? = null,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier,
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(41.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(Color(0xFF0A0E16))
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        ) {
+            Image(
+                painter = painterResource(drawableRes),
+                contentDescription = hotkey,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+            // Corner hotkey pill
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .background(Color(0xCC060910), RoundedCornerShape(bottomEnd = 4.dp))
+                    .padding(horizontal = 3.dp, vertical = 0.5.dp),
+            ) {
+                Text(
+                    text = hotkey,
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFE2E8F0),
+                )
+            }
+            if (badgeText.isNotEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .background(Color(0xC2060910), RoundedCornerShape(topStart = 4.dp))
+                        .padding(horizontal = 3.dp, vertical = 0.5.dp),
+                ) {
+                    Text(
+                        text = badgeText,
+                        fontSize = 8.5.sp,
+                        lineHeight = 9.5.sp,
+                        fontWeight = FontWeight.Black,
+                        color = badgeColor,
+                    )
+                }
+            }
+            Surface(
+                color = Color.Transparent,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(
+                    width = if (highlighted) 1.7.dp else 0.9.dp,
+                    color = if (highlighted) highlightColor else Color(0x6694A3B8),
+                ),
+                modifier = Modifier.fillMaxSize(),
+            ) {}
+        }
+        if (pips > 0) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                repeat(pips) {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 7.dp, height = 3.dp)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(Color(0xFFEAB308)),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DotaResourceBar(
+    current: Int,
+    max: Int,
+    regen: Double,
+    barBrush: Brush,
+    regenColor: Color,
+    borderColor: Color,
+    heightDp: Int,
+) {
+    Surface(
+        shape = RoundedCornerShape(5.dp),
+        color = Color(0xFF0A0F18),
+        border = BorderStroke(0.9.dp, borderColor),
+        modifier = Modifier.fillMaxWidth().height(heightDp.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(barBrush)
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = 0.24f),
+                        0.45f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.22f),
+                    ),
+                ),
+        ) {
+            Text(
+                text = "$current / $max",
+                fontSize = 11.5.sp,
+                fontWeight = FontWeight.Black,
+                color = Color.White,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontFeatureSettings = "tnum",
+                    shadow = Shadow(Color(0xDD000000), Offset(0f, 1.2f), 3f),
+                ),
+                modifier = Modifier.align(Alignment.Center),
+            )
+            Text(
+                text = String.format(Locale.US, "+%.1f", regen),
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = regenColor,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFeatureSettings = "tnum",
+                    shadow = Shadow(Color(0xDD000000), Offset(0f, 1f), 2f),
+                ),
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 7.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HudStatCell(
+    glyph: String,
+    value: String,
+    bonus: Int,
+    glyphColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        modifier = modifier,
+    ) {
+        Text(text = glyph, fontSize = 11.sp, color = glyphColor)
+        Text(
+            text = value,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFF1F5F9),
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
+        if (bonus != 0) {
+            Text(
+                text = if (bonus > 0) "+$bonus" else "$bonus",
+                fontSize = 10.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = if (bonus > 0) Color(0xFF4ADE80) else Color(0xFFF87171),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                maxLines = 1,
+                overflow = TextOverflow.Clip,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AttributeOrbRow(
+    orbColor: Color,
+    base: Int,
+    bonus: Int,
+) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(orbColor),
+        )
+        Text(
+            text = (base + bonus).coerceAtLeast(1).toString(),
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = Color.White,
+            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+        )
+        if (bonus != 0) {
+            Text(
+                text = if (bonus > 0) "+$bonus" else "$bonus",
+                fontSize = 9.5.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (bonus > 0) Color(0xFF4ADE80) else Color(0xFFF87171),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            )
+        }
+    }
+}
+
+@DrawableRes
+private fun heroPortraitDrawable(kind: SpecialHeroKind): Int? = when (kind) {
+    SpecialHeroKind.MORPHLING -> R.drawable.icon_hero_morphling
+    SpecialHeroKind.ANTI_MAGE -> R.drawable.icon_hero_antimage
+    SpecialHeroKind.NONE -> null
+}
+
+@Composable
+private fun HudRoundUtilityButton(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDesc: String,
     highlighted: Boolean,
@@ -555,183 +1178,37 @@ private fun GlassRoundIconButton(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (highlighted) accent.copy(alpha = 0.28f) else Color(0x70101622),
-        border = BorderStroke(1.dp, if (highlighted) accent else Color(0x3DFFFFFF)),
-        modifier = Modifier.size(42.dp),
+        color = if (highlighted) accent.copy(alpha = 0.28f) else Color(0x88101622),
+        border = BorderStroke(1.dp, if (highlighted) accent else Color(0x40FFFFFF)),
+        modifier = Modifier.size(38.dp),
     ) {
         Box(contentAlignment = Alignment.Center) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDesc,
                 tint = if (highlighted) Color.White else Color(0xDDE2E8F0),
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(19.dp),
             )
         }
-    }
-}
-
-@Composable
-private fun CompactCounterspellBar(
-    active: Boolean,
-    onTrigger: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onTrigger,
-        shape = RoundedCornerShape(16.dp),
-        color = if (active) Color(0x529333EA) else Color(0xB8111622),
-        border = BorderStroke(1.2.dp, if (active) Color(0xFFE879F9) else Color(0x66A855F7)),
-        modifier = modifier.height(56.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            modifier = Modifier.padding(horizontal = 12.dp),
-        ) {
-            Surface(
-                shape = CircleShape,
-                color = if (active) Color(0xFF9333EA) else Color(0x44A855F7),
-                modifier = Modifier.size(36.dp),
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = MaterialSymbols.Rounded.Shield,
-                        contentDescription = null,
-                        tint = Color(0xFFF3E8FF),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-            Text(
-                text = stringResource(R.string.hero_skill_counterspell),
-                style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif, letterSpacing = 0.6.sp),
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFFF3E8FF),
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = if (active) "ON" else "CAST",
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.ExtraBold,
-                color = if (active) Color(0xFFF0ABFC) else Color(0xFFC084FC),
-            )
-        }
-    }
-}
-
-@Composable
-private fun CompactAttributeShiftBar(
-    agility: Int,
-    activePulse: AttributeShiftPulse,
-    onShiftAgility: () -> Unit,
-    onShiftStrength: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val strength = (100 - agility).coerceIn(0, 100)
-    val agiFraction by animateFloatAsState(targetValue = (agility / 100f).coerceIn(0.06f, 0.94f), label = "arenaAgiBar")
-    Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = Color(0xB80E1622),
-        border = BorderStroke(1.dp, Color(0x5534EAB9)),
-        modifier = modifier.height(56.dp),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) {
-            ArenaSkillIcon(
-                drawableRes = R.drawable.skill_morph_agi,
-                label = stringResource(R.string.hero_skill_agi_short),
-                highlighted = activePulse == AttributeShiftPulse.AGILITY,
-                borderColor = Color(0xFF22C55E),
-                onClick = onShiftAgility,
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = "$agility",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF4ADE80),
-                    )
-                    Text(
-                        text = "$strength",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFFF87171),
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(8.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1F2937)),
-                ) {
-                    Box(
-                        Modifier
-                            .weight(agiFraction)
-                            .fillMaxSize()
-                            .background(Brush.horizontalGradient(listOf(Color(0xFF10B981), Color(0xFF4ADE80)))),
-                    )
-                    Box(
-                        Modifier
-                            .weight((1f - agiFraction).coerceAtLeast(0.06f))
-                            .fillMaxSize()
-                            .background(Brush.horizontalGradient(listOf(Color(0xFFF87171), Color(0xFFDC2626)))),
-                    )
-                }
-            }
-            ArenaSkillIcon(
-                drawableRes = R.drawable.skill_morph_str,
-                label = stringResource(R.string.hero_skill_str_short),
-                highlighted = activePulse == AttributeShiftPulse.STRENGTH,
-                borderColor = Color(0xFFEF4444),
-                onClick = onShiftStrength,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ArenaSkillIcon(
-    drawableRes: Int,
-    label: String,
-    highlighted: Boolean,
-    borderColor: Color,
-    onClick: () -> Unit,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(10.dp),
-        border = BorderStroke(if (highlighted) 2.dp else 1.dp, if (highlighted) borderColor else borderColor.copy(alpha = 0.6f)),
-        modifier = Modifier.size(40.dp),
-    ) {
-        Image(
-            painter = painterResource(drawableRes),
-            contentDescription = label,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
     }
 }
 
 @Composable
 private fun HeroArenaCustomizeSheet(
     ui: InterfaceSettings,
+    profileLevel: Int,
+    effectiveLevel: Int,
+    isPreviewingLevel: Boolean,
+    onChangePreviewLevel: (Int) -> Unit,
+    onResetLevelToProfile: () -> Unit,
     onUpdateScale: (Float) -> Unit,
     onPickBackground: () -> Unit,
     onResetBackground: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var scale by remember(ui.lobbyHeroScale) { mutableStateOf(ui.clampedLobbyScale) }
+    var levelSlider by remember(effectiveLevel) { mutableStateOf(effectiveLevel.toFloat()) }
+
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.clickHaptics()) {
         Column(
             modifier = Modifier
@@ -739,12 +1216,53 @@ private fun HeroArenaCustomizeSheet(
                 .padding(horizontal = 20.dp)
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Text(
                 text = stringResource(R.string.lobby_customize_title),
-                style = MaterialTheme.typography.titleLargeEmphasized,
+                style = MaterialTheme.typography.titleLargeEmphasized.copy(fontFamily = FontFamily.Serif),
             )
+
+            // Live Hero Level Preview (1..30) — syncs with Profile Level by default
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.hero_hud_level_label, profileLevel),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = "Lv. ${levelSlider.roundToInt()}",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Black,
+                        color = Color(0xFFF5B841),
+                    )
+                }
+                Slider(
+                    value = levelSlider,
+                    onValueChange = {
+                        levelSlider = it
+                        onChangePreviewLevel(it.roundToInt())
+                    },
+                    valueRange = DotaLevelCurve.MIN_LEVEL.toFloat()..DotaLevelCurve.MAX_LEVEL.toFloat(),
+                    steps = DotaLevelCurve.MAX_LEVEL - 2,
+                )
+                if (isPreviewingLevel) {
+                    OutlinedButton(
+                        onClick = {
+                            levelSlider = profileLevel.toFloat()
+                            onResetLevelToProfile()
+                        },
+                        shape = MaterialTheme.shapes.extraLarge,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(R.string.hero_hud_level_sync_btn, profileLevel))
+                    }
+                }
+            }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Row(
@@ -772,7 +1290,7 @@ private fun HeroArenaCustomizeSheet(
             Button(
                 onClick = onPickBackground,
                 shape = MaterialTheme.shapes.extraLarge,
-                contentPadding = PaddingValues(vertical = 14.dp),
+                contentPadding = PaddingValues(vertical = 13.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Icon(MaterialSymbols.Rounded.Image, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))

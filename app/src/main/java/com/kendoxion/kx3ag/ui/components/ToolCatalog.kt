@@ -75,9 +75,13 @@ import com.kendoxion.kx3ag.tools.weather.WeatherTool
 import com.kendoxion.kx3ag.tools.web.ReadWebpageTool
 import com.kendoxion.kx3ag.tools.web.WebSearchTool
 import com.kendoxion.kx3ag.tools.UseSkillTool
+import com.kendoxion.kx3ag.tools.harness.AutoDebugTool
 import com.kendoxion.kx3ag.tools.harness.CreateSkillTool
+import com.kendoxion.kx3ag.tools.harness.GitDiffTool
 import com.kendoxion.kx3ag.tools.harness.GrepFilesTool
 import com.kendoxion.kx3ag.tools.harness.HttpRequestTool
+import com.kendoxion.kx3ag.tools.harness.IndexProjectTool
+import com.kendoxion.kx3ag.tools.harness.ProgressTrackerTool
 import com.kendoxion.kx3ag.ui.text.UiText
 
 enum class ToolCategory(@StringRes val title: Int) {
@@ -109,6 +113,8 @@ object ToolCatalog {
         UseSkillTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Menu_book, R.string.tools_use_skill_title, R.string.tools_use_skill_summary),
         CreateSkillTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Build, R.string.tools_create_skill_title, R.string.tools_create_skill_summary),
         TodoWriteTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Checklist, R.string.tools_todo_title, R.string.tools_todo_summary),
+        ProgressTrackerTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Edit_note, R.string.tools_progress_title, R.string.tools_progress_summary),
+        AutoDebugTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Build, R.string.tools_auto_debug_title, R.string.tools_auto_debug_summary),
         AskUserTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Quiz, R.string.tools_ask_user_title, R.string.tools_ask_user_summary),
         MemorySaveTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Bookmark_add, R.string.tools_memory_save_title, R.string.tools_memory_save_summary),
         MemoryUpdateTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Edit_note, R.string.tools_memory_update_title, R.string.tools_memory_update_summary),
@@ -134,7 +140,9 @@ object ToolCatalog {
         StopCommandTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Stop_circle, R.string.tools_stop_command_title, R.string.tools_stop_command_summary),
         RunPythonTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Code, R.string.tools_run_python_title, R.string.tools_run_python_summary),
         ListFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Folder_open, R.string.tools_list_files_title, R.string.tools_list_files_summary),
+        IndexProjectTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Account_tree, R.string.tools_index_project_title, R.string.tools_index_project_summary),
         GrepFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Manage_search, R.string.tools_grep_files_title, R.string.tools_grep_files_summary),
+        GitDiffTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Code, R.string.tools_git_diff_title, R.string.tools_git_diff_summary),
         ReadFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Description, R.string.tools_read_file_title, R.string.tools_read_file_summary),
         WriteFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_document, R.string.tools_write_file_title, R.string.tools_write_file_summary),
         EditFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_note, R.string.tools_edit_file_title, R.string.tools_edit_file_summary),

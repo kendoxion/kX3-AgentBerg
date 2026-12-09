@@ -35,6 +35,8 @@ object SlashCommands {
     const val COMPACT = "compact"
     const val REVERT = "revert"
     const val PROJECT = "project"
+    const val PLAN = "plan"
+    const val DEBUG = "debug"
     const val HARNESS = "harness"
     const val CREATOR = "creator"
     const val SEARCH = "search"
@@ -68,10 +70,18 @@ object SlashCommands {
         val body = trimmed.substring(space + 1).trim()
         if (body.isEmpty()) return text
         return when (cmd) {
+            PLAN -> "Enter Plan Mode (read-only planning before any edits): " +
+                "1) Inspect the workspace with index_project, grep_files, and read_file (do NOT modify files yet), " +
+                "2) Write an ordered, verifiable step-by-step plan using todo_write and progress_tracker(action='init'), " +
+                "3) Present risks, affected files, and wait for user approval before implementing.\n\nGoal: $body"
+            DEBUG -> "Enter Auto Debugger Mode: " +
+                "1) Analyze the error/stack trace using auto_debug and inspect recent changes with git_diff, " +
+                "2) Identify the verified root cause before editing, " +
+                "3) Apply the minimal fix and verify with tests/commands.\n\nIssue: $body"
             HARNESS -> "Enter Autonomous Agent Harness Mode (Plan → Inspect → Execute → Verify): " +
-                "1) Break the task into verifiable steps with todo_write, " +
-                "2) Inspect workspace/code or APIs with grep_files, read_file, http_request, run_command or run_python, " +
-                "3) Verify every edit/result before finishing, 4) Report verified output clearly.\n\nTask: $body"
+                "1) Index & plan with index_project, todo_write, and progress_tracker, " +
+                "2) Inspect workspace/code or APIs with grep_files, git_diff, read_file, http_request, run_command or run_python, " +
+                "3) Diagnose failures with auto_debug and verify every edit/result before finishing, 4) Report verified output clearly.\n\nTask: $body"
             CREATOR -> "Enter Creator Mode: design a clean, reusable SKILL.md workflow and hot-install it with create_skill " +
                 "(with accurate trigger description, step-by-step instructions, and optional helper file) for: $body"
             SEARCH -> "Search the web for current, verified information with clickable sources: $body"
@@ -93,6 +103,8 @@ fun rememberSlashSkills(): List<SlashEntry> {
 
 @Composable
 fun rememberSlashCommands(): List<SlashEntry> = listOf(
+    SlashEntry(SlashCommands.PLAN, stringResource(R.string.slash_plan_description)),
+    SlashEntry(SlashCommands.DEBUG, stringResource(R.string.slash_debug_description)),
     SlashEntry(SlashCommands.HARNESS, stringResource(R.string.slash_harness_description)),
     SlashEntry(SlashCommands.CREATOR, stringResource(R.string.slash_creator_description)),
     SlashEntry(SlashCommands.PROJECT, stringResource(R.string.slash_project_description)),

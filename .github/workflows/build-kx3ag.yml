@@ -167,15 +167,15 @@ jobs:
           ## InvokerKX3 $GITHUB_REF_NAME
 
           ### Downloads
-          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`) — Full unrestricted edition (all 29+ tools, Python 3.13, Accessibility phone control, Hero Lobby, 6-slot inventory, Lv. 30 talents, 3-mode engine).
+          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`) — Full unrestricted edition (all 36+ tools, DeepSeek Harness + 20/20 agent stack, Python 3.13, Accessibility phone control, Authentic Dota 2 Hero HUD, editable 6-slot item attributes, Lv. 30 talents, 3-mode engine).
           - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`) — Play Protect friendly edition without \`AccessibilityService\`.
           - **\`source.code.zip\`** — Complete source snapshot (Android app + \`backend/\` Cloudflare Workers gateway).
 
           ### Highlights
-          - **Special Heroes \`Anti-Mage\` & \`Morphling\`** with tap-to-blink animations, purple hexagonal **Counterspell** lightning shield, and live **Attribute Shift (Agility ⇄ Strength)** controls & flows
-          - **Customizable Home Hero Lobby:** selectable hero, live **Hero Size slider (65%–155%)**, **Custom Lobby Background (PNG/JPG)**, **6-slot Dota inventory** (\`Ethereal Blade\`, \`Radiance\`, or any phone image), and **Lv. 30 Talent Tree**
-          - **1-tap \`.ZIP\` & GitHub Skill Importer** (nested packs + \`codeload.github.com\` fallback) + **In-Chat Project Folder** creation (\`/project <name>\` + workspace directory)
-          - **3-Mode Engine (\`GrandMaster ⇄ Hybrid ⇄ God Mode\`)**, 8 color themes (incl. Dota 2 Test), Liquid Glass dock, MCP Plugin Manager, and **Backend Control Center** with sub-second Live Probe
+          - **Authentic Dota 2 Live HUD in \`ГЕРОИ\` Tab:** Official Morphling & Anti-Mage portraits, transparent foreground hero cutouts, official Dota 2 Patch 7.42 base attributes & Level 1–30 scaling, interactive **Counterspell** & **Attribute Shift (STR ⇄ AGI)** recalculating HP/Mana/Armor/Damage live, glowing Green HP & Blue Mana bars with regen, authentic Dota 2 ability icons & Talent Tree medallion
+          - **Editable 6-Slot Item Attributes:** Insert any PNG/JPG image per slot + configure \`+STR / +AGI / +INT / +DMG / +ARM / +HP / +MP / +MS\` (plus built-in **Divine Rapier** \`+350 DMG\`, **Ethereal Blade** \`+25 ALL\`, Skadi, Butterfly, Manta, Heart, BKB presets) that dynamically sum into Hero HUD stats
+          - **20/20 Autonomous Agent Stack:** Project Indexing (\`index_project\`), Git & pure-Kotlin Smart Diff (\`git_diff\`), persistent \`PROGRESS.md\` (\`progress_tracker\`), Auto Debugger (\`auto_debug\`, \`/debug\`), Plan Mode (\`/plan\`), Creator Mode (\`create_skill\`, \`/creator\`), \`grep_files\`, \`http_request\`, and \`/harness\`
+          - **3-Mode Engine (\`GrandMaster ⇄ Hybrid ⇄ God Mode\`)**, 8 color themes, Liquid Glass dock with centered Dota serif \`ГЕРОИ\` button, MCP Plugin Manager, and **Backend Control Center**
 
           **APK Signing Certificate SHA-256:** \`${digest:-verified}\` (\`${SIGNING_MODE:-unknown}\`)
           EOF

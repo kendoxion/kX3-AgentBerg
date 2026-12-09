@@ -73,9 +73,13 @@ import com.kendoxion.kx3ag.tools.ShowChartTool
 import com.kendoxion.kx3ag.tools.ShowDiagramTool
 import com.kendoxion.kx3ag.tools.ShowUiTool
 import com.kendoxion.kx3ag.tools.UseSkillTool
+import com.kendoxion.kx3ag.tools.harness.AutoDebugTool
 import com.kendoxion.kx3ag.tools.harness.CreateSkillTool
+import com.kendoxion.kx3ag.tools.harness.GitDiffTool
 import com.kendoxion.kx3ag.tools.harness.GrepFilesTool
 import com.kendoxion.kx3ag.tools.harness.HttpRequestTool
+import com.kendoxion.kx3ag.tools.harness.IndexProjectTool
+import com.kendoxion.kx3ag.tools.harness.ProgressTrackerTool
 import com.kendoxion.kx3ag.skills.SkillInstaller
 import com.kendoxion.kx3ag.skills.SkillSearchClient
 import com.kendoxion.kx3ag.skills.SkillStore
@@ -231,6 +235,8 @@ class AppContainer(context: Context) {
             UseSkillTool(skills),
             CreateSkillTool(skills),
             TodoWriteTool(),
+            ProgressTrackerTool(deviceFiles),
+            AutoDebugTool(deviceFiles),
             MemorySaveTool(memories),
             MemoryUpdateTool(memories),
             MemoryDeleteTool(memories),
@@ -239,7 +245,9 @@ class AppContainer(context: Context) {
             StopCommandTool(),
             RunPythonTool(python, shellAccess.workspace, phoneControl),
             ListFilesTool(deviceFiles),
+            IndexProjectTool(deviceFiles),
             GrepFilesTool(deviceFiles),
+            GitDiffTool(deviceFiles, shellAccess),
             ReadFileTool(deviceFiles, attachments),
             WriteFileTool(deviceFiles, fileHistory),
             EditFileTool(deviceFiles, fileHistory),

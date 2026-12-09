@@ -25,6 +25,37 @@ data class AgentVoice(
 )
 
 @Serializable
+data class InventoryItemStats(
+    val name: String = "",
+    val str: Int = 0,
+    val agi: Int = 0,
+    val intel: Int = 0,
+    val damage: Int = 0,
+    val armor: Int = 0,
+    val hp: Int = 0,
+    val mana: Int = 0,
+    val moveSpeed: Int = 0,
+) {
+    val hasAnyBonus: Boolean
+        get() = str != 0 || agi != 0 || intel != 0 || damage != 0 || armor != 0 || hp != 0 || mana != 0 || moveSpeed != 0
+
+    fun compactBadge(): String {
+        if (!hasAnyBonus) return ""
+        return when {
+            str > 0 && str == agi && agi == intel -> "+$str ALL"
+            damage != 0 -> "+$damage DMG"
+            agi != 0 -> "+$agi AGI"
+            str != 0 -> "+$str STR"
+            intel != 0 -> "+$intel INT"
+            hp != 0 -> "+$hp HP"
+            mana != 0 -> "+$mana MP"
+            armor != 0 -> "+$armor ARM"
+            else -> "+$moveSpeed MS"
+        }
+    }
+}
+
+@Serializable
 data class AgentProfile(
     val id: String = MAIN_AGENT_ID,
     val name: String = DEFAULT_AGENT_NAME,
@@ -36,6 +67,7 @@ data class AgentProfile(
     val voice: AgentVoice = AgentVoice(),
     val special: Boolean = false,
     val inventorySlots: List<String> = emptyList(),
+    val inventorySlotStats: Map<Int, InventoryItemStats> = emptyMap(),
     val talentChoices: Map<Int, Int> = emptyMap(),
     val level30AllTalents: Boolean = false,
     val morphlingAgility: Int = DEFAULT_MORPHLING_AGILITY,
@@ -63,11 +95,33 @@ data class AgentProfile(
         return List(INVENTORY_SLOT_COUNT) { idx -> inventorySlots.getOrElse(idx) { "" } }
     }
 
+    fun resolvedSlotStats(index: Int, slotValue: String = resolvedInventorySlots().getOrElse(index) { "" }): InventoryItemStats {
+        if (slotValue.isBlank()) return InventoryItemStats()
+        return inventorySlotStats[index] ?: DotaHeroStats.defaultItemStatsFor(slotValue)
+    }
+
     fun withInventorySlot(index: Int, value: String): AgentProfile {
         if (index !in 0 until INVENTORY_SLOT_COUNT) return this
         val next = resolvedInventorySlots().toMutableList()
         next[index] = value
-        return copy(inventorySlots = next)
+        val nextStats = inventorySlotStats.toMutableMap()
+        if (value.isBlank()) {
+            nextStats.remove(index)
+        } else if (value == ITEM_ETHEREAL_BLADE || isDivineRapierSlot(value)) {
+            nextStats[index] = DotaHeroStats.defaultItemStatsFor(value)
+        }
+        return copy(inventorySlots = next, inventorySlotStats = nextStats)
+    }
+
+    fun withInventorySlotStats(index: Int, stats: InventoryItemStats): AgentProfile {
+        if (index !in 0 until INVENTORY_SLOT_COUNT) return this
+        val nextStats = inventorySlotStats.toMutableMap()
+        if (!stats.hasAnyBonus && stats.name.isBlank()) {
+            nextStats.remove(index)
+        } else {
+            nextStats[index] = stats
+        }
+        return copy(inventorySlotStats = nextStats)
     }
 
     fun withTalentChoice(tierLevel: Int, choice: Int): AgentProfile {
