@@ -236,6 +236,30 @@ describe("gateway HTTP routes", () => {
       fakeCtx,
     );
     const cfg = (await cfgRes.json()) as { app: { latest_version: string } };
-    expect(cfg.app.latest_version).toBe("1.4.0");
+    expect(cfg.app.latest_version).toBe("1.5.0");
+  });
+});
+
+describe("setup-link CLI helper (signed deep link + terminal QR)", () => {
+  it("builds a properly HMAC-SHA256 signed kx3://setup link and valid QR matrix", async () => {
+    const mod = await import("../scripts/setup-link.mjs");
+    const built = mod.buildSetupLink("https://kx3-gateway.workers.dev/", "kx3_test_secret_key", 1735000000);
+    expect(built.url).toBe("https://kx3-gateway.workers.dev");
+    expect(built.ts).toBe(1735000000);
+    expect(built.sig).toMatch(/^[0-9a-f]{64}$/);
+    expect(built.link).toBe(
+      `kx3://setup?url=${encodeURIComponent("https://kx3-gateway.workers.dev")}&key=${encodeURIComponent("kx3_test_secret_key")}&ts=1735000000&sig=${built.sig}`,
+    );
+
+    const qr = mod.generateQrMatrix(built.link);
+    expect(qr.version).toBeGreaterThanOrEqual(7);
+    expect(qr.size).toBe(qr.version * 4 + 17);
+    // Verify top-left 7x7 finder pattern outer ring and 3x3 core
+    expect(qr.matrix[0]?.[0]).toBe(1);
+    expect(qr.matrix[1]?.[1]).toBe(0);
+    expect(qr.matrix[3]?.[3]).toBe(1);
+
+    const rendered = mod.renderTerminalQr(built.link);
+    expect(rendered.split("\n").length).toBeLessThanOrEqual(40);
   });
 });

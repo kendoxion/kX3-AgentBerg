@@ -111,11 +111,11 @@ fun heroCutoutDrawable(kind: SpecialHeroKind): Int = when (kind) {
 
 @DrawableRes
 fun heroPortraitDrawable(kind: SpecialHeroKind): Int? = when (kind) {
-    SpecialHeroKind.MORPHLING -> R.drawable.portrait_morphling
-    SpecialHeroKind.ANTI_MAGE -> R.drawable.portrait_antimage
-    SpecialHeroKind.PHANTOM_LANCER -> R.drawable.portrait_phantom_lancer
-    SpecialHeroKind.TINKER -> R.drawable.portrait_tinker
-    SpecialHeroKind.TERRORBLADE -> R.drawable.portrait_terrorblade
+    SpecialHeroKind.MORPHLING -> R.drawable.icon_hero_morphling
+    SpecialHeroKind.ANTI_MAGE -> R.drawable.icon_hero_antimage
+    SpecialHeroKind.PHANTOM_LANCER -> R.drawable.icon_hero_phantom_lancer
+    SpecialHeroKind.TINKER -> R.drawable.icon_hero_tinker
+    SpecialHeroKind.TERRORBLADE -> R.drawable.icon_hero_terrorblade
     SpecialHeroKind.NONE -> null
 }
 

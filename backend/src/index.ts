@@ -17,7 +17,7 @@ type Variables = {
 
 const ACCESS_TTL_SECONDS = 60 * 60 * 24; // 24h
 const REFRESH_TTL_SECONDS = 60 * 60 * 24 * 30; // 30d
-const DEFAULT_APP_VERSION = "1.4.0";
+const DEFAULT_APP_VERSION = "1.5.0";
 const MAX_SYNC_SNAPSHOT_BYTES = 2 * 1024 * 1024; // 2 MB cap for D1 snapshot ciphertext
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 

@@ -31,12 +31,21 @@ import com.kendoxion.kx3ag.data.settings.HeaderEntry
 import com.kendoxion.kx3ag.ui.components.FormField
 
 @Composable
-internal fun SecretField(value: String, onValueChange: (String) -> Unit, label: String, modifier: Modifier = Modifier) {
+internal fun SecretField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
+    modifier: Modifier = Modifier,
+    placeholder: String? = null,
+    supportingText: String? = null,
+) {
     var revealed by rememberSaveable { mutableStateOf(false) }
     FormField(
         value = value,
         onValueChange = onValueChange,
         label = label,
+        placeholder = placeholder,
+        supportingText = supportingText,
         visualTransformation = if (revealed) VisualTransformation.None else PasswordVisualTransformation(),
         trailingIcon = {
             IconButton(onClick = { revealed = !revealed }) {

@@ -14,6 +14,7 @@ enum class AppLanguage(val tag: String, val nativeName: String) {
     SPANISH("es", "Español"),
     PORTUGUESE("pt-BR", "Português"),
     RUSSIAN("ru", "Русский"),
+    UKRAINIAN("uk", "Українська"),
     INDONESIAN("id", "Bahasa Indonesia"),
     GERMAN("de", "Deutsch"),
     TURKISH("tr", "Türkçe"),

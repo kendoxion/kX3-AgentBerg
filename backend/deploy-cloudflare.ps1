@@ -328,18 +328,51 @@ try {
     }
 
     $displayUrl = if ($workerUrl) { $workerUrl } else { 'Check Cloudflare Dashboard -> Workers -> kx3ag-gateway' }
+    $setupLink = $null
+    $setupQr = $null
+    $setupTs = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+
+    if ($workerUrl) {
+        $setupScript = Join-Path $PSScriptRoot 'scripts\setup-link.mjs'
+        if (Test-Path $setupScript) {
+            try {
+                $setupJsonRaw = & node $setupScript --url $workerUrl --key $adminToken --ts $setupTs --json
+                if ($LASTEXITCODE -eq 0 -and -not [string]::IsNullOrWhiteSpace($setupJsonRaw)) {
+                    $setupObj = $setupJsonRaw | ConvertFrom-Json
+                    $setupLink = $setupObj.link
+                    $setupQr = $setupObj.qr
+                }
+            } catch {}
+        }
+        # Fallback pure-PowerShell HMAC-SHA256 signing if setup-link.mjs was unavailable
+        if (-not $setupLink) {
+            $cleanUrl = $workerUrl.Trim().TrimEnd('/')
+            $hmac = New-Object System.Security.Cryptography.HMACSHA256 (,[System.Text.Encoding]::UTF8.GetBytes($adminToken.Trim()))
+            try {
+                $hashBytes = $hmac.ComputeHash([System.Text.Encoding]::UTF8.GetBytes("$cleanUrl|$setupTs"))
+                $sigHex = ($hashBytes | ForEach-Object { $_.ToString('x2') }) -join ''
+            } finally {
+                $hmac.Dispose()
+            }
+            $encUrl = [Uri]::EscapeDataString($cleanUrl)
+            $encKey = [Uri]::EscapeDataString($adminToken.Trim())
+            $setupLink = "kx3://setup?url=$encUrl&key=$encKey&ts=$setupTs&sig=$sigHex"
+        }
+    }
+
     $credsFile = Join-Path $PSScriptRoot '.cloudflare-credentials.local.txt'
+    $setupLine = if ($setupLink) { "Setup Link  : $setupLink`n" } else { '' }
     $summary = @"
 InvokerKX3 Cloudflare Backend (deployed $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss'))
 ================================================================================
 Gateway URL : $displayUrl
 Access Key  : $adminToken
-D1 Database : $d1Id
+$setupLine D1 Database : $d1Id
 KV Namespace: $kvId
 
 How to connect in InvokerKX3 Android app:
   1. Open Settings -> Network
-  2. Paste Gateway URL and Access Key above
+  2. Scan the QR code below OR paste the kx3://setup?... link (or enter Gateway URL + Access Key manually)
   3. Tap Connect -> choose Hybrid (Cloud + Local Keys Fallback) or God Mode!
 ================================================================================
 "@
@@ -357,6 +390,21 @@ How to connect in InvokerKX3 Android app:
 
     Write-Host ""
     Write-Host $summary -ForegroundColor Green
+
+    if ($setupQr) {
+        Write-Host "============================================================" -ForegroundColor DarkYellow
+        Write-Host "  QUICK CONNECT QR CODE (Settings -> Network -> Scan QR)" -ForegroundColor Yellow
+        Write-Host "============================================================" -ForegroundColor DarkYellow
+        Write-Host ""
+        Write-Host $setupQr -ForegroundColor White
+        Write-Host ""
+    }
+    if ($setupLink) {
+        Write-Host "  Signed Deep Link (copy & paste into InvokerKX3):" -ForegroundColor Cyan
+        Write-Host "  $setupLink" -ForegroundColor White
+        Write-Host ""
+    }
+
     Write-Host "  Saved credentials locally (git-ignored) at: $credsFile" -ForegroundColor DarkGray
 } catch {
     Write-Host ""

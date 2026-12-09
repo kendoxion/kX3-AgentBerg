@@ -1451,4 +1451,32 @@
     <string name="base_url_mode_auto">Automatic</string>
     <string name="base_url_mode_manual">Manual</string>
     <string name="base_url_auto_badge">AUTO · OFFICIAL EDGE</string>
+    <string name="cloud_quick_setup_title">Quick Connect via Deep Link or QR</string>
+    <string name="cloud_quick_setup_badge">1-TAP SETUP · DEPLOY-CLOUDFLARE.bat</string>
+    <string name="cloud_quick_setup_instruction">Paste the kx3://setup?... link from the terminal after running DEPLOY-CLOUDFLARE.bat, or scan the QR code with your camera.</string>
+    <string name="cloud_quick_setup_paste_btn">Paste kx3://setup</string>
+    <string name="cloud_quick_setup_scan_btn">Scan QR Code</string>
+    <string name="cloud_quick_setup_pending_toast">Ready for kx3://setup link/QR handler — or paste Gateway URL &amp; Access Key below.</string>
+    <string name="cloud_backend_url_heading">1. Gateway Server URL (Cloudflare Workers)</string>
+    <string name="cloud_backend_url_placeholder_example" translatable="false">https://kx3-gateway.workers.dev</string>
+    <string name="cloud_backend_url_hint">Address of your 24/7 Cloudflare Worker shown as Gateway URL after running DEPLOY-CLOUDFLARE.bat. Leave Automatic for the default edge.</string>
+    <string name="cloud_backend_key_heading">2. Personal Access Key</string>
+    <string name="cloud_backend_key_hint">Generated automatically by DEPLOY-CLOUDFLARE.bat (saved in backend/.cloudflare-credentials.local.txt). Connects your phone without storing provider keys in the APK.</string>
+    <string name="models_guide_title">Where to enter API keys (GrandMaster / BYOK)</string>
+    <string name="models_guide_body">Tap a provider below or add a new one to use your own API keys directly from this phone (encrypted with Android Keystore). For 24/7 server-side keys, use God Mode in Settings → Network.</string>
+    <string name="models_guide_examples" translatable="false">OpenRouter: sk-or-v1-... · Gemini: AIza... · Perplexity: pplx-... · OpenAI: sk-...</string>
+    <string name="provider_credentials_title">Connection &amp; API Credentials</string>
+    <string name="provider_name_placeholder">e.g. OpenRouter, Gemini Free, Perplexity</string>
+    <string name="provider_name_hint">Display name shown in the model picker — you can pick any label.</string>
+    <string name="provider_base_url_section_label">Server Endpoint (Base URL)</string>
+    <string name="provider_base_url_placeholder_example" translatable="false">https://api.openai.com/v1</string>
+    <string name="provider_base_url_hint">API server address where prompts are sent. Keep Automatic for official endpoints, or switch to Manual for OpenRouter, Ollama, LM Studio, or a custom proxy.</string>
+    <string name="provider_key_placeholder_openai" translatable="false">sk-or-v1-... / sk-proj-...</string>
+    <string name="provider_key_placeholder_gemini" translatable="false">AIzaSy...</string>
+    <string name="provider_key_placeholder_anthropic" translatable="false">sk-ant-api03-...</string>
+    <string name="provider_key_placeholder_perplexity" translatable="false">pplx-...</string>
+    <string name="provider_key_hint_openai">Get a key from openrouter.ai/keys (many free/paid models) or platform.openai.com/api-keys. Leave blank for local Ollama/LM Studio.</string>
+    <string name="provider_key_hint_gemini">Get a free Google Gemini API key in 1 minute at aistudio.google.com/apikey.</string>
+    <string name="provider_key_hint_anthropic">Create an Anthropic Claude API key at console.anthropic.com/settings/keys.</string>
+    <string name="provider_key_hint_perplexity">Create a Perplexity Sonar API key at perplexity.ai/settings/api for live cited web answers.</string>
 </resources>

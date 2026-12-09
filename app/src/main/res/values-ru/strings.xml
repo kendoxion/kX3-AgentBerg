@@ -1453,4 +1453,25 @@
     <string name="base_url_mode_auto">Автоматически</string>
     <string name="base_url_mode_manual">Вручную</string>
     <string name="base_url_auto_badge">АВТО · ОФИЦИАЛЬНЫЙ EDGE</string>
+    <string name="cloud_quick_setup_title">Быстрое подключение (Deep Link / QR)</string>
+    <string name="cloud_quick_setup_badge">НАСТРОЙКА В 1 КЛИК · DEPLOY-CLOUDFLARE.bat</string>
+    <string name="cloud_quick_setup_instruction">Вставьте ссылку kx3://setup?... из терминала после запуска DEPLOY-CLOUDFLARE.bat или отсканируйте QR-код камерой.</string>
+    <string name="cloud_quick_setup_paste_btn">Вставить kx3://setup</string>
+    <string name="cloud_quick_setup_scan_btn">Сканировать QR</string>
+    <string name="cloud_quick_setup_pending_toast">Слот для обработчика kx3://setup и QR готов — либо введите Gateway URL и Access Key ниже.</string>
+    <string name="cloud_backend_url_heading">1. Адрес шлюза (Cloudflare Workers)</string>
+    <string name="cloud_backend_url_hint">Адрес вашего 24/7 воркера из строки Gateway URL после запуска DEPLOY-CLOUDFLARE.bat. Оставьте «Автоматически» для официального сервера.</string>
+    <string name="cloud_backend_key_heading">2. Персональный ключ доступа (Access Key)</string>
+    <string name="cloud_backend_key_hint">Создаётся автоматически скриптом DEPLOY-CLOUDFLARE.bat (сохранён в backend/.cloudflare-credentials.local.txt). Авторизует телефон без хранения API-ключей в APK.</string>
+    <string name="models_guide_title">Куда вводить API-ключи (GrandMaster / BYOK)</string>
+    <string name="models_guide_body">Откройте провайдера ниже или добавьте нового, чтобы работать напрямую со своими ключами (шифруются в Android Keystore). Для серверных ключей используйте God Mode в Настройки → Сеть.</string>
+    <string name="provider_credentials_title">Подключение и API-ключ</string>
+    <string name="provider_name_placeholder">Напр.: OpenRouter, Gemini Free, Perplexity</string>
+    <string name="provider_name_hint">Любое понятное название — оно будет отображаться в списке выбора моделей.</string>
+    <string name="provider_base_url_section_label">Сервер API (Base URL)</string>
+    <string name="provider_base_url_hint">Адрес сервера, куда уходят запросы. Оставьте «Автоматически» для официального API или выберите «Вручную» для OpenRouter, Ollama, LM Studio или своего прокси.</string>
+    <string name="provider_key_hint_openai">Ключ можно получить на openrouter.ai/keys (много моделей) или platform.openai.com/api-keys. Для локальных Ollama/LM Studio поле можно оставить пустым.</string>
+    <string name="provider_key_hint_gemini">Бесплатный ключ Google Gemini можно получить за минуту на aistudio.google.com/apikey.</string>
+    <string name="provider_key_hint_anthropic">Создайте API-ключ Claude в консоли console.anthropic.com/settings/keys.</string>
+    <string name="provider_key_hint_perplexity">Создайте ключ Perplexity Sonar на perplexity.ai/settings/api для ответов с живым поиском и источниками.</string>
 </resources>

@@ -89,12 +89,35 @@ internal fun EndpointCard(
     onApiKey: (String) -> Unit,
     shape: Shape,
     showEndpoint: Boolean = true,
+    format: ApiFormat? = null,
 ) {
+    val apiKeyPlaceholder = when (format) {
+        ApiFormat.GEMINI -> stringResource(R.string.provider_key_placeholder_gemini)
+        ApiFormat.ANTHROPIC -> stringResource(R.string.provider_key_placeholder_anthropic)
+        ApiFormat.PERPLEXITY -> stringResource(R.string.provider_key_placeholder_perplexity)
+        else -> stringResource(R.string.provider_key_placeholder_openai)
+    }
+    val apiKeyHint = when (format) {
+        ApiFormat.GEMINI -> stringResource(R.string.provider_key_hint_gemini)
+        ApiFormat.ANTHROPIC -> stringResource(R.string.provider_key_hint_anthropic)
+        ApiFormat.PERPLEXITY -> stringResource(R.string.provider_key_hint_perplexity)
+        else -> stringResource(R.string.provider_key_hint_openai)
+    }
+    val baseUrlPlaceholder = defaultBaseUrl.ifBlank { stringResource(R.string.provider_base_url_placeholder_example) }
+
     FieldsCard(shape) {
+        Text(
+            text = stringResource(R.string.provider_credentials_title),
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            fontWeight = FontWeight.Bold,
+        )
         FormField(
             value = name,
             onValueChange = onName,
             label = stringResource(R.string.provider_name),
+            placeholder = stringResource(R.string.provider_name_placeholder),
+            supportingText = stringResource(R.string.provider_name_hint),
             modifier = Modifier.fillMaxWidth(),
         )
         if (!showEndpoint) return@FieldsCard
@@ -102,6 +125,13 @@ internal fun EndpointCard(
         var manualMode by remember(defaultBaseUrl) {
             mutableStateOf(baseUrl.isNotBlank() && baseUrl.trim().trimEnd('/') != defaultBaseUrl.trim().trimEnd('/'))
         }
+        Text(
+            text = stringResource(R.string.provider_base_url_section_label),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         if (canAuto) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -147,19 +177,32 @@ internal fun EndpointCard(
                     )
                 }
             }
+            Text(
+                text = stringResource(R.string.provider_base_url_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
         } else {
             FormField(
                 value = baseUrl,
                 onValueChange = onBaseUrl,
                 label = stringResource(R.string.provider_base_url),
-                placeholder = defaultBaseUrl,
+                placeholder = baseUrlPlaceholder,
                 isError = baseUrlError != null,
-                supportingText = baseUrlError?.asString(),
+                supportingText = baseUrlError?.asString() ?: stringResource(R.string.provider_base_url_hint),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                 modifier = Modifier.fillMaxWidth(),
             )
         }
-        SecretField(value = apiKey, onValueChange = onApiKey, label = stringResource(R.string.provider_api_key))
+        SecretField(
+            value = apiKey,
+            onValueChange = onApiKey,
+            label = stringResource(R.string.provider_api_key),
+            placeholder = apiKeyPlaceholder,
+            supportingText = apiKeyHint,
+            modifier = Modifier.padding(top = 4.dp),
+        )
     }
 }
 

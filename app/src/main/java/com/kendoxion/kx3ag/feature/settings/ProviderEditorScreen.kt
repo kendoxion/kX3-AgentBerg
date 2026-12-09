@@ -90,6 +90,7 @@ fun ProviderEditorScreen(providerId: String?, onDone: () -> Unit) {
                         onApiKey = { value -> viewModel.edit { it.copy(apiKey = value) } },
                         shape = shape,
                         showEndpoint = !current.subscription,
+                        format = current.format,
                     )
                 }
             }

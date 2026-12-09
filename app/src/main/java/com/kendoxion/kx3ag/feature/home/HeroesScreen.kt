@@ -35,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -221,7 +222,7 @@ fun HeroesScreen() {
         }
     }
 
-    val heroSize = (182f * ui.clampedLobbyScale).coerceIn(118f, 256f).dp
+    val heroSize = (204f * ui.clampedLobbyScale).coerceIn(132f, 276f).dp
     val isActiveChatAgent = hero.id == agents.active.id
     val allTalentsUnlocked = AgentTalents.isAllUnlocked(hero, effectiveLevel)
 
@@ -533,20 +534,20 @@ private fun TacticalHeroIconTile(
     val portraitRes = heroPortraitDrawable(agent.specialKind)
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
         modifier = Modifier
-            .width(48.dp)
+            .width(72.dp)
             .clickable(onClick = onClick),
     ) {
         Surface(
             shape = TILE_CHAMFER,
             color = Color(0xFF090B12),
             border = BorderStroke(
-                width = if (selected) 1.6.dp else 0.9.dp,
-                color = if (selected) accent else Color(0x36FFFFFF),
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) accent else Color(0x3DFFFFFF),
             ),
-            shadowElevation = if (selected) 6.dp else 0.dp,
-            modifier = Modifier.size(width = 48.dp, height = 42.dp),
+            shadowElevation = if (selected) 8.dp else 0.dp,
+            modifier = Modifier.size(width = 72.dp, height = 46.dp),
         ) {
             if (portraitRes != null) {
                 Image(
@@ -557,15 +558,15 @@ private fun TacticalHeroIconTile(
                 )
             } else {
                 Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                    AgentAvatar(isWorking = false, size = 28.dp, look = AgentLook.of(agent), interactive = false)
+                    AgentAvatar(isWorking = false, size = 32.dp, look = AgentLook.of(agent), interactive = false)
                 }
             }
         }
-        // Razor-thin neon bottom laser bar on selected tile
+        // Razor-thin accent indicator bar under selected hero icon
         Box(
             modifier = Modifier
-                .width(if (selected) 28.dp else 10.dp)
-                .height(2.dp)
+                .width(if (selected) 40.dp else 12.dp)
+                .height(2.5.dp)
                 .background(if (selected) accent else Color.Transparent),
         )
     }
@@ -631,7 +632,7 @@ private fun PrivateClientGameHud(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(width = 68.dp, height = 60.dp)
+                        .size(width = 82.dp, height = 62.dp)
                         .clickable(onClick = onTapLevel),
                 ) {
                     val portrait = heroPortraitDrawable(hero.specialKind)
@@ -1213,8 +1214,19 @@ private fun HeroArenaCustomizeSheet(
     onResetBackground: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var scale by remember(ui.lobbyHeroScale) { mutableStateOf(ui.clampedLobbyScale) }
-    var levelSlider by remember(effectiveLevel) { mutableStateOf(effectiveLevel.toFloat()) }
+    val levelSliderState = remember(effectiveLevel) {
+        SliderState(
+            value = effectiveLevel.toFloat(),
+            steps = DotaLevelCurve.MAX_LEVEL - 2,
+            trackRange = DotaLevelCurve.MIN_LEVEL.toFloat()..DotaLevelCurve.MAX_LEVEL.toFloat(),
+        )
+    }
+    val scaleSliderState = remember(ui.lobbyHeroScale) {
+        SliderState(
+            value = ui.clampedLobbyScale,
+            trackRange = InterfaceSettings.MIN_LOBBY_HERO_SCALE..InterfaceSettings.MAX_LOBBY_HERO_SCALE,
+        )
+    }
 
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.clickHaptics()) {
         Column(
@@ -1238,25 +1250,23 @@ private fun HeroArenaCustomizeSheet(
                 ) {
                     Text(stringResource(R.string.hero_hud_level_label, profileLevel), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        text = "LV. ${levelSlider.roundToInt()}",
+                        text = "LV. ${levelSliderState.value.roundToInt()}",
                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = TacticalMonoFont),
                         fontWeight = FontWeight.ExtraBold,
                         color = Color(0xFFFFB800),
                     )
                 }
                 Slider(
-                    value = levelSlider,
+                    state = levelSliderState,
                     onValueChange = {
-                        levelSlider = it
+                        levelSliderState.value = it
                         onChangePreviewLevel(it.roundToInt())
                     },
-                    valueRange = DotaLevelCurve.MIN_LEVEL.toFloat()..DotaLevelCurve.MAX_LEVEL.toFloat(),
-                    steps = DotaLevelCurve.MAX_LEVEL - 2,
                 )
                 if (isPreviewingLevel) {
                     OutlinedButton(
                         onClick = {
-                            levelSlider = profileLevel.toFloat()
+                            levelSliderState.value = profileLevel.toFloat()
                             onResetLevelToProfile()
                         },
                         shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
@@ -1271,19 +1281,18 @@ private fun HeroArenaCustomizeSheet(
                 Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                     Text(stringResource(R.string.lobby_hero_size_label), style = MaterialTheme.typography.titleSmall)
                     Text(
-                        "${(scale * 100).roundToInt()}%",
+                        "${(scaleSliderState.value * 100).roundToInt()}%",
                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = TacticalMonoFont),
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.primary,
                     )
                 }
                 Slider(
-                    value = scale,
+                    state = scaleSliderState,
                     onValueChange = {
-                        scale = it
+                        scaleSliderState.value = it
                         onUpdateScale(it)
                     },
-                    valueRange = InterfaceSettings.MIN_LOBBY_HERO_SCALE..InterfaceSettings.MAX_LOBBY_HERO_SCALE,
                 )
             }
 

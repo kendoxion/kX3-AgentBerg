@@ -49,12 +49,14 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Autorenew
 import com.composables.icons.materialsymbols.rounded.Bolt
+import com.composables.icons.materialsymbols.rounded.Content_paste
 import com.composables.icons.materialsymbols.rounded.Dns
 import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
 import com.composables.icons.materialsymbols.rounded.Network_check
 import com.composables.icons.materialsymbols.rounded.Search
 import com.composables.icons.materialsymbols.rounded.Sync
+import com.composables.icons.materialsymbols.rounded.Terminal
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.CloudBackendSettings
@@ -379,6 +381,116 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                     )
                 }
                 card { shape ->
+                    // Arcane Obsidian & Gold Quick Setup Card (kx3://setup Deep Link / QR instruction; parser wired separately)
+                    Surface(
+                        shape = shape,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, Color(0xFFD4A843).copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(16.dp),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFD4A843).copy(alpha = 0.16f),
+                                    border = BorderStroke(1.dp, Color(0xFFD4A843).copy(alpha = 0.5f)),
+                                    modifier = Modifier.size(36.dp),
+                                ) {
+                                    Box(contentAlignment = Alignment.Center) {
+                                        Icon(
+                                            imageVector = MaterialSymbols.Rounded.Terminal,
+                                            contentDescription = null,
+                                            tint = Color(0xFFF0C75E),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.cloud_quick_setup_title),
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.cloud_quick_setup_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFD4A843),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                            Text(
+                                text = stringResource(R.string.cloud_quick_setup_instruction),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.cloud_quick_setup_pending_toast),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    border = BorderStroke(1.dp, Color(0xFFD4A843).copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Rounded.Content_paste,
+                                        contentDescription = null,
+                                        tint = Color(0xFFD4A843),
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.cloud_quick_setup_paste_btn),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.cloud_quick_setup_pending_toast),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                    },
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                    modifier = Modifier.weight(1f),
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Rounded.Key,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.cloud_quick_setup_scan_btn),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(start = 6.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                card { shape ->
                     FieldsCard(shape) {
                         if (cloud.isConnected) {
                             Text(
@@ -393,6 +505,13 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                                 modifier = Modifier.padding(bottom = 10.dp),
                             )
                         }
+                        Text(
+                            text = stringResource(R.string.cloud_backend_url_heading),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 4.dp),
+                        )
                         // Auto / Manual Base URL selector
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -442,22 +561,37 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                                     )
                                 }
                             }
+                            Text(
+                                text = stringResource(R.string.cloud_backend_url_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 4.dp, start = 4.dp, end = 4.dp),
+                            )
                         } else {
                             FormField(
                                 value = cloud.baseUrl,
                                 onValueChange = { cloud = cloud.copy(baseUrl = it) },
                                 label = stringResource(R.string.cloud_backend_url),
-                                placeholder = stringResource(R.string.cloud_backend_url_placeholder),
+                                placeholder = stringResource(R.string.cloud_backend_url_placeholder_example),
+                                supportingText = stringResource(R.string.cloud_backend_url_hint),
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
+                        Text(
+                            text = stringResource(R.string.cloud_backend_key_heading),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.primary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 12.dp, bottom = 2.dp),
+                        )
                         FormField(
                             value = accessKeyInput,
                             onValueChange = { accessKeyInput = it },
                             label = stringResource(R.string.cloud_backend_access_key),
                             placeholder = stringResource(R.string.cloud_backend_access_key_placeholder),
+                            supportingText = stringResource(R.string.cloud_backend_key_hint),
                             visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
