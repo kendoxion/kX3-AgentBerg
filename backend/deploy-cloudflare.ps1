@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   1-Click Cloudflare Workers Auto-Deploy for InvokerKX3 God Mode / Hybrid Backend (Free 100k req/day tier).
 .DESCRIPTION
@@ -10,6 +10,7 @@
 param()
 
 $ErrorActionPreference = 'Continue'
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
 if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction SilentlyContinue) {
     $PSNativeCommandUseErrorActionPreference = $false
 }
@@ -272,6 +273,15 @@ try {
 
     Write-Step "6/7: Deploying Worker to Cloudflare (24/7)"
     $deployRes = Invoke-Wrangler -ArgsList @('deploy') -Retries 3
+    if ($deployRes.ExitCode -ne 0 -and $deployRes.Output -match 'register a workers\.dev subdomain') {
+        Write-Host "  First-time Cloudflare Workers setup detected — switching to interactive deploy so you can pick your free *.workers.dev subdomain..." -ForegroundColor Yellow
+        $inter = Invoke-Wrangler -ArgsList @('deploy') -Interactive
+        if ($inter.ExitCode -ne 0) {
+            Write-Host "  Or register your free subdomain in browser: https://dash.cloudflare.com/248d76c59a2046069db39a69cd1ead1f/workers/onboarding" -ForegroundColor Cyan
+            throw "Deployment failed (register workers.dev subdomain first)"
+        }
+        $deployRes = Invoke-Wrangler -ArgsList @('deploy') -Retries 2
+    }
     Write-Host $deployRes.Output
     if ($deployRes.ExitCode -ne 0) { throw "Deployment failed" }
 
