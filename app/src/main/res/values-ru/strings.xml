@@ -1474,4 +1474,23 @@
     <string name="provider_key_hint_gemini">Бесплатный ключ Google Gemini можно получить за минуту на aistudio.google.com/apikey.</string>
     <string name="provider_key_hint_anthropic">Создайте API-ключ Claude в консоли console.anthropic.com/settings/keys.</string>
     <string name="provider_key_hint_perplexity">Создайте ключ Perplexity Sonar на perplexity.ai/settings/api для ответов с живым поиском и источниками.</string>
+    <string name="setup_link_dialog_title">Подключить шлюз God Mode</string>
+    <string name="setup_link_dialog_title_overwrite">Заменить текущие настройки God Mode?</string>
+    <string name="setup_link_sig_verified_badge">ПОДПИСЬ HMAC-SHA256 ПОДТВЕРЖДЕНА</string>
+    <string name="setup_link_overwrite_warning">Текущий шлюз (%1$s) будет перезаписан новой конфигурацией ниже.</string>
+    <string name="setup_link_field_domain">Домен шлюза</string>
+    <string name="setup_link_field_key">Ключ доступа</string>
+    <string name="setup_link_field_mode">Режим работы</string>
+    <string name="setup_link_dialog_keystore_note">Адрес и ключ будут сохранены в зашифрованное хранилище Android Keystore, после чего сразу запустится пинг-проверка.</string>
+    <string name="setup_link_apply_btn">Применить</string>
+    <string name="setup_link_cancel_btn">Отмена</string>
+    <string name="setup_link_error_format">Некорректный формат ссылки kx3://setup или отсутствуют параметры. Текущие настройки не изменены.</string>
+    <string name="setup_link_error_insecure_url">Небезопасный Gateway URL заблокирован. Используйте https:// (http:// разрешён только для локальной отладки).</string>
+    <string name="setup_link_error_signature">Ошибка проверки подписи (HMAC-SHA256 не совпала). Возможно, QR повреждён или URL подменён — настройки сохранены прежними.</string>
+    <string name="setup_link_applied_ping_ok">Подключено в режиме %1$s · Шлюз онлайн (%2$d мс)</string>
+    <string name="setup_link_applied_ping_warn">Сохранено в режиме %1$s · Шлюз пока не ответил на пинг (проверьте сеть/DNS)</string>
+    <string name="setup_link_input_label">Ссылка настройки (kx3://setup?…)</string>
+    <string name="setup_link_verify_btn">Проверить и применить</string>
+    <string name="setup_link_clipboard_empty">В буфере обмена нет ссылки kx3://setup</string>
+    <string name="setup_link_scan_camera_hint">Наведите камеру телефона на QR-код в терминале — Android автоматически откроет InvokerKX3.</string>
 </resources>

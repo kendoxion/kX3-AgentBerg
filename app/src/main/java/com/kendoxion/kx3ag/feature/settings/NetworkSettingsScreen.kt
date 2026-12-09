@@ -1,5 +1,7 @@
 package com.kendoxion.kx3ag.feature.settings
 
+import android.content.ClipboardManager
+import android.content.Context
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -58,6 +60,7 @@ import com.composables.icons.materialsymbols.rounded.Search
 import com.composables.icons.materialsymbols.rounded.Sync
 import com.composables.icons.materialsymbols.rounded.Terminal
 import com.kendoxion.kx3ag.App
+import com.kendoxion.kx3ag.BuildConfig
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.CloudBackendSettings
 import com.kendoxion.kx3ag.data.settings.EngineMode
@@ -69,12 +72,19 @@ import com.kendoxion.kx3ag.data.settings.SearchBackend
 import com.kendoxion.kx3ag.net.DohUrl
 import com.kendoxion.kx3ag.net.GatewayStatusReport
 import com.kendoxion.kx3ag.net.Kx3GatewayClient
+import com.kendoxion.kx3ag.net.SetupDeepLink
+import com.kendoxion.kx3ag.net.SetupDeepLinkApplier
+import com.kendoxion.kx3ag.net.SetupDeepLinkPayload
+import com.kendoxion.kx3ag.net.SetupLinkResult
 import com.kendoxion.kx3ag.net.UpstreamModelHealth
 import com.kendoxion.kx3ag.ui.components.FormField
 import com.kendoxion.kx3ag.ui.components.SaveAction
 import com.kendoxion.kx3ag.ui.components.SectionHeader
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
+import com.kendoxion.kx3ag.ui.components.SetupDeepLinkConfirmDialog
+import com.kendoxion.kx3ag.ui.components.stringRes
 import kotlinx.coroutines.launch
+import java.net.URI
 import java.text.NumberFormat
 
 private enum class UpstreamStatusFilter { ALL, WORKING, FAILED, UNCONFIGURED }
@@ -89,7 +99,29 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
     var cloud by remember { mutableStateOf(CloudBackendSettings()) }
     var showBackendStatus by remember { mutableStateOf(true) }
     var accessKeyInput by remember { mutableStateOf("") }
+    var setupLinkInput by remember { mutableStateOf("") }
+    var pendingSetupPayload by remember { mutableStateOf<SetupDeepLinkPayload?>(null) }
+    var pendingSetupTargetMode by remember { mutableStateOf(EngineMode.GOD_MODE) }
+    var applyingSetupLink by remember { mutableStateOf(false) }
     var connecting by remember { mutableStateOf(false) }
+
+    val inspectSetupLink: (String) -> Unit = { raw ->
+        when (val parsed = SetupDeepLink.parse(raw, allowDebugHttp = BuildConfig.DEBUG)) {
+            is SetupLinkResult.Invalid -> {
+                Toast.makeText(context, parsed.error.stringRes(), Toast.LENGTH_LONG).show()
+            }
+            is SetupLinkResult.Valid -> {
+                scope.launch {
+                    val currentSettings = container.settings.current()
+                    val hasLocalByok = currentSettings.providers.any {
+                        it.id != CloudBackendSettings.MANAGED_PROVIDER_ID && it.apiKey.isNotBlank()
+                    }
+                    pendingSetupTargetMode = if (hasLocalByok) EngineMode.HYBRID else EngineMode.GOD_MODE
+                    pendingSetupPayload = parsed.payload
+                }
+            }
+        }
+    }
 
     // Live Backend Control Center state
     var statusReport by remember { mutableStateOf<GatewayStatusReport?>(null) }
@@ -308,6 +340,65 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
         }
     }
 
+    pendingSetupPayload?.let { payload ->
+        val existingDomain = cloud.takeIf { it.isConnected }?.normalizedBaseUrl?.let { url ->
+            runCatching { URI(url).host }.getOrNull() ?: url
+        }
+        SetupDeepLinkConfirmDialog(
+            payload = payload,
+            existingConnectedDomain = existingDomain,
+            targetMode = pendingSetupTargetMode,
+            applying = applyingSetupLink,
+            onConfirm = {
+                if (applyingSetupLink) return@SetupDeepLinkConfirmDialog
+                applyingSetupLink = true
+                scope.launch {
+                    runCatching {
+                        SetupDeepLinkApplier.apply(
+                            payload = payload,
+                            settings = container.settings,
+                            gateway = container.gateway,
+                        )
+                    }.onSuccess { outcome ->
+                        pendingSetupPayload = null
+                        setupLinkInput = ""
+                        accessKeyInput = ""
+                        cloud = container.settings.current().cloud
+                        if (outcome.statusReport != null) {
+                            statusReport = outcome.statusReport
+                            gatewayLatencyMs = outcome.latencyMs
+                            upstreamModels = outcome.statusReport.models
+                            statusError = null
+                        } else if (outcome.pingOk) {
+                            gatewayLatencyMs = outcome.latencyMs
+                            statusError = null
+                        } else {
+                            statusError = outcome.statusError ?: "Offline"
+                        }
+                        val modeLabel = context.getString(
+                            if (outcome.mode == EngineMode.HYBRID) R.string.engine_mode_hybrid_short
+                            else R.string.engine_mode_god_short,
+                        )
+                        val msg = if (outcome.pingOk && outcome.latencyMs != null) {
+                            context.getString(R.string.setup_link_applied_ping_ok, modeLabel, outcome.latencyMs)
+                        } else {
+                            context.getString(R.string.setup_link_applied_ping_warn, modeLabel)
+                        }
+                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
+                    }.onFailure { err ->
+                        Toast.makeText(
+                            context,
+                            err.message ?: context.getString(R.string.cloud_backend_failed_toast),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                    applyingSetupLink = false
+                }
+            },
+            onDismiss = { pendingSetupPayload = null },
+        )
+    }
+
     SettingsScaffold(stringResource(R.string.settings_network), onBack, save = save) { padding ->
         val current = network ?: return@SettingsScaffold
         val resolvedUrl = DohUrl.parse(current.dohUrl)
@@ -381,7 +472,7 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                     )
                 }
                 card { shape ->
-                    // Arcane Obsidian & Gold Quick Setup Card (kx3://setup Deep Link / QR instruction; parser wired separately)
+                    // Arcane Obsidian & Gold Quick Setup Card (kx3://setup Deep Link / QR + manual paste with HMAC-SHA256 check)
                     Surface(
                         shape = shape,
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -431,17 +522,28 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            FormField(
+                                value = setupLinkInput,
+                                onValueChange = { setupLinkInput = it },
+                                label = stringResource(R.string.setup_link_input_label),
+                                placeholder = stringResource(R.string.setup_link_input_placeholder),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 OutlinedButton(
                                     onClick = {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.cloud_quick_setup_pending_toast),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
+                                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                        val clipText = cm?.primaryClip?.takeIf { it.itemCount > 0 }
+                                            ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim().orEmpty()
+                                        if (clipText.isBlank()) {
+                                            Toast.makeText(context, R.string.setup_link_clipboard_empty, Toast.LENGTH_SHORT).show()
+                                        } else {
+                                            setupLinkInput = clipText
+                                            inspectSetupLink(clipText)
+                                        }
                                     },
                                     border = BorderStroke(1.dp, Color(0xFFD4A843).copy(alpha = 0.55f)),
                                     shape = RoundedCornerShape(12.dp),
@@ -461,15 +563,14 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                                         modifier = Modifier.padding(start = 6.dp),
                                     )
                                 }
-                                OutlinedButton(
+                                Button(
                                     onClick = {
-                                        Toast.makeText(
-                                            context,
-                                            context.getString(R.string.cloud_quick_setup_pending_toast),
-                                            Toast.LENGTH_SHORT,
-                                        ).show()
+                                        if (setupLinkInput.isNotBlank()) {
+                                            inspectSetupLink(setupLinkInput)
+                                        } else {
+                                            Toast.makeText(context, R.string.setup_link_scan_camera_hint, Toast.LENGTH_LONG).show()
+                                        }
                                     },
-                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)),
                                     shape = RoundedCornerShape(12.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                     modifier = Modifier.weight(1f),
@@ -480,7 +581,10 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                                         modifier = Modifier.size(16.dp),
                                     )
                                     Text(
-                                        text = stringResource(R.string.cloud_quick_setup_scan_btn),
+                                        text = stringResource(
+                                            if (setupLinkInput.isNotBlank()) R.string.setup_link_verify_btn
+                                            else R.string.cloud_quick_setup_scan_btn,
+                                        ),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.padding(start = 6.dp),
@@ -570,7 +674,14 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                         } else {
                             FormField(
                                 value = cloud.baseUrl,
-                                onValueChange = { cloud = cloud.copy(baseUrl = it) },
+                                onValueChange = { value ->
+                                    if (SetupDeepLink.looksLikeSetupLink(value)) {
+                                        setupLinkInput = value.trim()
+                                        inspectSetupLink(value)
+                                    } else {
+                                        cloud = cloud.copy(baseUrl = value)
+                                    }
+                                },
                                 label = stringResource(R.string.cloud_backend_url),
                                 placeholder = stringResource(R.string.cloud_backend_url_placeholder_example),
                                 supportingText = stringResource(R.string.cloud_backend_url_hint),
@@ -586,7 +697,14 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                         )
                         FormField(
                             value = accessKeyInput,
-                            onValueChange = { accessKeyInput = it },
+                            onValueChange = { value ->
+                                if (SetupDeepLink.looksLikeSetupLink(value)) {
+                                    setupLinkInput = value.trim()
+                                    inspectSetupLink(value)
+                                } else {
+                                    accessKeyInput = value
+                                }
+                            },
                             label = stringResource(R.string.cloud_backend_access_key),
                             placeholder = stringResource(R.string.cloud_backend_access_key_placeholder),
                             supportingText = stringResource(R.string.cloud_backend_key_hint),

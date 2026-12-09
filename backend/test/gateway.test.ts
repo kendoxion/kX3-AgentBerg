@@ -236,7 +236,7 @@ describe("gateway HTTP routes", () => {
       fakeCtx,
     );
     const cfg = (await cfgRes.json()) as { app: { latest_version: string } };
-    expect(cfg.app.latest_version).toBe("1.5.0");
+    expect(cfg.app.latest_version).toBe("2.0.0");
   });
 });
 

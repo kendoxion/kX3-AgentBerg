@@ -3,16 +3,27 @@ package com.kendoxion.kx3ag
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import android.widget.Toast
 import androidx.compose.runtime.getValue
-import androidx.lifecycle.lifecycleScope
-import com.kendoxion.kx3ag.feature.main.IncomingShare
-import java.io.IOException
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import com.kendoxion.kx3ag.data.settings.CloudBackendSettings
+import com.kendoxion.kx3ag.data.settings.EngineMode
+import com.kendoxion.kx3ag.feature.main.IncomingShare
+import com.kendoxion.kx3ag.net.SetupDeepLink
+import com.kendoxion.kx3ag.net.SetupDeepLinkApplier
+import com.kendoxion.kx3ag.net.SetupDeepLinkPayload
+import com.kendoxion.kx3ag.net.SetupLinkResult
 import com.kendoxion.kx3ag.ui.avatar.ProvideAgentLook
+import com.kendoxion.kx3ag.ui.components.SetupDeepLinkConfirmDialog
+import com.kendoxion.kx3ag.ui.components.stringRes
 import com.kendoxion.kx3ag.ui.haptics.ProvideHaptics
 import com.kendoxion.kx3ag.ui.keyboard.KeyboardGuard
 import com.kendoxion.kx3ag.ui.locale.AppLocale
@@ -21,10 +32,19 @@ import com.kendoxion.kx3ag.ui.navigation.LaunchTarget
 import com.kendoxion.kx3ag.ui.theme.AssistantTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
+import java.io.IOException
+import java.net.URI
+
+private data class PendingSetupConfirmation(
+    val payload: SetupDeepLinkPayload,
+    val existingDomain: String?,
+    val targetMode: EngineMode,
+)
 
 class MainActivity : ComponentActivity() {
     private val pendingChatId = MutableStateFlow<String?>(null)
     private val pendingTarget = MutableStateFlow<LaunchTarget?>(null)
+    private val pendingSetup = MutableStateFlow<PendingSetupConfirmation?>(null)
 
     override fun attachBaseContext(newBase: Context) {
         super.attachBaseContext(AppLocale.wrap(newBase))
@@ -37,6 +57,9 @@ class MainActivity : ComponentActivity() {
         setContent {
             val chatToOpen by pendingChatId.collectAsStateWithLifecycle()
             val target by pendingTarget.collectAsStateWithLifecycle()
+            val setupPrompt by pendingSetup.collectAsStateWithLifecycle()
+            var applyingSetup by remember { mutableStateOf(false) }
+            val scope = rememberCoroutineScope()
             AssistantTheme {
                 ProvideAgentLook {
                     ProvideHaptics {
@@ -47,6 +70,48 @@ class MainActivity : ComponentActivity() {
                             target = target,
                             onTargetHandled = { pendingTarget.value = null },
                         )
+                        setupPrompt?.let { confirmation ->
+                            SetupDeepLinkConfirmDialog(
+                                payload = confirmation.payload,
+                                existingConnectedDomain = confirmation.existingDomain,
+                                targetMode = confirmation.targetMode,
+                                applying = applyingSetup,
+                                onConfirm = {
+                                    if (applyingSetup) return@SetupDeepLinkConfirmDialog
+                                    applyingSetup = true
+                                    scope.launch {
+                                        val container = (application as App).container
+                                        runCatching {
+                                            SetupDeepLinkApplier.apply(
+                                                payload = confirmation.payload,
+                                                settings = container.settings,
+                                                gateway = container.gateway,
+                                            )
+                                        }.onSuccess { outcome ->
+                                            pendingSetup.value = null
+                                            val modeLabel = getString(
+                                                if (outcome.mode == EngineMode.HYBRID) R.string.engine_mode_hybrid_short
+                                                else R.string.engine_mode_god_short,
+                                            )
+                                            val msg = if (outcome.pingOk && outcome.latencyMs != null) {
+                                                getString(R.string.setup_link_applied_ping_ok, modeLabel, outcome.latencyMs)
+                                            } else {
+                                                getString(R.string.setup_link_applied_ping_warn, modeLabel)
+                                            }
+                                            Toast.makeText(this@MainActivity, msg, Toast.LENGTH_LONG).show()
+                                        }.onFailure { err ->
+                                            Toast.makeText(
+                                                this@MainActivity,
+                                                err.message ?: getString(R.string.cloud_backend_failed_toast),
+                                                Toast.LENGTH_LONG,
+                                            ).show()
+                                        }
+                                        applyingSetup = false
+                                    }
+                                },
+                                onDismiss = { pendingSetup.value = null },
+                            )
+                        }
                     }
                 }
             }
@@ -55,6 +120,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         consume(intent)
     }
 
@@ -62,10 +128,40 @@ class MainActivity : ComponentActivity() {
         intent?.getStringExtra(EXTRA_CHAT_ID)?.let { pendingChatId.value = it }
         LaunchTarget.parse(intent?.getStringExtra(EXTRA_TARGET))?.let { pendingTarget.value = it }
         val container = (application as App).container
-        intent?.data?.takeIf(container.mcpSignIn::isCallback)?.let { callback ->
+        val dataUri = intent?.data
+        if (dataUri != null && SetupDeepLink.looksLikeSetupLink(dataUri.toString())) {
+            handleSetupDeepLink(dataUri.toString())
+            return
+        }
+        dataUri?.takeIf(container.mcpSignIn::isCallback)?.let { callback ->
             container.applicationScope.launch { container.mcpSignIn.complete(callback) }
         }
         IncomingShare.from(intent)?.let(::openShareInNewChat)
+    }
+
+    private fun handleSetupDeepLink(rawUri: String) {
+        when (val result = SetupDeepLink.parse(rawUri, allowDebugHttp = BuildConfig.DEBUG)) {
+            is SetupLinkResult.Invalid -> {
+                Toast.makeText(this, result.error.stringRes(), Toast.LENGTH_LONG).show()
+            }
+            is SetupLinkResult.Valid -> {
+                val container = (application as App).container
+                lifecycleScope.launch {
+                    val current = container.settings.current()
+                    val existingDomain = current.cloud.takeIf { it.isConnected }?.normalizedBaseUrl?.let { url ->
+                        runCatching { URI(url).host }.getOrNull() ?: url
+                    }
+                    val hasLocalKeys = current.providers.any {
+                        it.id != CloudBackendSettings.MANAGED_PROVIDER_ID && it.apiKey.isNotBlank()
+                    }
+                    pendingSetup.value = PendingSetupConfirmation(
+                        payload = result.payload,
+                        existingDomain = existingDomain,
+                        targetMode = if (hasLocalKeys) EngineMode.HYBRID else EngineMode.GOD_MODE,
+                    )
+                }
+            }
+        }
     }
 
     private fun openShareInNewChat(share: IncomingShare) {

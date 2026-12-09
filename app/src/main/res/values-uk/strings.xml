@@ -393,4 +393,25 @@
     <string name="about_license_summary">GNU GPL v3.0</string>
     <string name="about_third_party">Сторонні ресурси</string>
     <string name="about_third_party_summary">Логотипи вендорів із Simple Icons та Lobe Icons</string>
+
+    <!-- Signed kx3://setup Deep Link & Confirm Dialog -->
+    <string name="setup_link_dialog_title">Підключити шлюз God Mode</string>
+    <string name="setup_link_dialog_title_overwrite">Замінити поточний God Mode?</string>
+    <string name="setup_link_sig_verified_badge">ПІДПИС HMAC-SHA256 ПІДТВЕРДЖЕНО</string>
+    <string name="setup_link_overwrite_warning">Поточний шлюз (%1$s) буде перезаписано новою конфігурацією нижче.</string>
+    <string name="setup_link_field_domain">Домен шлюзу</string>
+    <string name="setup_link_field_key">Access Key</string>
+    <string name="setup_link_field_mode">Цільовий режим</string>
+    <string name="setup_link_dialog_keystore_note">Gateway URL та Access Key буде збережено в зашифрованому Android Keystore, після чого одразу запуститься пінг-перевірка.</string>
+    <string name="setup_link_apply_btn">Застосувати</string>
+    <string name="setup_link_cancel_btn">Скасувати</string>
+    <string name="setup_link_error_format">Некоректний формат посилання kx3://setup або відсутні параметри. Поточні налаштування не змінено.</string>
+    <string name="setup_link_error_insecure_url">Небезпечний Gateway URL заблоковано. Використовуйте https:// (http:// дозволено лише для локальної відладки).</string>
+    <string name="setup_link_error_signature">Помилка перевірки підпису (HMAC-SHA256 не збігся). Можливо, QR пошкоджено або URL підмінено — налаштування не змінено.</string>
+    <string name="setup_link_applied_ping_ok">Підключено у режимі %1$s · Шлюз онлайн (%2$d мс)</string>
+    <string name="setup_link_applied_ping_warn">Збережено у режимі %1$s · Шлюз поки не відповів на пінг (перевірте мережу/DNS)</string>
+    <string name="setup_link_input_label">Посилання налаштування (kx3://setup?…)</string>
+    <string name="setup_link_verify_btn">Перевірити й застосувати</string>
+    <string name="setup_link_clipboard_empty">У буфері обміну немає посилання kx3://setup</string>
+    <string name="setup_link_scan_camera_hint">Наведіть камеру телефона на QR-код у терміналі — Android автоматично відкриє InvokerKX3.</string>
 </resources>

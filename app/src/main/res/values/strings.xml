@@ -1479,4 +1479,24 @@
     <string name="provider_key_hint_gemini">Get a free Google Gemini API key in 1 minute at aistudio.google.com/apikey.</string>
     <string name="provider_key_hint_anthropic">Create an Anthropic Claude API key at console.anthropic.com/settings/keys.</string>
     <string name="provider_key_hint_perplexity">Create a Perplexity Sonar API key at perplexity.ai/settings/api for live cited web answers.</string>
+    <string name="setup_link_dialog_title">Connect God Mode Gateway</string>
+    <string name="setup_link_dialog_title_overwrite">Replace existing God Mode config?</string>
+    <string name="setup_link_sig_verified_badge">HMAC-SHA256 SIGNATURE VERIFIED</string>
+    <string name="setup_link_overwrite_warning">Your current gateway (%1$s) will be overwritten with the new configuration below.</string>
+    <string name="setup_link_field_domain">Gateway domain</string>
+    <string name="setup_link_field_key">Access Key</string>
+    <string name="setup_link_field_mode">Target mode</string>
+    <string name="setup_link_dialog_keystore_note">Credentials will be stored encrypted in Android Keystore and immediately verified with a live ping.</string>
+    <string name="setup_link_apply_btn">Apply</string>
+    <string name="setup_link_cancel_btn">Cancel</string>
+    <string name="setup_link_error_format">Invalid kx3://setup link format or missing parameters. Existing settings were not changed.</string>
+    <string name="setup_link_error_insecure_url">Insecure Gateway URL blocked. Use https:// (http:// is allowed only for local debug hosts).</string>
+    <string name="setup_link_error_signature">Signature verification failed (HMAC-SHA256 mismatch). Link may be corrupted or tampered — settings unchanged.</string>
+    <string name="setup_link_applied_ping_ok">Connected in %1$s · Gateway Online (%2$d ms)</string>
+    <string name="setup_link_applied_ping_warn">Saved in %1$s · Gateway did not answer ping yet (check DNS/network)</string>
+    <string name="setup_link_input_label">Setup link (kx3://setup?…)</string>
+    <string name="setup_link_input_placeholder" translatable="false">kx3://setup?url=…&amp;key=…&amp;ts=…&amp;sig=…</string>
+    <string name="setup_link_verify_btn">Verify &amp; Apply</string>
+    <string name="setup_link_clipboard_empty">Clipboard does not contain a kx3://setup link</string>
+    <string name="setup_link_scan_camera_hint">Point your phone camera at the terminal QR code — Android will open InvokerKX3 automatically.</string>
 </resources>
