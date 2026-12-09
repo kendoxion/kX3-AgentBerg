@@ -28,7 +28,6 @@ sealed interface SkillSource {
 
     companion object {
         private const val HTTPS = "https://"
-        private const val HTTP = "http://"
         private const val GITHUB_HOST = "github.com"
         private const val WWW_GITHUB_HOST = "www.github.com"
         private const val RAW_HOST = "raw.githubusercontent.com"
@@ -48,7 +47,6 @@ sealed interface SkillSource {
             if (raw.isEmpty()) return null
             val normalized = when {
                 raw.startsWith(HTTPS, ignoreCase = true) -> HTTPS + raw.substring(HTTPS.length)
-                raw.startsWith(HTTP, ignoreCase = true) -> HTTPS + raw.substring(HTTP.length)
                 raw.startsWith("github.com/", ignoreCase = true) || raw.startsWith("www.github.com/", ignoreCase = true) -> "$HTTPS$raw"
                 SHORTHAND.matches(raw) -> {
                     val parts = raw.split('/').filter(String::isNotEmpty)
