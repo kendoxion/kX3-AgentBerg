@@ -94,9 +94,9 @@ object AgentTalents {
                 directive = "Actively verify assumptions, flag contradictions, and reject weak reasoning.",
             ),
             right = TalentOption(
-                titleEn = "Radiance Burn Aura",
-                titleRu = "Аура Radiance",
-                directive = "Spot hidden performance bottlenecks, leaks, and silent bugs proactively.",
+                titleEn = "Divine Rapier Edge",
+                titleRu = "Клинок Divine Rapier",
+                directive = "Spot hidden performance bottlenecks, leaks, and silent bugs with surgical precision.",
             ),
         ),
         TalentTier(

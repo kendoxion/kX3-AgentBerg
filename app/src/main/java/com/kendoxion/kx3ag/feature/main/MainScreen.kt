@@ -39,6 +39,7 @@ import com.kendoxion.kx3ag.data.settings.EngineMode
 import com.kendoxion.kx3ag.data.settings.ProfileProgress
 import com.kendoxion.kx3ag.feature.files.FilesScreen
 import com.kendoxion.kx3ag.App
+import com.kendoxion.kx3ag.feature.home.HeroesScreen
 import com.kendoxion.kx3ag.feature.home.HomeScreen
 import com.kendoxion.kx3ag.feature.settings.SettingsDestinations
 import com.kendoxion.kx3ag.feature.settings.SettingsScreen
@@ -138,6 +139,7 @@ fun MainScreen(
                             onOpenDrawer = { scope.launch { drawerState.open() } },
                         )
                         MainTab.FILES -> FilesScreen(onOpenFolder = onOpenFolder, onOpenMedia = onOpenMedia)
+                        MainTab.HEROES -> HeroesScreen()
                         MainTab.SETTINGS -> SettingsScreen(destinations = settingsDestinations)
                     }
                 }

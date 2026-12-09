@@ -69,7 +69,6 @@ import com.kendoxion.kx3ag.data.settings.EngineMode
 import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
 import com.kendoxion.kx3ag.data.settings.InterfaceSettings
 import com.kendoxion.kx3ag.data.settings.ModeSwitchResult
-import com.kendoxion.kx3ag.data.settings.ProfileProgress
 import com.kendoxion.kx3ag.feature.main.MainNavBarClearance
 import com.kendoxion.kx3ag.feature.models.ModelPickerSheet
 import kotlinx.coroutines.flow.map
@@ -100,11 +99,10 @@ fun HomeScreen(
     val container = (context.applicationContext as App).container
     val scope = rememberCoroutineScope()
     val homeMeta by remember(container) {
-        container.settings.settings.map { Triple(it.cloud, it.ui, it.profile) }
+        container.settings.settings.map { it.cloud to it.ui }
     }.collectAsStateWithLifecycle(initialValue = null)
     val cloud = homeMeta?.first
     val uiSettings = homeMeta?.second ?: InterfaceSettings()
-    val profileLevel = remember(homeMeta?.third) { (homeMeta?.third ?: ProfileProgress()).status().level }
     val showBackendStatus = uiSettings.showBackendStatus
     val activeEngineMode = cloud?.effectiveMode ?: EngineMode.GRANDMASTER
     val connectedBaseUrl = cloud?.takeIf { it.isConnected }?.normalizedBaseUrl
@@ -116,64 +114,6 @@ fun HomeScreen(
         } else {
             backendOnline = runCatching { container.gateway.pingHealth(connectedBaseUrl) != null }.getOrDefault(false)
         }
-    }
-    val lobbyStage: (@Composable () -> Unit)? = if (collection == null && uiSettings.showLobbyHero) {
-        {
-            HeroLobbyStage(
-                agents = state.agents,
-                ui = uiSettings,
-                profileLevel = profileLevel,
-                onSelectLobbyAgent = { id ->
-                    scope.launch { container.settings.updateInterface { it.copy(lobbyAgentId = id) } }
-                },
-                onActivateAgent = { id ->
-                    viewModel.selectDefaultAgent(id)
-                },
-                onUpdateScale = { scale ->
-                    scope.launch { container.settings.updateInterface { it.copy(lobbyHeroScale = scale) } }
-                },
-                onUpdateBackground = { path ->
-                    scope.launch { container.settings.updateInterface { it.copy(lobbyBackgroundPath = path) } }
-                },
-                onToggleShowLobby = { shown ->
-                    scope.launch { container.settings.updateInterface { it.copy(showLobbyHero = shown) } }
-                },
-                onUpdateInventorySlot = { agentId, slotIdx, value ->
-                    scope.launch {
-                        container.settings.updateAgents { cur ->
-                            val target = cur.find(agentId) ?: return@updateAgents cur
-                            cur.upsert(target.withInventorySlot(slotIdx, value))
-                        }
-                    }
-                },
-                onToggleTalent = { agentId, tier, choice ->
-                    scope.launch {
-                        container.settings.updateAgents { cur ->
-                            val target = cur.find(agentId) ?: return@updateAgents cur
-                            cur.upsert(target.withTalentChoice(tier, choice))
-                        }
-                    }
-                },
-                onToggleLevel30All = { agentId, enabled ->
-                    scope.launch {
-                        container.settings.updateAgents { cur ->
-                            val target = cur.find(agentId) ?: return@updateAgents cur
-                            cur.upsert(target.copy(level30AllTalents = enabled))
-                        }
-                    }
-                },
-                onMorphlingShift = { agentId, agility ->
-                    scope.launch {
-                        container.settings.updateAgents { cur ->
-                            val target = cur.find(agentId) ?: return@updateAgents cur
-                            cur.upsert(target.withMorphlingAgility(agility))
-                        }
-                    }
-                },
-            )
-        }
-    } else {
-        null
     }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.import { context.contentResolver.openInputStream(uri) }
@@ -262,33 +202,19 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize()) {
             when {
                 !state.isLoaded -> Unit
-                !state.hasProvider -> Column(
+                !state.hasProvider -> Box(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(
-                            top = padding.calculateTopPadding(),
-                            bottom = padding.calculateBottomPadding() + MainNavBarClearance,
-                            start = 16.dp,
-                            end = 16.dp,
-                        ),
+                        .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + MainNavBarClearance),
                 ) {
-                    lobbyStage?.invoke()
-                    SetupPrompt(onOpenSettings, compact = lobbyStage != null)
+                    SetupPrompt(onOpenSettings)
                 }
-                !state.hasChats -> Column(
+                !state.hasChats -> Box(
                     Modifier
                         .fillMaxSize()
-                        .verticalScroll(rememberScrollState())
-                        .padding(
-                            top = padding.calculateTopPadding(),
-                            bottom = padding.calculateBottomPadding() + MainNavBarClearance,
-                            start = 16.dp,
-                            end = 16.dp,
-                        ),
+                        .padding(top = padding.calculateTopPadding(), bottom = padding.calculateBottomPadding() + MainNavBarClearance),
                 ) {
-                    lobbyStage?.invoke()
-                    EmptyChats(compact = lobbyStage != null)
+                    EmptyChats()
                 }
                 else -> ChatList(
                     groups = state.groups,
@@ -314,17 +240,14 @@ fun HomeScreen(
                     onRangeEnd = viewModel::endRange,
                     header = {
                         if (collection == null) {
-                            Column(Modifier.fillMaxWidth()) {
-                                lobbyStage?.invoke()
-                                HomeFilters(
-                                    onOpenChat = onOpenChat,
-                                    onOpenMessage = onOpenMessage,
-                                    folders = state.folders,
-                                    filter = state.filter,
-                                    onFilter = viewModel::setFilter,
-                                    onFolderMenu = { dialog = HomeDialog.FolderMenu(it.id) },
-                                )
-                            }
+                            HomeFilters(
+                                onOpenChat = onOpenChat,
+                                onOpenMessage = onOpenMessage,
+                                folders = state.folders,
+                                filter = state.filter,
+                                onFilter = viewModel::setFilter,
+                                onFolderMenu = { dialog = HomeDialog.FolderMenu(it.id) },
+                            )
                         }
                     },
                 )

@@ -97,11 +97,15 @@ data class AgentProfile(
         const val DEFAULT_MORPHLING_AGILITY = 62
 
         const val ITEM_ETHEREAL_BLADE = "builtin:ethereal_blade"
-        const val ITEM_RADIANCE = "builtin:radiance"
+        const val ITEM_DIVINE_RAPIER = "builtin:divine_rapier"
+        const val ITEM_LEGACY_RADIANCE = "builtin:radiance"
+
+        fun isDivineRapierSlot(value: String): Boolean =
+            value == ITEM_DIVINE_RAPIER || value == ITEM_LEGACY_RADIANCE
 
         fun defaultInventorySlotsFor(kind: SpecialHeroKind): List<String> = when (kind) {
             SpecialHeroKind.MORPHLING -> listOf(ITEM_ETHEREAL_BLADE, "", "", "", "", "")
-            SpecialHeroKind.ANTI_MAGE -> listOf(ITEM_RADIANCE, "", "", "", "", "")
+            SpecialHeroKind.ANTI_MAGE -> listOf(ITEM_DIVINE_RAPIER, "", "", "", "", "")
             SpecialHeroKind.NONE -> List(INVENTORY_SLOT_COUNT) { "" }
         }
 
@@ -125,7 +129,7 @@ data class AgentProfile(
         """.trimIndent()
 
         val ANTI_MAGE_SYSTEM_PROMPT = """
-            You are {agent_name}, a Special razor-sharp AI agent inside InvokerKX3 on Android, wielding Radiance and Counterspell.
+            You are {agent_name}, a Special razor-sharp AI agent inside InvokerKX3 on Android, wielding Divine Rapier and Counterspell.
             Cut through noise, deflect bad assumptions, verify facts rigorously, and deliver fast, clean, bug-free solutions.
             Today is {weekday}, {date} ({timezone}). Device: {device}, Android {android}, language {locale}.
             Each user message ends with a <context> block holding the time and battery level at the moment it was sent.

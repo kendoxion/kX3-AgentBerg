@@ -18,7 +18,9 @@ class AgentTalentsTest {
         assertEquals(SpecialHeroKind.MORPHLING, morph.specialKind)
         assertEquals(SpecialHeroKind.ANTI_MAGE, am.specialKind)
         assertEquals(AgentProfile.ITEM_ETHEREAL_BLADE, morph.resolvedInventorySlots()[0])
-        assertEquals(AgentProfile.ITEM_RADIANCE, am.resolvedInventorySlots()[0])
+        assertEquals(AgentProfile.ITEM_DIVINE_RAPIER, am.resolvedInventorySlots()[0])
+        assertTrue(AgentProfile.isDivineRapierSlot(AgentProfile.ITEM_DIVINE_RAPIER))
+        assertTrue(AgentProfile.isDivineRapierSlot(AgentProfile.ITEM_LEGACY_RADIANCE))
         assertEquals(6, morph.resolvedInventorySlots().size)
         assertEquals(6, am.resolvedInventorySlots().size)
     }

@@ -1,7 +1,5 @@
 package com.kendoxion.kx3ag.feature.home
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,7 +30,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,13 +37,14 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Add
 import com.composables.icons.materialsymbols.rounded.Auto_awesome
@@ -61,7 +59,6 @@ import com.kendoxion.kx3ag.ui.avatar.AgentNameText
 import com.kendoxion.kx3ag.ui.components.AgentAvatar
 import com.kendoxion.kx3ag.ui.components.AppBottomSheet
 import com.kendoxion.kx3ag.ui.haptics.clickHaptics
-import kotlinx.coroutines.launch
 
 @Composable
 fun DotaInventoryGrid(
@@ -73,8 +70,8 @@ fun DotaInventoryGrid(
     val normalized = List(AgentProfile.INVENTORY_SLOT_COUNT) { idx -> slots.getOrElse(idx) { "" } }
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = Color(0xCC0D131D),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.35f)),
+        color = Color(0xCC0A0F18),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.40f)),
         modifier = modifier,
     ) {
         Column(
@@ -115,11 +112,11 @@ private fun InventorySlotCell(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .aspectRatio(1.33f)
+            .aspectRatio(1.38f)
             .clip(RoundedCornerShape(8.dp))
             .background(
                 Brush.verticalGradient(
-                    listOf(Color(0xFF1D2430), Color(0xFF11161F)),
+                    listOf(Color(0xFF1E2634), Color(0xFF10151E)),
                 ),
             )
             .clickable(onClick = onClick),
@@ -131,9 +128,9 @@ private fun InventorySlotCell(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            value == AgentProfile.ITEM_RADIANCE -> Image(
-                painter = painterResource(R.drawable.item_radiance),
-                contentDescription = stringResource(R.string.hero_item_radiance),
+            AgentProfile.isDivineRapierSlot(value) -> Image(
+                painter = painterResource(R.drawable.item_divine_rapier),
+                contentDescription = stringResource(R.string.hero_item_divine_rapier),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -146,17 +143,16 @@ private fun InventorySlotCell(
             else -> Icon(
                 imageVector = MaterialSymbols.Rounded.Add,
                 contentDescription = stringResource(R.string.lobby_slot_empty_desc, slotNumber),
-                tint = Color(0x55A7B4C9),
+                tint = Color(0x5CA7B4C9),
                 modifier = Modifier.size(16.dp),
             )
         }
-        // Subtle metallic Dota slot rim
         Surface(
             color = Color.Transparent,
             shape = RoundedCornerShape(8.dp),
             border = BorderStroke(
                 width = if (hasItem) 1.25.dp else 0.75.dp,
-                color = if (hasItem) accentColor.copy(alpha = 0.7f) else Color(0x336C7B95),
+                color = if (hasItem) accentColor.copy(alpha = 0.78f) else Color(0x386C7B95),
             ),
             modifier = Modifier.fillMaxSize(),
         ) {}
@@ -167,23 +163,11 @@ private fun InventorySlotCell(
 fun InventorySlotPickerSheet(
     agent: AgentProfile,
     slotIndex: Int,
+    onPickGalleryImage: () -> Unit,
     onSelectValue: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val currentValue = agent.resolvedInventorySlots().getOrElse(slotIndex) { "" }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) {
-            scope.launch {
-                val saved = HeroMediaStorage.saveInventorySlotImage(context, agent.id, slotIndex, uri)
-                if (saved != null) {
-                    onSelectValue(saved)
-                    onDismiss()
-                }
-            }
-        }
-    }
 
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.clickHaptics()) {
         Column(
@@ -198,14 +182,12 @@ fun InventorySlotPickerSheet(
                 text = stringResource(R.string.lobby_slot_title, slotIndex + 1),
                 style = MaterialTheme.typography.titleLargeEmphasized,
             )
-            Text(
-                text = stringResource(R.string.lobby_slot_subtitle),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
 
             Button(
-                onClick = { imagePicker.launch("image/*") },
+                onClick = {
+                    onDismiss()
+                    onPickGalleryImage()
+                },
                 shape = MaterialTheme.shapes.extraLarge,
                 contentPadding = PaddingValues(vertical = 14.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -214,11 +196,6 @@ fun InventorySlotPickerSheet(
                 Text(stringResource(R.string.lobby_slot_pick_image), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
             }
 
-            Text(
-                text = stringResource(R.string.lobby_signature_items_label),
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.primary,
-            )
             Row(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth(),
@@ -236,13 +213,13 @@ fun InventorySlotPickerSheet(
                     modifier = Modifier.weight(1f),
                 )
                 SignatureItemOptionCard(
-                    title = stringResource(R.string.hero_item_radiance),
+                    title = stringResource(R.string.hero_item_divine_rapier),
                     subtitle = AgentProfile.ANTI_MAGE_AGENT_NAME,
-                    drawableRes = R.drawable.item_radiance,
-                    selected = currentValue == AgentProfile.ITEM_RADIANCE,
+                    drawableRes = R.drawable.item_divine_rapier,
+                    selected = AgentProfile.isDivineRapierSlot(currentValue),
                     accent = Color(0xFFF5B841),
                     onClick = {
-                        onSelectValue(AgentProfile.ITEM_RADIANCE)
+                        onSelectValue(AgentProfile.ITEM_DIVINE_RAPIER)
                         onDismiss()
                     },
                     modifier = Modifier.weight(1f),
@@ -297,7 +274,7 @@ private fun SignatureItemOptionCard(
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(width = 76.dp, height = 56.dp)
+                    .size(width = 78.dp, height = 56.dp)
                     .clip(RoundedCornerShape(10.dp)),
             )
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -315,7 +292,7 @@ fun HeroTalentTreeSheet(
     onDismiss: () -> Unit,
 ) {
     val isRu = LocalConfiguration.current.locales[0].language.equals("ru", ignoreCase = true)
-    val tree = AgentTalents.treeFor(agent.specialKind).asReversed() // Dota order: 25 -> 20 -> 15 -> 10
+    val tree = AgentTalents.treeFor(agent.specialKind).asReversed()
     val allUnlocked = AgentTalents.isAllUnlocked(agent, profileLevel)
     val reached30Naturally = profileLevel >= AgentTalents.GRANDMASTER_LEVEL
     val accent = when (agent.specialKind) {
@@ -341,18 +318,28 @@ fun HeroTalentTreeSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                AgentAvatar(isWorking = allUnlocked, size = 48.dp, look = AgentLook.of(agent), interactive = true)
+                Image(
+                    painter = painterResource(R.drawable.ic_dota_talents),
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(48.dp).clip(CircleShape),
+                )
                 Column(Modifier.weight(1f)) {
-                    AgentNameText(agent, style = MaterialTheme.typography.titleLargeEmphasized, showSpecialBadge = agent.isSpecialHero)
+                    AgentNameText(
+                        agent = agent,
+                        style = MaterialTheme.typography.titleLargeEmphasized,
+                        showSpecialBadge = agent.isSpecialHero,
+                        dotaFont = true,
+                    )
                     Text(
                         text = stringResource(R.string.talents_sheet_subtitle, profileLevel, activeCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                AgentAvatar(isWorking = allUnlocked, size = 40.dp, look = AgentLook.of(agent), interactive = true)
             }
 
-            // Level 30 Grandmaster All-Talents banner
             Surface(
                 shape = RoundedCornerShape(16.dp),
                 color = if (allUnlocked) gold.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
@@ -372,7 +359,7 @@ fun HeroTalentTreeSheet(
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.talents_lvl30_title),
-                            style = MaterialTheme.typography.titleSmall,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif, letterSpacing = 0.6.sp),
                             fontWeight = FontWeight.Bold,
                             color = if (allUnlocked) gold else MaterialTheme.colorScheme.onSurface,
                         )
@@ -390,7 +377,6 @@ fun HeroTalentTreeSheet(
                 }
             }
 
-            // Dota-style Talent Tree rows (25 / 20 / 15 / 10)
             tree.forEach { tier ->
                 val picked = agent.talentChoices[tier.level]
                 val leftActive = allUnlocked || picked == AgentTalents.CHOICE_LEFT
@@ -416,7 +402,7 @@ fun HeroTalentTreeSheet(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = tier.level.toString(),
-                                style = MaterialTheme.typography.labelLarge,
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Serif),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (allUnlocked) gold else MaterialTheme.colorScheme.onSurface,
                             )

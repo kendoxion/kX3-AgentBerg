@@ -3,7 +3,9 @@ package com.kendoxion.kx3ag.feature.home
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
 import android.net.Uri
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -22,10 +24,12 @@ object HeroMediaStorage {
 
     suspend fun saveLobbyBackground(context: Context, uri: Uri): String? = withContext(Dispatchers.IO) {
         val dir = File(context.filesDir, LOBBY_DIR).apply { mkdirs() }
-        // Clean old lobby backgrounds before writing a fresh stamped file (ensures Compose cache invalidates)
-        dir.listFiles()?.forEach { runCatching { it.delete() } }
         val target = File(dir, "lobby_bg_${System.currentTimeMillis()}.png")
-        decodeAndSavePng(context, uri, target, MAX_LOBBY_DIM)
+        val saved = decodeAndSavePng(context, uri, target, MAX_LOBBY_DIM)
+        if (saved != null) {
+            dir.listFiles()?.filter { it.absolutePath != target.absolutePath }?.forEach { runCatching { it.delete() } }
+        }
+        saved
     }
 
     suspend fun clearLobbyBackground(context: Context) = withContext(Dispatchers.IO) {
@@ -36,47 +40,98 @@ object HeroMediaStorage {
         val safeAgent = agentId.replace(Regex("[^A-Za-z0-9_-]"), "_")
         val dir = File(context.filesDir, INVENTORY_DIR).apply { mkdirs() }
         val prefix = "${safeAgent}_slot_${slotIndex}_"
-        dir.listFiles()?.filter { it.name.startsWith(prefix) }?.forEach { runCatching { it.delete() } }
         val target = File(dir, "${prefix}${System.currentTimeMillis()}.png")
-        decodeAndSavePng(context, uri, target, MAX_SLOT_DIM)
+        val saved = decodeAndSavePng(context, uri, target, MAX_SLOT_DIM)
+        if (saved != null) {
+            dir.listFiles()?.filter { it.name.startsWith(prefix) && it.absolutePath != target.absolutePath }?.forEach { runCatching { it.delete() } }
+        }
+        saved
     }
 
     private fun decodeAndSavePng(context: Context, uri: Uri, target: File, maxDim: Int): String? {
-        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, bounds)
-        } ?: return null
-        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        val decoded = decodeWithImageDecoder(context, uri, maxDim)
+            ?: decodeWithBitmapFactory(context, uri, maxDim)
+            ?: return null
 
-        var sample = 1
-        var w = bounds.outWidth
-        var h = bounds.outHeight
-        while (w / 2 >= maxDim || h / 2 >= maxDim) {
-            sample *= 2
-            w /= 2
-            h /= 2
+        val softwareBitmap = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && decoded.config == Bitmap.Config.HARDWARE) {
+            decoded.copy(Bitmap.Config.ARGB_8888, false).also { decoded.recycle() }
+        } else {
+            decoded
         }
-
-        val decodeOpts = BitmapFactory.Options().apply {
-            inSampleSize = sample
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = context.contentResolver.openInputStream(uri)?.use { stream ->
-            BitmapFactory.decodeStream(stream, null, decodeOpts)
-        } ?: return null
-
-        val finalBitmap = scaleDownIfNeeded(decoded, maxDim)
+        val finalBitmap = scaleDownIfNeeded(softwareBitmap, maxDim)
         return try {
             FileOutputStream(target).use { out ->
-                finalBitmap.compress(Bitmap.CompressFormat.PNG, 92, out)
+                val ok = finalBitmap.compress(Bitmap.CompressFormat.PNG, 92, out)
+                if (!ok) return null
             }
-            target.absolutePath
+            if (target.exists() && target.length() > 0L) target.absolutePath else null
         } catch (_: Exception) {
+            runCatching { target.delete() }
             null
         } finally {
-            if (finalBitmap !== decoded) finalBitmap.recycle()
-            decoded.recycle()
+            if (finalBitmap !== softwareBitmap) finalBitmap.recycle()
+            softwareBitmap.recycle()
         }
+    }
+
+    private fun decodeWithImageDecoder(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+        val direct = runCatching {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            decodeImageSource(source, maxDim)
+        }.getOrNull()
+        if (direct != null) return direct
+
+        // Fallback for non-seekable cloud / third-party ContentProviders (Google Photos, Telegram, etc.)
+        return runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+            if (bytes.isEmpty()) return@runCatching null
+            val temp = File.createTempFile("kx3_decode_", ".img", context.cacheDir)
+            try {
+                temp.writeBytes(bytes)
+                decodeImageSource(ImageDecoder.createSource(temp), maxDim)
+            } finally {
+                runCatching { temp.delete() }
+            }
+        }.getOrNull()
+    }
+
+    private fun decodeImageSource(source: ImageDecoder.Source, maxDim: Int): Bitmap =
+        ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+            decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            decoder.isMutableRequired = false
+            val w = info.size.width
+            val h = info.size.height
+            val maxSide = maxOf(w, h)
+            if (maxSide > maxDim && maxSide > 0) {
+                val ratio = maxDim.toFloat() / maxSide.toFloat()
+                decoder.setTargetSize(
+                    (w * ratio).toInt().coerceAtLeast(1),
+                    (h * ratio).toInt().coerceAtLeast(1),
+                )
+            }
+        }
+
+    private fun decodeWithBitmapFactory(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+        return runCatching {
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: return@runCatching null
+            if (bytes.isEmpty()) return@runCatching null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
+            var sample = 1
+            var w = bounds.outWidth
+            var h = bounds.outHeight
+            while (w / 2 >= maxDim || h / 2 >= maxDim) {
+                sample *= 2
+                w /= 2
+                h /= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
+        }.getOrNull()
     }
 
     private fun scaleDownIfNeeded(bitmap: Bitmap, maxDim: Int): Bitmap {
@@ -98,8 +153,10 @@ fun rememberLocalImageBitmap(path: String): ImageBitmap? {
         }
         value = withContext(Dispatchers.IO) {
             val file = File(path)
-            if (!file.exists()) return@withContext null
-            runCatching { BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap() }.getOrNull()
+            if (!file.exists() || file.length() == 0L) return@withContext null
+            runCatching {
+                BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+            }.getOrNull()
         }
     }
     return bitmap

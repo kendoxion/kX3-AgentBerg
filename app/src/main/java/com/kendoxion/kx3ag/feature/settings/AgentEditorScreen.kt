@@ -1,6 +1,9 @@
 package com.kendoxion.kx3ag.feature.settings
 
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -26,6 +29,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -69,6 +73,7 @@ import com.kendoxion.kx3ag.data.settings.SpecialHeroKind
 import com.kendoxion.kx3ag.data.settings.ToolSettings
 import com.kendoxion.kx3ag.data.settings.VoiceSettings
 import com.kendoxion.kx3ag.feature.home.DotaInventoryGrid
+import com.kendoxion.kx3ag.feature.home.HeroMediaStorage
 import com.kendoxion.kx3ag.feature.home.HeroTalentTreeSheet
 import com.kendoxion.kx3ag.feature.home.InventorySlotPickerSheet
 import com.kendoxion.kx3ag.ui.avatar.AgentLook
@@ -82,8 +87,10 @@ import com.kendoxion.kx3ag.ui.components.SettingsScaffold
 import com.kendoxion.kx3ag.ui.components.ShapeBadge
 import com.kendoxion.kx3ag.ui.components.groupedListColors
 import com.kendoxion.kx3ag.ui.components.rememberSectionFolds
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 internal class AgentDraft(
@@ -164,17 +171,36 @@ private fun agentSave(vm: AgentEditorViewModel, newName: String, onDone: () -> U
 @Composable
 fun AgentEditorScreen(agentId: String?, onOpenPage: (String) -> Unit, onDone: () -> Unit) {
     val vm = appViewModel(key = AGENT_VM_KEY) { AgentEditorViewModel(agentId, it.settings) }
-    val container = (LocalContext.current.applicationContext as App).container
+    val context = LocalContext.current
+    val container = (context.applicationContext as App).container
     val profileState by remember(container) { container.settings.settings }.collectAsStateWithLifecycle(initialValue = null)
     val profileLevel = remember(profileState) { (profileState?.profile ?: ProfileProgress()).status().level }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleteStep by rememberSaveable { mutableStateOf(0) }
     var editingSlot by remember { mutableStateOf<Int?>(null) }
+    var pendingSlotIndex by rememberSaveable { mutableIntStateOf(-1) }
     var showingTalents by remember { mutableStateOf(false) }
     val loaded = vm.loaded
     val newName = agentNewName(vm)
     val draft = vm.draft(newName)
     val save = agentSave(vm, newName, onDone)
+    val slotImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        val slotIndex = pendingSlotIndex
+        pendingSlotIndex = -1
+        if (uri == null || slotIndex !in 0..5) return@rememberLauncherForActivityResult
+        val targetId = vm.agent.id
+        container.applicationScope.launch {
+            val savedPath = HeroMediaStorage.saveInventorySlotImage(context, targetId, slotIndex, uri)
+            withContext(Dispatchers.Main) {
+                if (savedPath != null) {
+                    vm.agent = vm.agent.withInventorySlot(slotIndex, savedPath)
+                    Toast.makeText(context, R.string.lobby_slot_updated_toast, Toast.LENGTH_SHORT).show()
+                } else {
+                    Toast.makeText(context, R.string.lobby_image_load_failed_toast, Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
 
     if (loaded != null) {
         if (renaming) {
@@ -275,6 +301,10 @@ fun AgentEditorScreen(agentId: String?, onOpenPage: (String) -> Unit, onDone: ()
         InventorySlotPickerSheet(
             agent = draft,
             slotIndex = idx,
+            onPickGalleryImage = {
+                pendingSlotIndex = idx
+                slotImagePicker.launch(arrayOf("image/*"))
+            },
             onSelectValue = { value -> vm.agent = vm.agent.withInventorySlot(idx, value) },
             onDismiss = { editingSlot = null },
         )

@@ -38,7 +38,7 @@
 
 Chats live in a local SQLite WAL database, API keys are encrypted with the Android Keystore, and there is zero telemetry or tracking. Every prompt you send earns **+500 XP** toward your **Dota Hero Tier Profile** (Levels 1 to 30 Grandmaster).
 
-The project is actively evolving at **v1.1.0** with Interactive Special Heroes (`Morphling` & `Anti-Mage`), a customizable Home Hero Lobby (adjustable scale, custom PNG background, 6-slot Dota inventory with `Ethereal Blade` & `Radiance`, Lv. 30 Talent Tree), `.zip`/GitHub Skill importing, in-chat Project Folder creation, zero-secrets cloud gateway support, and hardened Android 10–16 keyboard/IME handling. Bug reports and ideas are welcome.
+The project is actively evolving at **v1.2.0** with a dedicated **HEROES (`ГЕРОИ`)** tab centered in the Liquid Glass dock with Dota 2 serif typography, transparent foreground hero cutouts (`Morphling` & `Anti-Mage`) with zero background box, custom PNG lobby backdrop, authentic Dota 2 Talent Tree icon, 6-slot inventory (`Ethereal Blade` & `Divine Rapier`), **DeepSeek Harness** autonomous tools (`create_skill`, `grep_files`, `http_request`, `/harness`, `/creator`), `.zip`/GitHub Skill importing, in-chat Project Folder creation, zero-secrets cloud gateway support, and hardened Android 10–16 keyboard/IME handling. Bug reports and ideas are welcome.
 
 ## Features
 
@@ -77,17 +77,17 @@ The project is actively evolving at **v1.1.0** with Interactive Special Heroes (
 - After the first reply a chat gets a title, an icon, a color, and a shape (41 icons, 12 colors, 16 shapes). Change them any time or turn automatic naming off.
 - Replies keep streaming in the background when you leave the app, and the notification has a Stop button.
 - Drafts per chat, regenerate, edit/revert checkpoints, incognito chats, and attachments: images are resized, text files are inlined, and **PDF & DOCX** documents are extracted on-device.
-- Quick slash commands (`/project`, `/search`, `/deep`, `/code`, `/summary`, `/translate`, `/compact`, `/revert`) plus installable Skills (1-tap **Import `.ZIP`** and **GitHub** repo/subpath/archive importer).
+- Quick slash commands (`/harness`, `/creator`, `/project`, `/search`, `/deep`, `/code`, `/summary`, `/translate`, `/compact`, `/revert`) plus installable Skills (1-tap **Import `.ZIP`**, **GitHub** repo/subpath/archive importer, and Creator Mode `create_skill`).
 - **In-Chat Project Folders:** create a project folder right inside any chat (`Create project folder` button/menu or `/project <name>`) — automatically organizes the chat in a Room folder and initializes a live `workspace/projects/<slug>/` directory accessible to file, shell, and Python tools.
 - Markdown with highlighted code, LaTeX math, charts and flow diagrams drawn in the chat, quick-reply chips, and source pills with favicons.
 - Hardened Android 10–16 keyboard/IME handling: zero leftover empty space on dismiss, `imeNestedScroll`, automatic focus cleanup, and optional **Send with Enter**.
 
-**Special Agents, Interactive Hero Lobby, 6-Slot Inventory & Lv. 30 Talents**
-- **Built-in Special Heroes:**
-  - **`Morphling`** (<img src="docs/heroes/morphling.jpg" width="20" valign="middle">): blue shimmering animated nickname, tap-to-blink animation, live **Attribute Shift (Agility ⇄ Strength)** controls with official skill icons and flowing emerald/crimson energy streaks, plus signature **Ethereal Blade** (<img src="docs/heroes/ethereal_blade.jpg" width="20" valign="middle">).
-  - **`Anti-Mage`** (<img src="docs/heroes/antimage.jpg" width="20" valign="middle">): purple shimmering animated nickname, tap-to-blink animation, animated **Counterspell** purple hexagonal shield sphere with crackling electric lightning arcs (active on cast and while generating replies), plus signature **Radiance** (<img src="docs/heroes/radiance.jpg" width="20" valign="middle">).
-- **Home Screen Hero Lobby Stage:** display any chosen agent right on the Home screen, adjust **Hero Size (`65%–155%`)** with a live slider, and upload any **Custom Lobby Background (PNG/JPG)** from your phone gallery.
-- **6-Slot Dota Inventory (3×2):** tap any of the 6 slots per agent to equip signature items (`Ethereal Blade`, `Radiance`) or insert any custom PNG/JPG image from your device.
+**Dedicated HEROES (`ГЕРОИ`) Tab, Foreground Hero Cutouts, 6-Slot Inventory & Lv. 30 Talents**
+- **Centered Dota 2 Dock Button:** sculpted serif **`ГЕРОИ` / `HEROES`** centerpiece in the middle of the Liquid Glass bottom dock (`[Chats] [Files] [ГЕРОИ] [Settings] [New Chat]`) opening the dedicated full-screen phone-adapted Hero Arena.
+- **Built-in Special Heroes (Transparent Foreground PNG Cutouts):**
+  - **`Morphling`** (<img src="docs/heroes/morphling_cutout.png" width="24" valign="middle">): transparent foreground model floating over your lobby background, shimmering aqua nickname, tap-to-blink animation, live **Attribute Shift (Agility ⇄ Strength)** controls with official skill icons and flowing emerald/crimson energy streaks, plus signature **Ethereal Blade** (<img src="docs/heroes/ethereal_blade.jpg" width="20" valign="middle">).
+  - **`Anti-Mage`** (<img src="docs/heroes/antimage_cutout.png" width="24" valign="middle">): transparent foreground model floating over your lobby background, purple shimmering nickname, tap-to-blink animation, animated **Counterspell** purple hexagonal shield sphere with crackling electric lightning arcs, plus signature **Divine Rapier** (<img src="docs/heroes/divine_rapier.jpg" width="20" valign="middle">).
+- **Phone-Adapted Hero Lobby HUD:** zero clutter labels, adjustable **Hero Size (`65%–155%`)**, 1-tap **Custom Lobby Background (PNG/JPG)** powered by `ImageDecoder` (`ALLOCATOR_SOFTWARE`) + `rememberSaveable` launchers, authentic **Dota 2 Talent Tree medallion** (<img src="docs/heroes/ic_dota_talents.png" width="22" valign="middle">), and a compact 3×2 **6-Slot Dota Inventory** supporting signature items and any gallery image.
 - **Level 30 Hero Talent Tree:** choose Left/Right talents at tiers **Lv. 10 / 15 / 20 / 25** (or unlock all 8 simultaneously at **Lv. 30 Grandmaster**) — active talents directly steer each agent's system prompt!
 - Make as many agents as you like. Each one has a name, a system prompt, an avatar shape and color (28 shapes, 12 colors), its own tool permissions and, if you add a voice provider, its own voice. One agent is the default for new chats and every chat remembers its own.
 - Prompts accept placeholders: `{agent_name}`, `{date}`, `{time}`, `{weekday}`, `{timezone}`, `{device}`, `{android}`, `{battery}` and `{locale}`.
@@ -102,7 +102,7 @@ The project is actively evolving at **v1.1.0** with Interactive Special Heroes (
 
 **Tools**
 
-29+ built-in tools plus any number of [MCP](https://modelcontextprotocol.io) servers. Each tool is **Off**, **Ask**, or **Auto**, globally in Settings and per agent in the agent editor. An Ask tool pauses the reply and shows a card with the arguments: Allow, Deny, or Always allow in this session. A notification asks if the app is in the background.
+32+ built-in tools (including **DeepSeek Harness** `create_skill`, `grep_files`, `http_request`) plus any number of [MCP](https://modelcontextprotocol.io) servers. Each tool is **Off**, **Ask**, or **Auto**, globally in Settings and per agent in the agent editor. An Ask tool pauses the reply and shows a card with the arguments: Allow, Deny, or Always allow in this session. A notification asks if the app is in the background.
 
 <details>
 <summary>All built-in tools</summary>

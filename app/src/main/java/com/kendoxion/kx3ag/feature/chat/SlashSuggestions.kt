@@ -35,6 +35,8 @@ object SlashCommands {
     const val COMPACT = "compact"
     const val REVERT = "revert"
     const val PROJECT = "project"
+    const val HARNESS = "harness"
+    const val CREATOR = "creator"
     const val SEARCH = "search"
     const val DEEP = "deep"
     const val CODE = "code"
@@ -66,6 +68,12 @@ object SlashCommands {
         val body = trimmed.substring(space + 1).trim()
         if (body.isEmpty()) return text
         return when (cmd) {
+            HARNESS -> "Enter Autonomous Agent Harness Mode (Plan → Inspect → Execute → Verify): " +
+                "1) Break the task into verifiable steps with todo_write, " +
+                "2) Inspect workspace/code or APIs with grep_files, read_file, http_request, run_command or run_python, " +
+                "3) Verify every edit/result before finishing, 4) Report verified output clearly.\n\nTask: $body"
+            CREATOR -> "Enter Creator Mode: design a clean, reusable SKILL.md workflow and hot-install it with create_skill " +
+                "(with accurate trigger description, step-by-step instructions, and optional helper file) for: $body"
             SEARCH -> "Search the web for current, verified information with clickable sources: $body"
             DEEP -> "Perform a deep, structured multi-source analysis with citations and key takeaways on: $body"
             CODE -> "Provide clean, production-ready code with brief explanation and edge-case handling for: $body"
@@ -85,6 +93,8 @@ fun rememberSlashSkills(): List<SlashEntry> {
 
 @Composable
 fun rememberSlashCommands(): List<SlashEntry> = listOf(
+    SlashEntry(SlashCommands.HARNESS, stringResource(R.string.slash_harness_description)),
+    SlashEntry(SlashCommands.CREATOR, stringResource(R.string.slash_creator_description)),
     SlashEntry(SlashCommands.PROJECT, stringResource(R.string.slash_project_description)),
     SlashEntry(SlashCommands.SEARCH, stringResource(R.string.slash_search_description)),
     SlashEntry(SlashCommands.DEEP, stringResource(R.string.slash_deep_description)),

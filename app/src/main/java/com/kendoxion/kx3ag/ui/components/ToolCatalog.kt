@@ -75,6 +75,9 @@ import com.kendoxion.kx3ag.tools.weather.WeatherTool
 import com.kendoxion.kx3ag.tools.web.ReadWebpageTool
 import com.kendoxion.kx3ag.tools.web.WebSearchTool
 import com.kendoxion.kx3ag.tools.UseSkillTool
+import com.kendoxion.kx3ag.tools.harness.CreateSkillTool
+import com.kendoxion.kx3ag.tools.harness.GrepFilesTool
+import com.kendoxion.kx3ag.tools.harness.HttpRequestTool
 import com.kendoxion.kx3ag.ui.text.UiText
 
 enum class ToolCategory(@StringRes val title: Int) {
@@ -104,6 +107,7 @@ data class ToolInfo(val icon: ImageVector, val title: UiText, val summary: UiTex
 object ToolCatalog {
     private val known = mapOf(
         UseSkillTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Menu_book, R.string.tools_use_skill_title, R.string.tools_use_skill_summary),
+        CreateSkillTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Build, R.string.tools_create_skill_title, R.string.tools_create_skill_summary),
         TodoWriteTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Checklist, R.string.tools_todo_title, R.string.tools_todo_summary),
         AskUserTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Quiz, R.string.tools_ask_user_title, R.string.tools_ask_user_summary),
         MemorySaveTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Bookmark_add, R.string.tools_memory_save_title, R.string.tools_memory_save_summary),
@@ -116,6 +120,7 @@ object ToolCatalog {
         ExportChatTool.NAME to known(ToolCategory.CHATS, MaterialSymbols.Rounded.File_save, R.string.tools_export_chat_title, R.string.tools_export_chat_summary),
         WebSearchTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Travel_explore, R.string.tools_web_search_title, R.string.tools_web_search_summary),
         ReadWebpageTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Language, R.string.tools_read_webpage_title, R.string.tools_read_webpage_summary),
+        HttpRequestTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Hub, R.string.tools_http_request_title, R.string.tools_http_request_summary),
         WeatherTool.NAME to known(ToolCategory.WEB, MaterialSymbols.Rounded.Partly_cloudy_day, R.string.tools_weather_title, R.string.tools_weather_summary),
         ReadScreenTool.NAME to known(ToolCategory.SCREEN, MaterialSymbols.Rounded.Screenshot_monitor, R.string.tools_read_screen_title, R.string.tools_read_screen_summary),
         ShowUiTool.NAME to known(ToolCategory.SCREEN, MaterialSymbols.Rounded.Smart_button, R.string.tools_show_ui_title, R.string.tools_show_ui_summary),
@@ -129,6 +134,7 @@ object ToolCatalog {
         StopCommandTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Stop_circle, R.string.tools_stop_command_title, R.string.tools_stop_command_summary),
         RunPythonTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Code, R.string.tools_run_python_title, R.string.tools_run_python_summary),
         ListFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Folder_open, R.string.tools_list_files_title, R.string.tools_list_files_summary),
+        GrepFilesTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Manage_search, R.string.tools_grep_files_title, R.string.tools_grep_files_summary),
         ReadFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Description, R.string.tools_read_file_title, R.string.tools_read_file_summary),
         WriteFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_document, R.string.tools_write_file_title, R.string.tools_write_file_summary),
         EditFileTool.NAME to known(ToolCategory.FILES, MaterialSymbols.Rounded.Edit_note, R.string.tools_edit_file_title, R.string.tools_edit_file_summary),
