@@ -73,4 +73,37 @@ class DotaHeroStatsTest {
         assertTrue(off.magicResPct >= 50)
         assertTrue(on.magicResPct > off.magicResPct)
     }
+
+    @Test
+    fun `phantom lancer tinker and terrorblade compute Patch 7_42 base stats and signature buffs`() {
+        val pl = AgentProfile.phantomLancer().withInventorySlot(0, "")
+        val plOff = DotaHeroStats.compute(pl, level = 1, counterspellActive = false)
+        val plOn = DotaHeroStats.compute(pl, level = 1, counterspellActive = true)
+        assertEquals(21, plOff.totalStr)
+        assertEquals(26, plOff.totalAgi)
+        assertEquals(21, plOff.totalInt)
+        assertEquals(285, plOff.moveSpeed)
+        assertEquals(plOff.totalAgi + 36, plOn.totalAgi)
+
+        val tinker = AgentProfile.tinker().withInventorySlot(0, "")
+        val tkOff = DotaHeroStats.compute(tinker, level = 1, counterspellActive = false)
+        val tkOn = DotaHeroStats.compute(tinker, level = 1, counterspellActive = true)
+        assertEquals(20, tkOff.totalStr)
+        assertEquals(17, tkOff.totalAgi)
+        assertEquals(30, tkOff.totalInt)
+        assertEquals(305, tkOff.moveSpeed)
+        assertTrue(tkOn.magicResPct > tkOff.magicResPct)
+        assertTrue(tkOn.manaRegen > tkOff.manaRegen + 4.0)
+
+        val tb = AgentProfile.terrorblade().withInventorySlot(0, "")
+        val tbOff = DotaHeroStats.compute(tb, level = 1, counterspellActive = false)
+        val tbOn = DotaHeroStats.compute(tb, level = 1, counterspellActive = true)
+        assertEquals(18, tbOff.totalStr)
+        assertEquals(23, tbOff.totalAgi)
+        assertEquals(19, tbOff.totalInt)
+        assertEquals(315, tbOff.moveSpeed)
+        assertTrue(tbOff.armor > 9.5) // Base 6 + 23/6 = 9.83
+        assertEquals(tbOff.bonusDamage + 60, tbOn.bonusDamage)
+        assertEquals(tbOff.moveSpeed - 25, tbOn.moveSpeed)
+    }
 }

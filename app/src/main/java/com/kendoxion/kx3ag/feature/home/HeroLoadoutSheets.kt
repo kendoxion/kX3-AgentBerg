@@ -18,8 +18,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -46,7 +48,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -63,12 +64,17 @@ import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AgentTalents
 import com.kendoxion.kx3ag.data.settings.InventoryItemStats
-import com.kendoxion.kx3ag.data.settings.SpecialHeroKind
 import com.kendoxion.kx3ag.ui.avatar.AgentLook
 import com.kendoxion.kx3ag.ui.avatar.AgentNameText
+import com.kendoxion.kx3ag.ui.avatar.heroAccentColor
 import com.kendoxion.kx3ag.ui.components.AgentAvatar
 import com.kendoxion.kx3ag.ui.components.AppBottomSheet
 import com.kendoxion.kx3ag.ui.haptics.clickHaptics
+import com.kendoxion.kx3ag.ui.theme.TacticalDisplayFont
+import com.kendoxion.kx3ag.ui.theme.TacticalMonoFont
+
+private val SLOT_CHAMFER = CutCornerShape(topStart = 5.dp, bottomEnd = 5.dp)
+private val ARSENAL_CHAMFER = CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp)
 
 @Composable
 fun DotaInventoryGrid(
@@ -81,9 +87,9 @@ fun DotaInventoryGrid(
 ) {
     val normalized = List(AgentProfile.INVENTORY_SLOT_COUNT) { idx -> slots.getOrElse(idx) { "" } }
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0xD9090D14),
-        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.42f)),
+        shape = ARSENAL_CHAMFER,
+        color = Color(0xF005070B),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.34f)),
         modifier = modifier,
     ) {
         Column(
@@ -114,6 +120,16 @@ fun DotaInventoryGrid(
     }
 }
 
+private fun builtInItemDrawable(value: String): Int? = when {
+    value == AgentProfile.ITEM_ETHEREAL_BLADE -> R.drawable.item_ethereal_blade
+    AgentProfile.isDivineRapierSlot(value) -> R.drawable.item_divine_rapier
+    value == AgentProfile.ITEM_DIFFUSAL_BLADE -> R.drawable.item_diffusal_blade
+    value == AgentProfile.ITEM_BLINK_DAGGER -> R.drawable.item_blink_dagger
+    value == AgentProfile.ITEM_EYE_OF_SKADI -> R.drawable.item_eye_of_skadi
+    value == AgentProfile.ITEM_MANTA_STYLE -> R.drawable.item_manta_style
+    else -> null
+}
+
 @Composable
 private fun InventorySlotCell(
     value: String,
@@ -124,29 +140,23 @@ private fun InventorySlotCell(
     modifier: Modifier = Modifier,
 ) {
     val customBitmap = rememberLocalImageBitmap(value)
+    val builtInRes = builtInItemDrawable(value)
     val hasItem = value.isNotBlank()
+    val cellFill = remember {
+        Brush.verticalGradient(listOf(Color(0xFF10131C), Color(0xFF07090E)))
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .aspectRatio(1.42f)
-            .clip(RoundedCornerShape(6.dp))
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF1E2634), Color(0xFF0E131B)),
-                ),
-            )
+            .aspectRatio(1.48f)
+            .clip(SLOT_CHAMFER)
+            .background(cellFill)
             .clickable(onClick = onClick),
     ) {
         when {
-            value == AgentProfile.ITEM_ETHEREAL_BLADE -> Image(
-                painter = painterResource(R.drawable.item_ethereal_blade),
-                contentDescription = stringResource(R.string.hero_item_ethereal_blade),
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
-            AgentProfile.isDivineRapierSlot(value) -> Image(
-                painter = painterResource(R.drawable.item_divine_rapier),
-                contentDescription = stringResource(R.string.hero_item_divine_rapier),
+            builtInRes != null -> Image(
+                painter = painterResource(builtInRes),
+                contentDescription = stringResource(R.string.lobby_slot_title, slotNumber),
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -159,8 +169,8 @@ private fun InventorySlotCell(
             else -> Icon(
                 imageVector = MaterialSymbols.Rounded.Add,
                 contentDescription = stringResource(R.string.lobby_slot_empty_desc, slotNumber),
-                tint = Color(0x5CA7B4C9),
-                modifier = Modifier.size(15.dp),
+                tint = accentColor.copy(alpha = 0.28f),
+                modifier = Modifier.size(14.dp),
             )
         }
         if (statBadge.isNotEmpty()) {
@@ -168,16 +178,17 @@ private fun InventorySlotCell(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .background(Color(0xB8060910))
+                    .background(Color(0xCC04060A))
                     .padding(horizontal = 2.dp, vertical = 1.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
                     text = statBadge,
-                    fontSize = 8.5.sp,
-                    lineHeight = 9.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFFEF08A),
+                    fontSize = 8.sp,
+                    lineHeight = 9.sp,
+                    fontFamily = TacticalMonoFont,
+                    fontWeight = FontWeight.Bold,
+                    color = accentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -185,10 +196,10 @@ private fun InventorySlotCell(
         }
         Surface(
             color = Color.Transparent,
-            shape = RoundedCornerShape(6.dp),
+            shape = SLOT_CHAMFER,
             border = BorderStroke(
                 width = if (hasItem) 1.2.dp else 0.75.dp,
-                color = if (hasItem) accentColor.copy(alpha = 0.80f) else Color(0x3D6C7B95),
+                color = if (hasItem) accentColor.copy(alpha = 0.85f) else Color(0x2EFFFFFF),
             ),
             modifier = Modifier.fillMaxSize(),
         ) {}
@@ -201,9 +212,26 @@ private val DOTA_ITEM_STAT_PRESETS = listOf(
     QuickItemPreset("Skadi", InventoryItemStats(name = "Eye of Skadi", str = 22, agi = 22, intel = 22, hp = 220, mana = 220)),
     QuickItemPreset("Butterfly", InventoryItemStats(name = "Butterfly", agi = 35, damage = 25)),
     QuickItemPreset("Manta", InventoryItemStats(name = "Manta Style", str = 10, agi = 26, intel = 10, moveSpeed = 24)),
+    QuickItemPreset("Diffusal", InventoryItemStats(name = "Diffusal Blade", agi = 15, intel = 10)),
     QuickItemPreset("Heart", InventoryItemStats(name = "Heart of Tarrasque", str = 35, hp = 250)),
     QuickItemPreset("BKB", InventoryItemStats(name = "Black King Bar", str = 10, damage = 24)),
-    QuickItemPreset("Power Treads", InventoryItemStats(name = "Power Treads", agi = 10, moveSpeed = 45)),
+)
+
+private data class BuiltInItemChoice(
+    val id: String,
+    val title: String,
+    val statTag: String,
+    val drawableRes: Int,
+    val accent: Color,
+)
+
+private val BUILT_IN_SIGNATURE_ITEMS = listOf(
+    BuiltInItemChoice(AgentProfile.ITEM_ETHEREAL_BLADE, "Ethereal Blade", "+25 ALL", R.drawable.item_ethereal_blade, Color(0xFF00FF87)),
+    BuiltInItemChoice(AgentProfile.ITEM_DIVINE_RAPIER, "Divine Rapier", "+350 DMG", R.drawable.item_divine_rapier, Color(0xFFFFB800)),
+    BuiltInItemChoice(AgentProfile.ITEM_DIFFUSAL_BLADE, "Diffusal Blade", "+15 AGI", R.drawable.item_diffusal_blade, Color(0xFF00F0FF)),
+    BuiltInItemChoice(AgentProfile.ITEM_BLINK_DAGGER, "Blink Dagger", "+25 MS", R.drawable.item_blink_dagger, Color(0xFF00B4FF)),
+    BuiltInItemChoice(AgentProfile.ITEM_EYE_OF_SKADI, "Eye of Skadi", "+22 ALL", R.drawable.item_eye_of_skadi, Color(0xFF38BDF8)),
+    BuiltInItemChoice(AgentProfile.ITEM_MANTA_STYLE, "Manta Style", "+26 AGI", R.drawable.item_manta_style, Color(0xFFC084FC)),
 )
 
 @Composable
@@ -265,18 +293,17 @@ fun InventorySlotPickerSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = stringResource(R.string.lobby_slot_title, slotIndex + 1),
-                style = MaterialTheme.typography.titleLargeEmphasized.copy(fontFamily = FontFamily.Serif),
+                text = stringResource(R.string.lobby_slot_title, slotIndex + 1).uppercase(),
+                style = MaterialTheme.typography.titleLargeEmphasized.copy(fontFamily = TacticalDisplayFont, letterSpacing = 1.sp),
             )
 
-            // 1. Pick custom PNG/JPG image from phone gallery
             Button(
                 onClick = {
                     onSaveStats(buildStats())
                     onDismiss()
                     onPickGalleryImage()
                 },
-                shape = MaterialTheme.shapes.extraLarge,
+                shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
                 contentPadding = PaddingValues(vertical = 13.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -284,42 +311,39 @@ fun InventorySlotPickerSheet(
                 Text(stringResource(R.string.lobby_slot_pick_image), modifier = Modifier.padding(start = ButtonDefaults.IconSpacing))
             }
 
-            // 2. Signature Hero Items (with official Dota 2 stats)
+            // All 6 built-in signature items horizontal carousel
             Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
             ) {
-                SignatureItemOptionCard(
-                    title = stringResource(R.string.hero_item_ethereal_blade),
-                    subtitle = "+25 ALL",
-                    drawableRes = R.drawable.item_ethereal_blade,
-                    selected = currentValue == AgentProfile.ITEM_ETHEREAL_BLADE,
-                    accent = Color(0xFF34EAB9),
-                    onClick = {
-                        onSelectValue(AgentProfile.ITEM_ETHEREAL_BLADE)
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-                SignatureItemOptionCard(
-                    title = stringResource(R.string.hero_item_divine_rapier),
-                    subtitle = "+350 DMG",
-                    drawableRes = R.drawable.item_divine_rapier,
-                    selected = AgentProfile.isDivineRapierSlot(currentValue),
-                    accent = Color(0xFFF5B841),
-                    onClick = {
-                        onSelectValue(AgentProfile.ITEM_DIVINE_RAPIER)
-                        onDismiss()
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+                BUILT_IN_SIGNATURE_ITEMS.forEach { item ->
+                    val isSelected = if (item.id == AgentProfile.ITEM_DIVINE_RAPIER) {
+                        AgentProfile.isDivineRapierSlot(currentValue)
+                    } else {
+                        currentValue == item.id
+                    }
+                    SignatureItemOptionCard(
+                        title = item.title,
+                        subtitle = item.statTag,
+                        drawableRes = item.drawableRes,
+                        selected = isSelected,
+                        accent = item.accent,
+                        onClick = {
+                            onSelectValue(item.id)
+                            onDismiss()
+                        },
+                        modifier = Modifier.width(104.dp),
+                    )
+                }
             }
 
-            // 3. Editable Item Attributes (Live Hero HUD Stat Calculator!)
+            // Editable Item Attributes
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -328,11 +352,9 @@ fun InventorySlotPickerSheet(
                 ) {
                     Text(
                         text = stringResource(R.string.item_stats_editor_title),
-                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif),
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = TacticalDisplayFont),
                     )
 
-                    // Quick Dota 2 stat presets row
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier
@@ -342,15 +364,15 @@ fun InventorySlotPickerSheet(
                         DOTA_ITEM_STAT_PRESETS.forEach { preset ->
                             Surface(
                                 onClick = { applyPreset(preset.stats) },
-                                shape = CircleShape,
+                                shape = CutCornerShape(4.dp),
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
                                 border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant),
                             ) {
                                 Text(
                                     text = preset.label,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = TacticalMonoFont),
                                     fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                                 )
                             }
                         }
@@ -365,20 +387,20 @@ fun InventorySlotPickerSheet(
                     )
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatNumberField("STR", Color(0xFFEF4444), strText, { strText = it }, Modifier.weight(1f))
-                        StatNumberField("AGI", Color(0xFF22C55E), agiText, { agiText = it }, Modifier.weight(1f))
-                        StatNumberField("INT", Color(0xFF38BDF8), intText, { intText = it }, Modifier.weight(1f))
+                        StatNumberField("STR", Color(0xFFFF2A54), strText, { strText = it }, Modifier.weight(1f))
+                        StatNumberField("AGI", Color(0xFF00FF87), agiText, { agiText = it }, Modifier.weight(1f))
+                        StatNumberField("INT", Color(0xFF00E5FF), intText, { intText = it }, Modifier.weight(1f))
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                        StatNumberField("DMG", Color(0xFFF59E0B), dmgText, { dmgText = it }, Modifier.weight(1f))
-                        StatNumberField("ARM", Color(0xFFCBD5E1), armorText, { armorText = it }, Modifier.weight(1f))
-                        StatNumberField("MS", Color(0xFFA78BFA), msText, { msText = it }, Modifier.weight(1f))
+                        StatNumberField("DMG", Color(0xFFFFB800), dmgText, { dmgText = it }, Modifier.weight(1f))
+                        StatNumberField("ARM", Color(0xFFE2E8F0), armorText, { armorText = it }, Modifier.weight(1f))
+                        StatNumberField("MS", Color(0xFFC084FC), msText, { msText = it }, Modifier.weight(1f))
                     }
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         StatNumberField("+HP", Color(0xFF4ADE80), hpText, { hpText = it }, Modifier.weight(1f))
-                        StatNumberField("+MP", Color(0xFF60A5FA), manaText, { manaText = it }, Modifier.weight(1f))
+                        StatNumberField("+MP", Color(0xFF38BDF8), manaText, { manaText = it }, Modifier.weight(1f))
                     }
 
                     Button(
@@ -386,7 +408,7 @@ fun InventorySlotPickerSheet(
                             onSaveStats(buildStats())
                             onDismiss()
                         },
-                        shape = MaterialTheme.shapes.extraLarge,
+                        shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
                         contentPadding = PaddingValues(vertical = 12.dp),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -403,7 +425,7 @@ fun InventorySlotPickerSheet(
                         onDismiss()
                     },
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                    shape = MaterialTheme.shapes.extraLarge,
+                    shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(MaterialSymbols.Rounded.Delete, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
@@ -431,6 +453,7 @@ private fun StatNumberField(
         label = {
             Text(
                 text = label,
+                fontFamily = TacticalMonoFont,
                 fontWeight = FontWeight.Bold,
                 color = accent,
                 maxLines = 1,
@@ -458,7 +481,7 @@ private fun SignatureItemOptionCard(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp),
         color = if (selected) accent.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             width = if (selected) 1.5.dp else 1.dp,
@@ -468,19 +491,19 @@ private fun SignatureItemOptionCard(
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(8.dp),
         ) {
             Image(
                 painter = painterResource(drawableRes),
                 contentDescription = title,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
-                    .size(width = 74.dp, height = 52.dp)
-                    .clip(RoundedCornerShape(8.dp)),
+                    .size(width = 68.dp, height = 50.dp)
+                    .clip(CutCornerShape(4.dp)),
             )
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(subtitle, style = MaterialTheme.typography.labelSmall, color = accent, fontWeight = FontWeight.Bold, maxLines = 1)
+            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = MaterialTheme.typography.labelSmall.copy(fontFamily = TacticalMonoFont), color = accent, fontWeight = FontWeight.Bold, maxLines = 1)
         }
     }
 }
@@ -497,12 +520,8 @@ fun HeroTalentTreeSheet(
     val tree = AgentTalents.treeFor(agent.specialKind).asReversed()
     val allUnlocked = AgentTalents.isAllUnlocked(agent, profileLevel)
     val reached30Naturally = profileLevel >= AgentTalents.GRANDMASTER_LEVEL
-    val accent = when (agent.specialKind) {
-        SpecialHeroKind.ANTI_MAGE -> Color(0xFFC084FC)
-        SpecialHeroKind.MORPHLING -> Color(0xFF38BDF8)
-        SpecialHeroKind.NONE -> MaterialTheme.colorScheme.primary
-    }
-    val gold = Color(0xFFF5B841)
+    val accent = heroAccentColor(agent.specialKind)
+    val gold = Color(0xFFFFB800)
     val activeCount = AgentTalents.activeDirectives(agent, profileLevel).size
 
     AppBottomSheet(onDismissRequest = onDismiss, modifier = Modifier.clickHaptics()) {
@@ -543,9 +562,9 @@ fun HeroTalentTreeSheet(
             }
 
             Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = CutCornerShape(topStart = 10.dp, bottomEnd = 10.dp),
                 color = if (allUnlocked) gold.copy(alpha = 0.16f) else MaterialTheme.colorScheme.surfaceContainerHigh,
-                border = BorderStroke(1.2.dp, if (allUnlocked) gold.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                border = BorderStroke(1.2.dp, if (allUnlocked) gold.copy(alpha = 0.75f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Row(
@@ -561,8 +580,7 @@ fun HeroTalentTreeSheet(
                     Column(Modifier.weight(1f)) {
                         Text(
                             text = stringResource(R.string.talents_lvl30_title),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = FontFamily.Serif, letterSpacing = 0.6.sp),
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.titleSmall.copy(fontFamily = TacticalDisplayFont, letterSpacing = 0.4.sp),
                             color = if (allUnlocked) gold else MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
@@ -596,7 +614,7 @@ fun HeroTalentTreeSheet(
                         modifier = Modifier.weight(1f),
                     )
                     Surface(
-                        shape = CircleShape,
+                        shape = CutCornerShape(6.dp),
                         color = if (leftActive || rightActive) (if (allUnlocked) gold else accent).copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest,
                         border = BorderStroke(1.2.dp, if (leftActive || rightActive) (if (allUnlocked) gold else accent) else MaterialTheme.colorScheme.outlineVariant),
                         modifier = Modifier.size(36.dp),
@@ -604,7 +622,7 @@ fun HeroTalentTreeSheet(
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = tier.level.toString(),
-                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Serif),
+                                style = MaterialTheme.typography.labelLarge.copy(fontFamily = TacticalMonoFont),
                                 fontWeight = FontWeight.ExtraBold,
                                 color = if (allUnlocked) gold else MaterialTheme.colorScheme.onSurface,
                             )
@@ -642,7 +660,7 @@ private fun TalentBranchNode(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp),
         color = if (active) glowColor.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
             width = if (active) 1.4.dp else 1.dp,

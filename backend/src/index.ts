@@ -17,10 +17,38 @@ type Variables = {
 
 const ACCESS_TTL_SECONDS = 60 * 60 * 24; // 24h
 const REFRESH_TTL_SECONDS = 60 * 60 * 24 * 30; // 30d
+const DEFAULT_APP_VERSION = "1.4.0";
+const MAX_SYNC_SNAPSHOT_BYTES = 2 * 1024 * 1024; // 2 MB cap for D1 snapshot ciphertext
 const RETRYABLE_STATUSES = new Set([429, 500, 502, 503, 504]);
 
 function logJson(event: string, data: Record<string, unknown>) {
   console.log(JSON.stringify({ ts: new Date().toISOString(), event, ...data }));
+}
+
+function runBackground(c: { executionCtx?: { waitUntil: (p: Promise<unknown>) => void } }, task: Promise<unknown>) {
+  try {
+    c.executionCtx?.waitUntil(task);
+  } catch {
+    // Unit-test or standalone Node fetch runtimes do not expose Cloudflare ExecutionContext
+    void task.catch(() => undefined);
+  }
+}
+
+function estimatePromptTokens(messages: unknown): number {
+  if (!Array.isArray(messages)) return 0;
+  let chars = 0;
+  for (const item of messages) {
+    const content = (item as { content?: unknown } | undefined)?.content;
+    if (typeof content === "string") {
+      chars += content.length;
+    } else if (Array.isArray(content)) {
+      for (const part of content) {
+        const text = (part as { text?: unknown } | undefined)?.text;
+        if (typeof text === "string") chars += text.length;
+      }
+    }
+  }
+  return Math.max(0, Math.ceil(chars / 4));
 }
 
 function defaultRpm(env: GatewayEnv): number {
@@ -63,12 +91,12 @@ export function createApp() {
     c.json({
       status: "ok",
       service: "kx3ag-gateway",
-      version: c.env.APP_LATEST_VERSION ?? "1.3.0",
+      version: c.env.APP_LATEST_VERSION ?? DEFAULT_APP_VERSION,
     }),
   );
 
   app.get("/v1/app/update", (c) => {
-    const version = c.env.APP_LATEST_VERSION ?? "1.3.0";
+    const version = c.env.APP_LATEST_VERSION ?? DEFAULT_APP_VERSION;
     const pageUrl = c.env.APP_RELEASE_URL ?? "https://github.com/kendoxion/kX3-AgentBerg/releases/latest";
     const apkUrl = c.env.APP_APK_URL || null;
     return c.json({
@@ -147,13 +175,33 @@ export function createApp() {
     if (!claims || claims.type !== "refresh") {
       return c.json({ error: { message: "Invalid or expired refresh token" } }, 401);
     }
+
+    let label = claims.label;
+    let rpm = claims.rpm;
+    let dailyQuota = claims.dailyQuota;
+
+    // Verify D1 key revocation & pick up updated limits before minting a new access token
+    if (c.env.DB && claims.sub !== "owner") {
+      const row = await c.env.DB.prepare(
+        "SELECT label, rpm_limit, daily_token_quota, revoked FROM access_keys WHERE id = ?",
+      )
+        .bind(claims.sub)
+        .first<{ label: string; rpm_limit: number; daily_token_quota: number; revoked: number }>();
+      if (!row || row.revoked !== 0) {
+        return c.json({ error: { message: "Access key has been revoked" } }, 401);
+      }
+      label = row.label;
+      rpm = row.rpm_limit;
+      dailyQuota = row.daily_token_quota;
+    }
+
     const now = Math.floor(Date.now() / 1000);
     const accessToken = await signJwt(
       {
         sub: claims.sub,
-        label: claims.label,
-        rpm: claims.rpm,
-        dailyQuota: claims.dailyQuota,
+        label,
+        rpm,
+        dailyQuota,
         type: "access",
         iat: now,
         exp: now + ACCESS_TTL_SECONDS,
@@ -295,7 +343,7 @@ export function createApp() {
         cloud_sync: Boolean(c.env.DB),
       },
       app: {
-        latest_version: c.env.APP_LATEST_VERSION ?? "1.0.0",
+        latest_version: c.env.APP_LATEST_VERSION ?? DEFAULT_APP_VERSION,
         release_url: c.env.APP_RELEASE_URL ?? "https://github.com/kendoxion/kX3-AgentBerg/releases/latest",
       },
     });
@@ -303,6 +351,7 @@ export function createApp() {
 
   app.get("/v1/models", (c) => {
     const models = availableModels(c.env);
+    c.header("Cache-Control", "private, max-age=60");
     return c.json({ object: "list", data: models });
   });
 
@@ -337,7 +386,7 @@ export function createApp() {
     return c.json({
       online: true,
       service: "kx3ag-gateway",
-      version: c.env.APP_LATEST_VERSION ?? "1.3.0",
+      version: c.env.APP_LATEST_VERSION ?? DEFAULT_APP_VERSION,
       timestamp: Date.now(),
       user: {
         id: auth.sub,
@@ -384,7 +433,7 @@ export function createApp() {
           }
           const res = await fetch(target.url, {
             method: "POST",
-            signal: AbortSignal.timeout(24_000),
+            signal: AbortSignal.timeout(10_000),
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${target.apiKey}`,
@@ -514,7 +563,8 @@ export function createApp() {
 
       // Stream directly without buffering in Worker memory
       if (forwardedBody.stream === true || contentType.includes("text/event-stream")) {
-        c.executionCtx.waitUntil(recordUsage(c.env, auth.sub, `${target.provider}/${target.model}`, 0, 0));
+        const estPromptTokens = estimatePromptTokens(payload.messages);
+        runBackground(c, recordUsage(c.env, auth.sub, `${target.provider}/${target.model}`, estPromptTokens, 0));
         return new Response(upstream.body, {
           status: upstream.status,
           headers: {
@@ -528,7 +578,8 @@ export function createApp() {
 
       // For non-streaming JSON responses, record exact token usage asynchronously
       const responseClone = upstream.clone();
-      c.executionCtx.waitUntil(
+      runBackground(
+        c,
         responseClone
           .json<{ usage?: { prompt_tokens?: number; completion_tokens?: number } }>()
           .then((data) =>
@@ -536,7 +587,7 @@ export function createApp() {
               c.env,
               auth.sub,
               `${target.provider}/${target.model}`,
-              data.usage?.prompt_tokens ?? 0,
+              data.usage?.prompt_tokens ?? estimatePromptTokens(payload.messages),
               data.usage?.completion_tokens ?? 0,
             ),
           )
@@ -556,7 +607,7 @@ export function createApp() {
     return c.json({ error: { message: lastErrorText } }, lastStatus as 502);
   });
 
-  // Server-side web search proxy (Perplexity Sonar -> Tavily -> Brave)
+  // Server-side web search proxy (Tavily -> Brave -> Perplexity Sonar) with failover + timeouts
   app.post("/v1/search", async (c) => {
     const body = await c.req
       .json<{ query?: string; count?: number; recency?: string }>()
@@ -564,123 +615,157 @@ export function createApp() {
     const query = body.query?.trim();
     if (!query) return c.json({ error: { message: "query is required" } }, 400);
     const count = Math.min(Math.max(body.count ?? 5, 1), 10);
+    const hasAnyKey = Boolean(c.env.TAVILY_API_KEY || c.env.BRAVE_API_KEY || c.env.PERPLEXITY_API_KEY);
+    if (!hasAnyKey) {
+      return c.json({ error: { message: "No search provider key configured on gateway" } }, 503);
+    }
 
     if (c.env.TAVILY_API_KEY) {
-      const res = await fetch("https://api.tavily.com/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ api_key: c.env.TAVILY_API_KEY, query, max_results: count }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          results?: Array<{ title?: string; url?: string; content?: string }>;
-        };
-        const results: SearchResultItem[] = (data.results ?? []).map((r) => ({
-          title: r.title ?? "",
-          url: r.url ?? "",
-          snippet: r.content ?? "",
-        }));
-        return c.json({ provider: "tavily", results });
+      try {
+        const res = await fetch("https://api.tavily.com/search", {
+          method: "POST",
+          signal: AbortSignal.timeout(15_000),
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ api_key: c.env.TAVILY_API_KEY, query, max_results: count }),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            results?: Array<{ title?: string; url?: string; content?: string }>;
+          };
+          const results: SearchResultItem[] = (data.results ?? []).map((r) => ({
+            title: r.title ?? "",
+            url: r.url ?? "",
+            snippet: r.content ?? "",
+          }));
+          return c.json({ provider: "tavily", results });
+        }
+        await res.body?.cancel().catch(() => undefined);
+      } catch (err) {
+        logJson("search.provider_error", { provider: "tavily", error: String(err) });
       }
     }
 
     if (c.env.BRAVE_API_KEY) {
-      const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${count}`;
-      const res = await fetch(url, {
-        headers: { Accept: "application/json", "X-Subscription-Token": c.env.BRAVE_API_KEY },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          web?: { results?: Array<{ title?: string; url?: string; description?: string }> };
-        };
-        const results: SearchResultItem[] = (data.web?.results ?? []).map((r) => ({
-          title: r.title ?? "",
-          url: r.url ?? "",
-          snippet: r.description ?? "",
-        }));
-        return c.json({ provider: "brave", results });
+      try {
+        const url = `https://api.search.brave.com/res/v1/web/search?q=${encodeURIComponent(query)}&count=${count}`;
+        const res = await fetch(url, {
+          signal: AbortSignal.timeout(15_000),
+          headers: { Accept: "application/json", "X-Subscription-Token": c.env.BRAVE_API_KEY },
+        });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            web?: { results?: Array<{ title?: string; url?: string; description?: string }> };
+          };
+          const results: SearchResultItem[] = (data.web?.results ?? []).map((r) => ({
+            title: r.title ?? "",
+            url: r.url ?? "",
+            snippet: r.description ?? "",
+          }));
+          return c.json({ provider: "brave", results });
+        }
+        await res.body?.cancel().catch(() => undefined);
+      } catch (err) {
+        logJson("search.provider_error", { provider: "brave", error: String(err) });
       }
     }
 
     if (c.env.PERPLEXITY_API_KEY) {
-      const res = await fetch("https://api.perplexity.ai/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${c.env.PERPLEXITY_API_KEY}`,
-        },
-        body: JSON.stringify({
-          model: "sonar",
-          messages: [{ role: "user", content: query }],
-          ...(body.recency ? { search_recency_filter: body.recency } : {}),
-        }),
-      });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          choices?: Array<{ message?: { content?: string } }>;
-          search_results?: Array<{ title?: string; url?: string; date?: string; snippet?: string }>;
-          citations?: string[];
-        };
-        const results: SearchResultItem[] =
-          data.search_results && data.search_results.length > 0
-            ? data.search_results.slice(0, count).map((r) => ({
-                title: r.title ?? r.url ?? "",
-                url: r.url ?? "",
-                snippet: r.snippet ?? "",
-                date: r.date,
-              }))
-            : (data.citations ?? []).slice(0, count).map((url, idx) => ({
-                title: `Source ${idx + 1}`,
-                url,
-                snippet: data.choices?.[0]?.message?.content ?? "",
-              }));
-        return c.json({
-          provider: "perplexity",
-          answer: data.choices?.[0]?.message?.content ?? "",
-          results,
+      try {
+        const res = await fetch("https://api.perplexity.ai/chat/completions", {
+          method: "POST",
+          signal: AbortSignal.timeout(15_000),
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${c.env.PERPLEXITY_API_KEY}`,
+          },
+          body: JSON.stringify({
+            model: "sonar",
+            messages: [{ role: "user", content: query }],
+            ...(body.recency ? { search_recency_filter: body.recency } : {}),
+          }),
         });
+        if (res.ok) {
+          const data = (await res.json()) as {
+            choices?: Array<{ message?: { content?: string } }>;
+            search_results?: Array<{ title?: string; url?: string; date?: string; snippet?: string }>;
+            citations?: string[];
+          };
+          const results: SearchResultItem[] =
+            data.search_results && data.search_results.length > 0
+              ? data.search_results.slice(0, count).map((r) => ({
+                  title: r.title ?? r.url ?? "",
+                  url: r.url ?? "",
+                  snippet: r.snippet ?? "",
+                  date: r.date,
+                }))
+              : (data.citations ?? []).slice(0, count).map((url, idx) => ({
+                  title: `Source ${idx + 1}`,
+                  url,
+                  snippet: data.choices?.[0]?.message?.content ?? "",
+                }));
+          return c.json({
+            provider: "perplexity",
+            answer: data.choices?.[0]?.message?.content ?? "",
+            results,
+          });
+        }
+        await res.body?.cancel().catch(() => undefined);
+      } catch (err) {
+        logJson("search.provider_error", { provider: "perplexity", error: String(err) });
       }
     }
 
-    return c.json({ error: { message: "No search provider key configured on gateway" } }, 503);
+    return c.json({ error: { message: "All upstream search providers failed or timed out" } }, 502);
   });
 
-  // Audio STT / TTS pass-through proxies
+  // Audio STT / TTS pass-through proxies with timeout + clean error mapping
   app.post("/v1/audio/transcriptions", async (c) => {
     if (!c.env.OPENAI_API_KEY) {
       return c.json({ error: { message: "OPENAI_API_KEY not configured for transcriptions" } }, 503);
     }
     const contentType = c.req.header("Content-Type") ?? "";
-    const upstream = await fetch("https://api.openai.com/v1/audio/transcriptions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${c.env.OPENAI_API_KEY}`,
-        ...(contentType ? { "Content-Type": contentType } : {}),
-      },
-      body: c.req.raw.body,
-    });
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" },
-    });
+    try {
+      const upstream = await fetch("https://api.openai.com/v1/audio/transcriptions", {
+        method: "POST",
+        signal: AbortSignal.timeout(45_000),
+        headers: {
+          Authorization: `Bearer ${c.env.OPENAI_API_KEY}`,
+          ...(contentType ? { "Content-Type": contentType } : {}),
+        },
+        body: c.req.raw.body,
+      });
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" },
+      });
+    } catch (err) {
+      logJson("audio.transcription_error", { error: String(err) });
+      return c.json({ error: { message: "Audio transcription upstream timed out or failed" } }, 502);
+    }
   });
 
   app.post("/v1/audio/speech", async (c) => {
     if (!c.env.OPENAI_API_KEY) {
       return c.json({ error: { message: "OPENAI_API_KEY not configured for speech" } }, 503);
     }
-    const upstream = await fetch("https://api.openai.com/v1/audio/speech", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${c.env.OPENAI_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: c.req.raw.body,
-    });
-    return new Response(upstream.body, {
-      status: upstream.status,
-      headers: { "Content-Type": upstream.headers.get("content-type") ?? "audio/mpeg" },
-    });
+    try {
+      const upstream = await fetch("https://api.openai.com/v1/audio/speech", {
+        method: "POST",
+        signal: AbortSignal.timeout(45_000),
+        headers: {
+          Authorization: `Bearer ${c.env.OPENAI_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        body: c.req.raw.body,
+      });
+      return new Response(upstream.body, {
+        status: upstream.status,
+        headers: { "Content-Type": upstream.headers.get("content-type") ?? "audio/mpeg" },
+      });
+    } catch (err) {
+      logJson("audio.speech_error", { error: String(err) });
+      return c.json({ error: { message: "Audio speech upstream timed out or failed" } }, 502);
+    }
   });
 
   // Encrypted E2EE sync snapshot (server stores opaque client-encrypted ciphertext only)
@@ -704,6 +789,9 @@ export function createApp() {
       .catch(() => ({} as { ciphertext?: string; checksum?: string; version?: number }));
     if (!body.ciphertext || !body.checksum) {
       return c.json({ error: { message: "ciphertext and checksum are required" } }, 400);
+    }
+    if (body.ciphertext.length > MAX_SYNC_SNAPSHOT_BYTES) {
+      return c.json({ error: { message: "Snapshot payload exceeds 2 MB limit" } }, 413);
     }
     const now = Date.now();
     const version = body.version ?? 1;

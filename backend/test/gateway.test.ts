@@ -180,4 +180,62 @@ describe("gateway HTTP routes", () => {
     expect(probeBody.models.find((m) => m.id === "gemini/gemini-3.8-flash")?.status).toBe("working");
     expect(probeBody.models.find((m) => m.id === "openrouter/auto")?.status).toBe("unconfigured");
   });
+
+  it("fails over /v1/search cleanly when primary provider throws network error", async () => {
+    const app = createApp();
+    const envWithSearch: GatewayEnv = {
+      ...BASE_ENV,
+      TAVILY_API_KEY: "tvly-test",
+      BRAVE_API_KEY: "brv-test",
+    };
+    const fetchMock = vi
+      .spyOn(globalThis, "fetch")
+      .mockRejectedValueOnce(new Error("Tavily timeout"))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            web: { results: [{ title: "Dota 7.42", url: "https://liquipedia.net", description: "Patch notes" }] },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } },
+        ),
+      );
+
+    const res = await app.fetch(
+      new Request("http://localhost/v1/search", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${BASE_ENV.ADMIN_TOKEN}` },
+        body: JSON.stringify({ query: "dota 7.42" }),
+      }),
+      envWithSearch,
+      fakeCtx,
+    );
+    expect(res.status).toBe(200);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    const body = (await res.json()) as { provider: string; results: Array<{ title: string }> };
+    expect(body.provider).toBe("brave");
+    expect(body.results[0]?.title).toBe("Dota 7.42");
+  });
+
+  it("sets Cache-Control on /v1/models and uses v1.4.0 default in /v1/config", async () => {
+    const app = createApp();
+    const envNoVer: GatewayEnv = { ...BASE_ENV, APP_LATEST_VERSION: undefined };
+    const modelsRes = await app.fetch(
+      new Request("http://localhost/v1/models", {
+        headers: { Authorization: `Bearer ${BASE_ENV.ADMIN_TOKEN}` },
+      }),
+      envNoVer,
+      fakeCtx,
+    );
+    expect(modelsRes.headers.get("Cache-Control")).toContain("max-age=60");
+
+    const cfgRes = await app.fetch(
+      new Request("http://localhost/v1/config", {
+        headers: { Authorization: `Bearer ${BASE_ENV.ADMIN_TOKEN}` },
+      }),
+      envNoVer,
+      fakeCtx,
+    );
+    const cfg = (await cfgRes.json()) as { app: { latest_version: string } };
+    expect(cfg.app.latest_version).toBe("1.4.0");
+  });
 });

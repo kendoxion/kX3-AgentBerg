@@ -1450,4 +1450,7 @@
     <string name="chat_project_folder_action">Создать папку проекта</string>
     <string name="chat_project_folder_created">Папка проекта «%1$s» создана (workspace/projects/%2$s)</string>
     <string name="chat_project_folder_pill">Проект: %1$s</string>
+    <string name="base_url_mode_auto">Автоматически</string>
+    <string name="base_url_mode_manual">Вручную</string>
+    <string name="base_url_auto_badge">АВТО · ОФИЦИАЛЬНЫЙ EDGE</string>
 </resources>

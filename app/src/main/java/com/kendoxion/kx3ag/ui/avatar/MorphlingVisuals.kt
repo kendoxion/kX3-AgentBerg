@@ -1,5 +1,6 @@
 package com.kendoxion.kx3ag.ui.avatar
 
+import androidx.annotation.DrawableRes
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -41,7 +43,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -50,7 +51,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.SpecialHeroKind
+import com.kendoxion.kx3ag.ui.theme.TacticalDisplayFont
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.PI
@@ -71,59 +72,61 @@ enum class AttributeShiftPulse {
     STRENGTH,
 }
 
-private val MORPHLING_RING_COLORS = listOf(
-    Color(0xFF0EA5E9),
-    Color(0xFF38BDF8),
-    Color(0xFF34EAB9),
-    Color(0xFF60A5FA),
-    Color(0xFF2563EB),
-    Color(0xFF0EA5E9),
-)
+private val MORPHLING_RING_COLORS = listOf(Color(0xFF00E5FF), Color(0xFF0EA5E9), Color(0xFF00FF87), Color(0xFF00E5FF))
+private val MORPHLING_AGI_RING_COLORS = listOf(Color(0xFF00FF87), Color(0xFF22C55E), Color(0xFF00E5FF), Color(0xFF00FF87))
+private val MORPHLING_STR_RING_COLORS = listOf(Color(0xFFFF2A54), Color(0xFFEF4444), Color(0xFFFF7A00), Color(0xFFFF2A54))
+private val ANTI_MAGE_RING_COLORS = listOf(Color(0xFFB620E0), Color(0xFFE879F9), Color(0xFF38BDF8), Color(0xFFB620E0))
+private val PL_RING_COLORS = listOf(Color(0xFFFFB800), Color(0xFF00F0FF), Color(0xFFFFD866), Color(0xFFFFB800))
+private val TINKER_RING_COLORS = listOf(Color(0xFF00B4FF), Color(0xFFFF7A00), Color(0xFF67E8F9), Color(0xFF00B4FF))
+private val TB_RING_COLORS = listOf(Color(0xFFFF1E42), Color(0xFF7C3AED), Color(0xFFFF5C77), Color(0xFFFF1E42))
 
-private val MORPHLING_AGI_RING_COLORS = listOf(
-    Color(0xFF10B981),
-    Color(0xFF34EAB9),
-    Color(0xFFA7F3D0),
-    Color(0xFF22C55E),
-    Color(0xFF06B6D4),
-    Color(0xFF10B981),
-)
+fun heroAccentColor(kind: SpecialHeroKind): Color = when (kind) {
+    SpecialHeroKind.MORPHLING -> Color(0xFF00E5FF)
+    SpecialHeroKind.ANTI_MAGE -> Color(0xFFC084FC)
+    SpecialHeroKind.PHANTOM_LANCER -> Color(0xFFFFB800)
+    SpecialHeroKind.TINKER -> Color(0xFF00B4FF)
+    SpecialHeroKind.TERRORBLADE -> Color(0xFFFF1E42)
+    SpecialHeroKind.NONE -> Color(0xFFF5B841)
+}
 
-private val MORPHLING_STR_RING_COLORS = listOf(
-    Color(0xFFEF4444),
-    Color(0xFFFF6B4A),
-    Color(0xFFFCA5A5),
-    Color(0xFFDC2626),
-    Color(0xFFF97316),
-    Color(0xFFEF4444),
-)
+@DrawableRes
+fun heroAvatarDrawable(kind: SpecialHeroKind): Int = when (kind) {
+    SpecialHeroKind.MORPHLING -> R.drawable.avatar_morphling
+    SpecialHeroKind.ANTI_MAGE -> R.drawable.avatar_antimage
+    SpecialHeroKind.PHANTOM_LANCER -> R.drawable.avatar_phantom_lancer
+    SpecialHeroKind.TINKER -> R.drawable.avatar_tinker
+    SpecialHeroKind.TERRORBLADE -> R.drawable.avatar_terrorblade
+    SpecialHeroKind.NONE -> R.drawable.avatar_morphling
+}
 
-private val ANTI_MAGE_RING_COLORS = listOf(
-    Color(0xFF7C3AED),
-    Color(0xFFC084FC),
-    Color(0xFF38BDF8),
-    Color(0xFFA855F7),
-    Color(0xFF5B21B6),
-    Color(0xFF7C3AED),
-)
+@DrawableRes
+fun heroCutoutDrawable(kind: SpecialHeroKind): Int = when (kind) {
+    SpecialHeroKind.MORPHLING -> R.drawable.hero_morphling_cutout
+    SpecialHeroKind.ANTI_MAGE -> R.drawable.hero_antimage_cutout
+    SpecialHeroKind.PHANTOM_LANCER -> R.drawable.hero_phantom_lancer_cutout
+    SpecialHeroKind.TINKER -> R.drawable.hero_tinker_cutout
+    SpecialHeroKind.TERRORBLADE -> R.drawable.hero_terrorblade_cutout
+    SpecialHeroKind.NONE -> R.drawable.hero_morphling_cutout
+}
 
-private val MORPHLING_SHIMMER_COLORS = listOf(
-    Color(0xFF0284C7),
-    Color(0xFF38BDF8),
-    Color(0xFFE0F7FF),
-    Color(0xFF60A5FA),
-    Color(0xFF1D4ED8),
-    Color(0xFF38BDF8),
-)
+@DrawableRes
+fun heroPortraitDrawable(kind: SpecialHeroKind): Int? = when (kind) {
+    SpecialHeroKind.MORPHLING -> R.drawable.portrait_morphling
+    SpecialHeroKind.ANTI_MAGE -> R.drawable.portrait_antimage
+    SpecialHeroKind.PHANTOM_LANCER -> R.drawable.portrait_phantom_lancer
+    SpecialHeroKind.TINKER -> R.drawable.portrait_tinker
+    SpecialHeroKind.TERRORBLADE -> R.drawable.portrait_terrorblade
+    SpecialHeroKind.NONE -> null
+}
 
-private val ANTI_MAGE_SHIMMER_COLORS = listOf(
-    Color(0xFF7C3AED),
-    Color(0xFFC084FC),
-    Color(0xFFF3E8FF),
-    Color(0xFF38BDF8),
-    Color(0xFF9333EA),
-    Color(0xFFC084FC),
-)
+private fun heroDisplayLabel(kind: SpecialHeroKind): String = when (kind) {
+    SpecialHeroKind.MORPHLING -> AgentProfile.MORPHLING_AGENT_NAME
+    SpecialHeroKind.ANTI_MAGE -> AgentProfile.ANTI_MAGE_AGENT_NAME
+    SpecialHeroKind.PHANTOM_LANCER -> AgentProfile.PHANTOM_LANCER_AGENT_NAME
+    SpecialHeroKind.TINKER -> AgentProfile.TINKER_AGENT_NAME
+    SpecialHeroKind.TERRORBLADE -> AgentProfile.TERRORBLADE_AGENT_NAME
+    SpecialHeroKind.NONE -> AgentProfile.DEFAULT_AGENT_NAME
+}
 
 @Composable
 fun MorphlingAnimatedAvatar(
@@ -163,47 +166,34 @@ fun SpecialHeroAnimatedAvatar(
     onTap: (() -> Unit)? = null,
 ) {
     val transition = rememberInfiniteTransition(label = "specialHero-$kind")
-    val ringDuration = when {
-        isWorking || counterspellForced || shiftPulse != AttributeShiftPulse.IDLE -> 1_300
-        else -> 4_200
-    }
+    val ringDuration = if (isWorking || counterspellForced || shiftPulse != AttributeShiftPulse.IDLE) 1_400 else 4_400
     val angle by transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = ringDuration, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+        animationSpec = infiniteRepeatable(tween(ringDuration, easing = LinearEasing), RepeatMode.Restart),
         label = "ringRotation",
     )
     val pulse by transition.animateFloat(
-        initialValue = 0.965f,
-        targetValue = if (isWorking || counterspellForced) 1.045f else 1.015f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = if (isWorking) 850 else 2_400, easing = LinearEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
+        initialValue = 0.97f,
+        targetValue = if (isWorking || counterspellForced) 1.04f else 1.015f,
+        animationSpec = infiniteRepeatable(tween(if (isWorking) 900 else 2_500, easing = LinearEasing), RepeatMode.Reverse),
         label = "heroPulse",
     )
     val phase by transition.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_600, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
+        animationSpec = infiniteRepeatable(tween(1_600, easing = LinearEasing), RepeatMode.Restart),
         label = "fxPhase",
     )
 
-    // Interactive blink + squash-bounce + skill burst animatables
     var tapCounter by remember { mutableIntStateOf(0) }
     val blinkProgress = remember { Animatable(0f) }
     val tapSquash = remember { Animatable(0f) }
     val burstProgress = remember { Animatable(0f) }
 
-    // Natural periodic idle blink (only on larger avatars >= 48dp to avoid noise on tiny badges)
+    val supportsOvalBlink = kind == SpecialHeroKind.MORPHLING || kind == SpecialHeroKind.ANTI_MAGE
     LaunchedEffect(kind, size >= 48.dp) {
-        if (size < 48.dp) return@LaunchedEffect
+        if (!supportsOvalBlink || size < 48.dp) return@LaunchedEffect
         while (true) {
             delay(if (kind == SpecialHeroKind.ANTI_MAGE) 4_200L else 4_800L)
             blinkProgress.animateTo(1f, tween(85, easing = FastOutSlowInEasing))
@@ -211,14 +201,15 @@ fun SpecialHeroAnimatedAvatar(
         }
     }
 
-    // Immediate blink + bounce + skill burst on tap or explicit skill trigger
     LaunchedEffect(tapCounter, skillTrigger) {
         if (tapCounter == 0 && skillTrigger == 0) return@LaunchedEffect
-        launch {
-            blinkProgress.snapTo(0f)
-            blinkProgress.animateTo(1f, tween(75, easing = FastOutSlowInEasing))
-            delay(45)
-            blinkProgress.animateTo(0f, tween(110, easing = FastOutSlowInEasing))
+        if (supportsOvalBlink) {
+            launch {
+                blinkProgress.snapTo(0f)
+                blinkProgress.animateTo(1f, tween(75, easing = FastOutSlowInEasing))
+                delay(45)
+                blinkProgress.animateTo(0f, tween(110, easing = FastOutSlowInEasing))
+            }
         }
         launch {
             tapSquash.snapTo(0f)
@@ -227,35 +218,43 @@ fun SpecialHeroAnimatedAvatar(
         }
         launch {
             burstProgress.snapTo(1f)
-            burstProgress.animateTo(0f, tween(durationMillis = 1_350, easing = LinearEasing))
+            burstProgress.animateTo(0f, tween(1_350, easing = LinearEasing))
         }
     }
 
     val ringColors = remember(kind, shiftPulse, morphlingAgility) {
         when (kind) {
             SpecialHeroKind.ANTI_MAGE -> ANTI_MAGE_RING_COLORS
+            SpecialHeroKind.PHANTOM_LANCER -> PL_RING_COLORS
+            SpecialHeroKind.TINKER -> TINKER_RING_COLORS
+            SpecialHeroKind.TERRORBLADE -> TB_RING_COLORS
             SpecialHeroKind.MORPHLING -> when {
-                shiftPulse == AttributeShiftPulse.AGILITY -> MORPHLING_AGI_RING_COLORS
-                shiftPulse == AttributeShiftPulse.STRENGTH -> MORPHLING_STR_RING_COLORS
-                morphlingAgility >= 72 -> MORPHLING_AGI_RING_COLORS
-                morphlingAgility <= 28 -> MORPHLING_STR_RING_COLORS
+                shiftPulse == AttributeShiftPulse.AGILITY || morphlingAgility >= 72 -> MORPHLING_AGI_RING_COLORS
+                shiftPulse == AttributeShiftPulse.STRENGTH || morphlingAgility <= 28 -> MORPHLING_STR_RING_COLORS
                 else -> MORPHLING_RING_COLORS
             }
             SpecialHeroKind.NONE -> MORPHLING_RING_COLORS
         }
     }
-    val ringWidth = (size.value * 0.08f).coerceIn(2f, 5f).dp
-    val showCounterspell = kind == SpecialHeroKind.ANTI_MAGE && (isWorking || counterspellForced || burstProgress.value > 0.02f)
+    val sweepBrush = remember(ringColors) { Brush.sweepGradient(ringColors) }
+    val ringWidth = (size.value * 0.075f).coerceIn(1.8f, 4.5f).dp
+    val showSpecialFx = isWorking || counterspellForced || burstProgress.value > 0.02f
     val activeShift = when {
         kind != SpecialHeroKind.MORPHLING -> AttributeShiftPulse.IDLE
         shiftPulse != AttributeShiftPulse.IDLE -> shiftPulse
         burstProgress.value > 0.02f || isWorking -> if (morphlingAgility >= 50) AttributeShiftPulse.AGILITY else AttributeShiftPulse.STRENGTH
         else -> AttributeShiftPulse.IDLE
     }
-    val clickEnabled = interactive || onTap != null
     val interactionSource = remember { MutableInteractionSource() }
-    val imageRes = if (kind == SpecialHeroKind.ANTI_MAGE) R.drawable.avatar_antimage else R.drawable.avatar_morphling
-    val contentDesc = if (kind == SpecialHeroKind.ANTI_MAGE) AgentProfile.ANTI_MAGE_AGENT_NAME else AgentProfile.MORPHLING_AGENT_NAME
+    val imageRes = heroAvatarDrawable(kind)
+    val contentDesc = heroDisplayLabel(kind)
+    val glowColor = remember(kind, activeShift) {
+        when {
+            kind == SpecialHeroKind.MORPHLING && activeShift == AttributeShiftPulse.AGILITY -> Color(0xFF00FF87)
+            kind == SpecialHeroKind.MORPHLING && activeShift == AttributeShiftPulse.STRENGTH -> Color(0xFFFF2A54)
+            else -> heroAccentColor(kind)
+        }
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -263,15 +262,12 @@ fun SpecialHeroAnimatedAvatar(
             .size(size)
             .graphicsLayer {
                 val squash = tapSquash.value
-                scaleX = pulse + squash * 0.08f
-                scaleY = pulse - squash * 0.07f
+                scaleX = pulse + squash * 0.07f
+                scaleY = pulse - squash * 0.06f
             }
             .then(
-                if (clickEnabled) {
-                    Modifier.clickable(
-                        interactionSource = interactionSource,
-                        indication = null,
-                    ) {
+                if (interactive || onTap != null) {
+                    Modifier.clickable(interactionSource = interactionSource, indication = null) {
                         tapCounter++
                         onTap?.invoke()
                     }
@@ -280,13 +276,7 @@ fun SpecialHeroAnimatedAvatar(
                 },
             )
             .drawBehind {
-                val glowColor = when {
-                    kind == SpecialHeroKind.ANTI_MAGE -> Color(0xFF9333EA)
-                    activeShift == AttributeShiftPulse.AGILITY -> Color(0xFF22C55E)
-                    activeShift == AttributeShiftPulse.STRENGTH -> Color(0xFFEF4444)
-                    else -> Color(0xFF38BDF8)
-                }
-                val glowAlpha = if (isWorking || counterspellForced || burstProgress.value > 0.05f) 0.34f else 0.16f
+                val glowAlpha = if (showSpecialFx) 0.34f else 0.16f
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(glowColor.copy(alpha = glowAlpha), Color.Transparent),
@@ -297,7 +287,7 @@ fun SpecialHeroAnimatedAvatar(
                 )
                 rotate(angle) {
                     drawCircle(
-                        brush = Brush.sweepGradient(ringColors),
+                        brush = sweepBrush,
                         radius = this.size.minDimension / 2f - ringWidth.toPx() / 2f,
                         style = Stroke(width = ringWidth.toPx()),
                     )
@@ -305,45 +295,294 @@ fun SpecialHeroAnimatedAvatar(
             }
             .padding(ringWidth + 1.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .clip(CircleShape),
-        ) {
+        Box(Modifier.fillMaxSize().clip(CircleShape)) {
             Image(
                 painter = painterResource(imageRes),
                 contentDescription = contentDesc,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
-            // Eye blink overlay calibrated to each special hero's oval eyes
             val blink = blinkProgress.value
-            if (blink > 0.01f) {
-                Canvas(Modifier.fillMaxSize()) {
-                    drawHeroEyeBlink(kind = kind, progress = blink)
-                }
+            if (supportsOvalBlink && blink > 0.01f) {
+                Canvas(Modifier.fillMaxSize()) { drawHeroEyeBlink(kind = kind, progress = blink) }
             }
-            // Anti-Mage Counterspell hexagonal reflective sphere + crackling lightning arcs
-            if (showCounterspell) {
-                val strength = when {
-                    isWorking || counterspellForced -> 0.92f
-                    else -> burstProgress.value.coerceIn(0f, 1f)
-                }
-                Canvas(Modifier.fillMaxSize()) {
-                    drawCounterspellShield(phase = phase, intensity = strength)
-                }
+            if (showSpecialFx && kind != SpecialHeroKind.MORPHLING) {
+                val strength = if (isWorking || counterspellForced) 0.90f else burstProgress.value.coerceIn(0f, 1f)
+                Canvas(Modifier.fillMaxSize()) { drawHeroSignatureAura(kind = kind, phase = phase, intensity = strength) }
             }
-            // Morphling Attribute Shift (Agility green / Strength crimson) energy swirl
             if (activeShift != AttributeShiftPulse.IDLE) {
-                val strength = when {
-                    shiftPulse != AttributeShiftPulse.IDLE || isWorking -> 0.9f
-                    else -> burstProgress.value.coerceIn(0f, 1f)
-                }
-                Canvas(Modifier.fillMaxSize()) {
-                    drawAttributeShiftAura(mode = activeShift, phase = phase, intensity = strength)
-                }
+                val strength = if (shiftPulse != AttributeShiftPulse.IDLE || isWorking) 0.90f else burstProgress.value.coerceIn(0f, 1f)
+                Canvas(Modifier.fillMaxSize()) { drawAttributeShiftAura(mode = activeShift, phase = phase, intensity = strength) }
             }
         }
+    }
+}
+
+@Composable
+fun SpecialHeroCutoutStage(
+    kind: SpecialHeroKind,
+    size: Dp,
+    isWorking: Boolean,
+    modifier: Modifier = Modifier,
+    morphlingAgility: Int = AgentProfile.DEFAULT_MORPHLING_AGILITY,
+    shiftPulse: AttributeShiftPulse = AttributeShiftPulse.IDLE,
+    counterspellForced: Boolean = false,
+    skillTrigger: Int = 0,
+    onTap: (() -> Unit)? = null,
+) {
+    val transition = rememberInfiniteTransition(label = "heroCutout-$kind")
+    val floatY by transition.animateFloat(
+        initialValue = -5f,
+        targetValue = 5f,
+        animationSpec = infiniteRepeatable(tween(2_800, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "levitate",
+    )
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1_550, easing = LinearEasing), RepeatMode.Restart),
+        label = "cutoutFxPhase",
+    )
+
+    var tapCounter by remember { mutableIntStateOf(0) }
+    val blinkProgress = remember { Animatable(0f) }
+    val tapSquash = remember { Animatable(0f) }
+    val burstProgress = remember { Animatable(0f) }
+
+    val supportsOvalBlink = kind == SpecialHeroKind.MORPHLING || kind == SpecialHeroKind.ANTI_MAGE
+    LaunchedEffect(kind) {
+        if (!supportsOvalBlink) return@LaunchedEffect
+        while (true) {
+            delay(if (kind == SpecialHeroKind.ANTI_MAGE) 4_000L else 4_600L)
+            blinkProgress.animateTo(1f, tween(80, easing = FastOutSlowInEasing))
+            blinkProgress.animateTo(0f, tween(115, easing = FastOutSlowInEasing))
+        }
+    }
+
+    LaunchedEffect(tapCounter, skillTrigger) {
+        if (tapCounter == 0 && skillTrigger == 0) return@LaunchedEffect
+        if (supportsOvalBlink) {
+            launch {
+                blinkProgress.snapTo(0f)
+                blinkProgress.animateTo(1f, tween(70, easing = FastOutSlowInEasing))
+                delay(45)
+                blinkProgress.animateTo(0f, tween(110, easing = FastOutSlowInEasing))
+            }
+        }
+        launch {
+            tapSquash.snapTo(0f)
+            tapSquash.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
+            tapSquash.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
+        }
+        launch {
+            burstProgress.snapTo(1f)
+            burstProgress.animateTo(0f, tween(1_450, easing = LinearEasing))
+        }
+    }
+
+    val showSignatureFx = kind != SpecialHeroKind.MORPHLING && (isWorking || counterspellForced || burstProgress.value > 0.02f)
+    val activeShift = when {
+        kind != SpecialHeroKind.MORPHLING -> AttributeShiftPulse.IDLE
+        shiftPulse != AttributeShiftPulse.IDLE -> shiftPulse
+        burstProgress.value > 0.02f || isWorking -> if (morphlingAgility >= 50) AttributeShiftPulse.AGILITY else AttributeShiftPulse.STRENGTH
+        else -> AttributeShiftPulse.IDLE
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val cutoutRes = heroCutoutDrawable(kind)
+    val contentDesc = heroDisplayLabel(kind)
+    val auraColor = remember(kind, activeShift) {
+        when {
+            kind == SpecialHeroKind.MORPHLING && activeShift == AttributeShiftPulse.AGILITY -> Color(0xFF00FF87)
+            kind == SpecialHeroKind.MORPHLING && activeShift == AttributeShiftPulse.STRENGTH -> Color(0xFFFF2A54)
+            else -> heroAccentColor(kind)
+        }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .graphicsLayer {
+                val squash = tapSquash.value
+                translationY = floatY * density
+                scaleX = 1f + squash * 0.07f
+                scaleY = 1f - squash * 0.06f
+            }
+            .clickable(interactionSource = interactionSource, indication = null) {
+                tapCounter++
+                onTap?.invoke()
+            }
+            .drawBehind {
+                val glowAlpha = if (showSignatureFx || activeShift != AttributeShiftPulse.IDLE) 0.42f else 0.22f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(auraColor.copy(alpha = glowAlpha), auraColor.copy(alpha = glowAlpha * 0.28f), Color.Transparent),
+                        center = center,
+                        radius = this.size.minDimension * 0.58f,
+                    ),
+                    radius = this.size.minDimension * 0.58f,
+                )
+            },
+    ) {
+        // Phantom Lancer Doppelganger ghost split illusions flanking the foreground cutout!
+        if (kind == SpecialHeroKind.PHANTOM_LANCER && showSignatureFx) {
+            val splitPx = (sin(phase * PI).toFloat() * 0.5f + 0.5f) * 26f
+            Image(
+                painter = painterResource(cutoutRes),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = -splitPx * density
+                        scaleX = 0.86f
+                        scaleY = 0.86f
+                        alpha = 0.34f
+                    },
+            )
+            Image(
+                painter = painterResource(cutoutRes),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        translationX = splitPx * density
+                        scaleX = 0.86f
+                        scaleY = 0.86f
+                        alpha = 0.34f
+                    },
+            )
+        }
+
+        Image(
+            painter = painterResource(cutoutRes),
+            contentDescription = contentDesc,
+            contentScale = ContentScale.Fit,
+            modifier = Modifier.fillMaxSize(),
+        )
+
+        val blink = blinkProgress.value
+        if (supportsOvalBlink && blink > 0.01f) {
+            Canvas(Modifier.fillMaxSize()) { drawHeroEyeBlink(kind = kind, progress = blink) }
+        }
+        if (showSignatureFx) {
+            val strength = if (isWorking || counterspellForced) 0.94f else burstProgress.value.coerceIn(0f, 1f)
+            Canvas(Modifier.fillMaxSize()) { drawHeroSignatureAura(kind = kind, phase = phase, intensity = strength) }
+        }
+        if (activeShift != AttributeShiftPulse.IDLE) {
+            val strength = if (shiftPulse != AttributeShiftPulse.IDLE || isWorking) 0.92f else burstProgress.value.coerceIn(0f, 1f)
+            Canvas(Modifier.fillMaxSize()) { drawAttributeShiftAura(mode = activeShift, phase = phase, intensity = strength) }
+        }
+    }
+}
+
+private fun DrawScope.drawHeroSignatureAura(kind: SpecialHeroKind, phase: Float, intensity: Float) {
+    when (kind) {
+        SpecialHeroKind.ANTI_MAGE -> drawCounterspellShield(phase, intensity)
+        SpecialHeroKind.PHANTOM_LANCER -> drawDoppelgangerAura(phase, intensity)
+        SpecialHeroKind.TINKER -> drawRearmMatrixAura(phase, intensity)
+        SpecialHeroKind.TERRORBLADE -> drawMetamorphosisAura(phase, intensity)
+        else -> Unit
+    }
+}
+
+private fun DrawScope.drawDoppelgangerAura(phase: Float, intensity: Float) {
+    val radius = size.minDimension * 0.46f
+    val strokeW = (radius * 0.035f).coerceAtLeast(1.5f)
+    rotate(phase * 360f) {
+        drawArc(
+            color = Color(0xFFFFB800).copy(alpha = 0.75f * intensity),
+            startAngle = 0f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+        )
+        drawArc(
+            color = Color(0xFF00F0FF).copy(alpha = 0.8f * intensity),
+            startAngle = 180f,
+            sweepAngle = 110f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius, center.y - radius),
+            size = Size(radius * 2f, radius * 2f),
+            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+        )
+    }
+}
+
+private fun DrawScope.drawRearmMatrixAura(phase: Float, intensity: Float) {
+    val radius = size.minDimension * 0.47f
+    val strokeW = (radius * 0.032f).coerceAtLeast(1.5f)
+    // Rotating tactical Defense Matrix octagon + Rearm energy ticks
+    rotate(phase * 180f) {
+        val hex = Path()
+        for (i in 0 until 8) {
+            val rad = Math.toRadians(i * 45.0)
+            val x = center.x + radius * cos(rad).toFloat()
+            val y = center.y + radius * sin(rad).toFloat()
+            if (i == 0) hex.moveTo(x, y) else hex.lineTo(x, y)
+        }
+        hex.close()
+        drawPath(hex, color = Color(0xFF00B4FF).copy(alpha = 0.14f * intensity))
+        drawPath(hex, color = Color(0xFF67E8F9).copy(alpha = 0.72f * intensity), style = Stroke(width = strokeW))
+    }
+    rotate(-phase * 270f) {
+        val inner = radius * 0.82f
+        for (i in 0 until 6) {
+            val start = i * 60f
+            drawArc(
+                color = Color(0xFFFF7A00).copy(alpha = 0.75f * intensity),
+                startAngle = start,
+                sweepAngle = 24f,
+                useCenter = false,
+                topLeft = Offset(center.x - inner, center.y - inner),
+                size = Size(inner * 2f, inner * 2f),
+                style = Stroke(width = strokeW * 1.2f, cap = StrokeCap.Butt),
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawMetamorphosisAura(phase: Float, intensity: Float) {
+    val radius = size.minDimension * 0.48f
+    val strokeW = (radius * 0.042f).coerceAtLeast(1.8f)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color(0xFFFF1E42).copy(alpha = 0.24f * intensity),
+                Color(0xFF7C3AED).copy(alpha = 0.48f * intensity),
+            ),
+            center = center,
+            radius = radius,
+        ),
+        radius = radius,
+    )
+    // Demon sigil crimson slash arcs + rising soul embers
+    for (i in 0 until 4) {
+        val ang = phase * 360f + i * 90f
+        drawArc(
+            color = Color(0xFFFF1E42).copy(alpha = 0.82f * intensity),
+            startAngle = ang,
+            sweepAngle = 38f,
+            useCenter = false,
+            topLeft = Offset(center.x - radius * 0.94f, center.y - radius * 0.94f),
+            size = Size(radius * 1.88f, radius * 1.88f),
+            style = Stroke(width = strokeW, cap = StrokeCap.Round),
+        )
+    }
+    for (i in 0 until 6) {
+        val prog = (phase + i / 6f) % 1f
+        val x = size.width * (0.20f + i * 0.12f)
+        val y = size.height * (0.95f - prog * 0.90f)
+        val alpha = sin(prog * PI).toFloat().coerceIn(0f, 1f) * intensity
+        drawCircle(
+            color = Color(0xFFFF5C77).copy(alpha = alpha),
+            radius = strokeW * 0.9f,
+            center = Offset(x, y),
+        )
     }
 }
 
@@ -364,21 +603,8 @@ private fun DrawScope.drawHeroEyeBlink(kind: SpecialHeroKind, progress: Float) {
         val left = cx - eyeW / 2f
         val top = eyeCy - eyeH / 2f
         val bottom = eyeCy + eyeH / 2f
-        // Upper eyelid closing downward
-        drawRoundRect(
-            color = lidColor,
-            topLeft = Offset(left, top),
-            size = Size(eyeW, halfCover),
-            cornerRadius = CornerRadius(eyeW * 0.35f, eyeW * 0.35f),
-        )
-        // Lower eyelid closing upward
-        drawRoundRect(
-            color = lidColor,
-            topLeft = Offset(left, bottom - halfCover),
-            size = Size(eyeW, halfCover),
-            cornerRadius = CornerRadius(eyeW * 0.35f, eyeW * 0.35f),
-        )
-        // Crisp curved closed-eye expression line near full blink
+        drawRoundRect(lidColor, Offset(left, top), Size(eyeW, halfCover), CornerRadius(eyeW * 0.35f))
+        drawRoundRect(lidColor, Offset(left, bottom - halfCover), Size(eyeW, halfCover), CornerRadius(eyeW * 0.35f))
         if (progress > 0.65f) {
             val lineAlpha = ((progress - 0.65f) / 0.35f).coerceIn(0f, 1f)
             drawLine(
@@ -397,7 +623,6 @@ private fun DrawScope.drawCounterspellShield(phase: Float, intensity: Float) {
     val cx = center.x
     val cy = center.y
 
-    // Translucent violet reflective sphere dome (matching Dota 2 Counterspell)
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
@@ -412,7 +637,6 @@ private fun DrawScope.drawCounterspellShield(phase: Float, intensity: Float) {
         radius = radius,
     )
 
-    // Hexagonal reflective facets pulsing across the sphere
     val hexRadius = radius * 0.28f
     val hexStroke = (radius * 0.028f).coerceAtLeast(1.2f)
     val drift = sin(phase * 2.0 * PI).toFloat() * radius * 0.03f
@@ -435,105 +659,60 @@ private fun DrawScope.drawCounterspellShield(phase: Float, intensity: Float) {
             if (corner == 0) path.moveTo(px, py) else path.lineTo(px, py)
         }
         path.close()
-        drawPath(
-            path = path,
-            color = Color(0xFFE879F9).copy(alpha = 0.16f * facetPulse),
-        )
-        drawPath(
-            path = path,
-            color = Color(0xFFE9D5FF).copy(alpha = 0.48f * facetPulse),
-            style = Stroke(width = hexStroke),
-        )
+        drawPath(path = path, color = Color(0xFFE879F9).copy(alpha = 0.16f * facetPulse))
+        drawPath(path = path, color = Color(0xFFE9D5FF).copy(alpha = 0.48f * facetPulse), style = Stroke(width = hexStroke))
     }
 
-    // Orbiting crackling electric lightning arcs around Counterspell dome
     val arcCount = 4
     val boltStroke = (radius * 0.038f).coerceAtLeast(1.6f)
     for (i in 0 until arcCount) {
         val baseAngle = phase * 360f + i * (360f / arcCount)
         val bolt = Path()
-        val steps = 5
-        for (s in 0..steps) {
-            val t = s / steps.toFloat()
+        for (s in 0..5) {
+            val t = s / 5f
             val angRad = Math.toRadians((baseAngle + t * 54f).toDouble())
-            val jitter = if (s == 0 || s == steps) 0f else ((if ((s + i) % 2 == 0) 1f else -1f) * radius * 0.075f)
+            val jitter = if (s == 0 || s == 5) 0f else ((if ((s + i) % 2 == 0) 1f else -1f) * radius * 0.075f)
             val r = radius * 0.88f + jitter
             val px = cx + r * cos(angRad).toFloat()
             val py = cy + r * sin(angRad).toFloat()
             if (s == 0) bolt.moveTo(px, py) else bolt.lineTo(px, py)
         }
-        drawPath(
-            path = bolt,
-            color = Color(0xFFC084FC).copy(alpha = 0.65f * intensity),
-            style = Stroke(width = boltStroke * 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
-        drawPath(
-            path = bolt,
-            color = Color(0xFFF5F3FF).copy(alpha = 0.95f * intensity),
-            style = Stroke(width = boltStroke * 0.85f, cap = StrokeCap.Round, join = StrokeJoin.Round),
-        )
+        drawPath(bolt, Color(0xFFC084FC).copy(alpha = 0.65f * intensity), style = Stroke(boltStroke * 2.1f, cap = StrokeCap.Round, join = StrokeJoin.Round))
+        drawPath(bolt, Color(0xFFF5F3FF).copy(alpha = 0.95f * intensity), style = Stroke(boltStroke * 0.85f, cap = StrokeCap.Round, join = StrokeJoin.Round))
     }
-
-    // Rim specular highlight
-    drawCircle(
-        color = Color(0xFFE9D5FF).copy(alpha = 0.68f * intensity),
-        radius = radius - hexStroke,
-        style = Stroke(width = (radius * 0.045f).coerceAtLeast(1.8f)),
-    )
+    drawCircle(Color(0xFFE9D5FF).copy(alpha = 0.68f * intensity), radius - hexStroke, style = Stroke((radius * 0.045f).coerceAtLeast(1.8f)))
 }
 
-private fun DrawScope.drawAttributeShiftAura(
-    mode: AttributeShiftPulse,
-    phase: Float,
-    intensity: Float,
-) {
+private fun DrawScope.drawAttributeShiftAura(mode: AttributeShiftPulse, phase: Float, intensity: Float) {
     val isAgility = mode == AttributeShiftPulse.AGILITY
-    val primary = if (isAgility) Color(0xFF22C55E) else Color(0xFFEF4444)
+    val primary = if (isAgility) Color(0xFF00FF87) else Color(0xFFFF2A54)
     val highlight = if (isAgility) Color(0xFFA7F3D0) else Color(0xFFFCA5A5)
     val radius = size.minDimension / 2f
 
-    // Directional edge glow (emerald rising for Agility, crimson pulsing for Strength)
     drawCircle(
         brush = Brush.radialGradient(
-            colors = listOf(
-                Color.Transparent,
-                primary.copy(alpha = 0.22f * intensity),
-                primary.copy(alpha = 0.52f * intensity),
-            ),
+            colors = listOf(Color.Transparent, primary.copy(alpha = 0.22f * intensity), primary.copy(alpha = 0.52f * intensity)),
             center = center,
             radius = radius,
         ),
         radius = radius,
     )
-
-    // Flowing directional energy streaks & orbs
     val streakCount = 7
     val strokeW = (radius * 0.042f).coerceAtLeast(1.6f)
     for (i in 0 until streakCount) {
         val progress = (phase + i / streakCount.toFloat()) % 1f
-        val xFrac = 0.16f + (i * 0.115f)
-        val x = size.width * xFrac
-        val y = if (isAgility) {
-            size.height * (1.05f - progress * 1.15f)
-        } else {
-            size.height * (-0.05f + progress * 1.15f)
-        }
+        val x = size.width * (0.16f + i * 0.115f)
+        val y = if (isAgility) size.height * (1.05f - progress * 1.15f) else size.height * (-0.05f + progress * 1.15f)
         val tailLen = radius * 0.26f * (if (isAgility) 1f else -1f)
         val alpha = sin(progress * PI).toFloat().coerceIn(0f, 1f) * intensity
         drawLine(
-            brush = Brush.verticalGradient(
-                colors = listOf(highlight.copy(alpha = alpha), primary.copy(alpha = alpha * 0.15f)),
-            ),
+            brush = Brush.verticalGradient(listOf(highlight.copy(alpha = alpha), primary.copy(alpha = alpha * 0.15f))),
             start = Offset(x, y),
             end = Offset(x, y + tailLen),
             strokeWidth = strokeW,
             cap = StrokeCap.Round,
         )
-        drawCircle(
-            color = highlight.copy(alpha = alpha),
-            radius = strokeW * 0.85f,
-            center = Offset(x, y),
-        )
+        drawCircle(highlight.copy(alpha = alpha), strokeW * 0.85f, Offset(x, y))
     }
 }
 
@@ -545,14 +724,7 @@ fun MorphlingShimmerText(
     maxLines: Int = 1,
     showSpecialBadge: Boolean = false,
 ) {
-    SpecialHeroShimmerText(
-        text = text,
-        kind = SpecialHeroKind.MORPHLING,
-        style = style,
-        modifier = modifier,
-        maxLines = maxLines,
-        showSpecialBadge = showSpecialBadge,
-    )
+    SpecialHeroShimmerText(text, SpecialHeroKind.MORPHLING, style, modifier, maxLines, showSpecialBadge)
 }
 
 @Composable
@@ -564,28 +736,7 @@ fun SpecialHeroShimmerText(
     maxLines: Int = 1,
     showSpecialBadge: Boolean = false,
 ) {
-    val transition = rememberInfiniteTransition(label = "heroShimmer-$kind")
-    val shift by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 600f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2_400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "shimmerOffset",
-    )
-    val isAntiMage = kind == SpecialHeroKind.ANTI_MAGE
-    val colors = if (isAntiMage) ANTI_MAGE_SHIMMER_COLORS else MORPHLING_SHIMMER_COLORS
-    val shadowColor = if (isAntiMage) Color(0x70A855F7) else Color(0x6638BDF8)
-    val badgeText = if (isAntiMage) Color(0xFFE9D5FF) else Color(0xFF7DD3FC)
-    val badgeBg = if (isAntiMage) Color(0x34A855F7) else Color(0x2838BDF8)
-    val shimmerBrush = Brush.linearGradient(
-        colors = colors,
-        start = Offset(shift - 300f, 0f),
-        end = Offset(shift + 180f, 40f),
-        tileMode = TileMode.Mirror,
-    )
-
+    val accent = heroAccentColor(kind)
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -593,14 +744,10 @@ fun SpecialHeroShimmerText(
     ) {
         Text(
             text = text,
+            color = accent,
             style = style.copy(
-                brush = shimmerBrush,
-                fontWeight = FontWeight.ExtraBold,
-                shadow = Shadow(
-                    color = shadowColor,
-                    offset = Offset(0f, 1f),
-                    blurRadius = 8f,
-                ),
+                fontWeight = FontWeight.Bold,
+                shadow = Shadow(color = accent.copy(alpha = 0.45f), offset = Offset(0f, 1.5f), blurRadius = 8f),
             ),
             maxLines = maxLines,
             overflow = TextOverflow.Ellipsis,
@@ -608,156 +755,13 @@ fun SpecialHeroShimmerText(
         if (showSpecialBadge) {
             Text(
                 text = stringResource(R.string.agent_special_badge),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = badgeText,
+                style = MaterialTheme.typography.labelSmall.copy(fontFamily = TacticalDisplayFont, letterSpacing = 0.9.sp),
+                color = accent,
                 modifier = Modifier
-                    .clip(CircleShape)
-                    .background(badgeBg)
-                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                    .clip(CutCornerShape(4.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
             )
-        }
-    }
-}
-
-@Composable
-fun SpecialHeroCutoutStage(
-    kind: SpecialHeroKind,
-    size: Dp,
-    isWorking: Boolean,
-    modifier: Modifier = Modifier,
-    morphlingAgility: Int = AgentProfile.DEFAULT_MORPHLING_AGILITY,
-    shiftPulse: AttributeShiftPulse = AttributeShiftPulse.IDLE,
-    counterspellForced: Boolean = false,
-    skillTrigger: Int = 0,
-    onTap: (() -> Unit)? = null,
-) {
-    val transition = rememberInfiniteTransition(label = "heroCutout-$kind")
-    val floatY by transition.animateFloat(
-        initialValue = -6f,
-        targetValue = 6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 2_600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "levitate",
-    )
-    val phase by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1_550, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "cutoutFxPhase",
-    )
-
-    var tapCounter by remember { mutableIntStateOf(0) }
-    val blinkProgress = remember { Animatable(0f) }
-    val tapSquash = remember { Animatable(0f) }
-    val burstProgress = remember { Animatable(0f) }
-
-    LaunchedEffect(kind) {
-        while (true) {
-            delay(if (kind == SpecialHeroKind.ANTI_MAGE) 4_000L else 4_600L)
-            blinkProgress.animateTo(1f, tween(80, easing = FastOutSlowInEasing))
-            blinkProgress.animateTo(0f, tween(115, easing = FastOutSlowInEasing))
-        }
-    }
-
-    LaunchedEffect(tapCounter, skillTrigger) {
-        if (tapCounter == 0 && skillTrigger == 0) return@LaunchedEffect
-        launch {
-            blinkProgress.snapTo(0f)
-            blinkProgress.animateTo(1f, tween(70, easing = FastOutSlowInEasing))
-            delay(45)
-            blinkProgress.animateTo(0f, tween(110, easing = FastOutSlowInEasing))
-        }
-        launch {
-            tapSquash.snapTo(0f)
-            tapSquash.animateTo(1f, tween(90, easing = FastOutSlowInEasing))
-            tapSquash.animateTo(0f, tween(220, easing = FastOutSlowInEasing))
-        }
-        launch {
-            burstProgress.snapTo(1f)
-            burstProgress.animateTo(0f, tween(durationMillis = 1_450, easing = LinearEasing))
-        }
-    }
-
-    val showCounterspell = kind == SpecialHeroKind.ANTI_MAGE && (isWorking || counterspellForced || burstProgress.value > 0.02f)
-    val activeShift = when {
-        kind != SpecialHeroKind.MORPHLING -> AttributeShiftPulse.IDLE
-        shiftPulse != AttributeShiftPulse.IDLE -> shiftPulse
-        burstProgress.value > 0.02f || isWorking -> if (morphlingAgility >= 50) AttributeShiftPulse.AGILITY else AttributeShiftPulse.STRENGTH
-        else -> AttributeShiftPulse.IDLE
-    }
-    val interactionSource = remember { MutableInteractionSource() }
-    val cutoutRes = if (kind == SpecialHeroKind.ANTI_MAGE) R.drawable.hero_antimage_cutout else R.drawable.hero_morphling_cutout
-    val contentDesc = if (kind == SpecialHeroKind.ANTI_MAGE) AgentProfile.ANTI_MAGE_AGENT_NAME else AgentProfile.MORPHLING_AGENT_NAME
-
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = modifier
-            .size(size)
-            .graphicsLayer {
-                val squash = tapSquash.value
-                translationY = floatY * density
-                scaleX = 1f + squash * 0.08f
-                scaleY = 1f - squash * 0.07f
-            }
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
-            ) {
-                tapCounter++
-                onTap?.invoke()
-            }
-            .drawBehind {
-                // Soft ambient floor & hero aura glow (NO solid circle frame!)
-                val auraColor = when {
-                    kind == SpecialHeroKind.ANTI_MAGE -> Color(0xFF9333EA)
-                    activeShift == AttributeShiftPulse.AGILITY -> Color(0xFF22C55E)
-                    activeShift == AttributeShiftPulse.STRENGTH -> Color(0xFFEF4444)
-                    else -> Color(0xFF34EAB9)
-                }
-                val glowAlpha = if (showCounterspell || activeShift != AttributeShiftPulse.IDLE) 0.38f else 0.20f
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(auraColor.copy(alpha = glowAlpha), Color.Transparent),
-                        center = center,
-                        radius = this.size.minDimension * 0.56f,
-                    ),
-                    radius = this.size.minDimension * 0.56f,
-                )
-            },
-    ) {
-        // Pure foreground transparent PNG hero model (NO background!)
-        Image(
-            painter = painterResource(cutoutRes),
-            contentDescription = contentDesc,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-        )
-        // Blink eyelid animation over hero eyes
-        val blink = blinkProgress.value
-        if (blink > 0.01f) {
-            Canvas(Modifier.fillMaxSize()) {
-                drawHeroEyeBlink(kind = kind, progress = blink)
-            }
-        }
-        // Counterspell purple hexagonal dome + crackling lightning around Anti-Mage
-        if (showCounterspell) {
-            val strength = if (isWorking || counterspellForced) 0.94f else burstProgress.value.coerceIn(0f, 1f)
-            Canvas(Modifier.fillMaxSize()) {
-                drawCounterspellShield(phase = phase, intensity = strength)
-            }
-        }
-        // Attribute Shift (Agility green / Strength crimson) energy streams around Morphling
-        if (activeShift != AttributeShiftPulse.IDLE) {
-            val strength = if (shiftPulse != AttributeShiftPulse.IDLE || isWorking) 0.92f else burstProgress.value.coerceIn(0f, 1f)
-            Canvas(Modifier.fillMaxSize()) {
-                drawAttributeShiftAura(mode = activeShift, phase = phase, intensity = strength)
-            }
         }
     }
 }
@@ -771,11 +775,7 @@ fun AgentNameText(
     showSpecialBadge: Boolean = false,
     dotaFont: Boolean = false,
 ) {
-    val styled = if (dotaFont) {
-        style.copy(fontFamily = FontFamily.Serif, letterSpacing = 1.4.sp)
-    } else {
-        style
-    }
+    val styled = if (dotaFont) style.copy(fontFamily = TacticalDisplayFont, letterSpacing = 1.2.sp) else style
     if (agent.isSpecialHero) {
         SpecialHeroShimmerText(
             text = agent.name,

@@ -229,7 +229,7 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
     }
 
     val connectBackend: () -> Unit = {
-        val url = cloud.baseUrl.trim()
+        val url = (if (cloud.autoBaseUrl) CloudBackendSettings.DEFAULT_GATEWAY_URL else cloud.baseUrl).trim()
         val key = accessKeyInput.trim()
         if (url.isNotBlank() && key.isNotBlank() && !connecting) {
             connecting = true
@@ -393,13 +393,64 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                                 modifier = Modifier.padding(bottom = 10.dp),
                             )
                         }
-                        FormField(
-                            value = cloud.baseUrl,
-                            onValueChange = { cloud = cloud.copy(baseUrl = it) },
-                            label = stringResource(R.string.cloud_backend_url),
-                            placeholder = stringResource(R.string.cloud_backend_url_placeholder),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                        // Auto / Manual Base URL selector
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                        ) {
+                            FilterChip(
+                                selected = cloud.autoBaseUrl,
+                                onClick = {
+                                    val next = cloud.copy(autoBaseUrl = true, baseUrl = CloudBackendSettings.DEFAULT_GATEWAY_URL)
+                                    cloud = next
+                                    scope.launch { container.settings.updateCloud { it.copy(autoBaseUrl = true, baseUrl = CloudBackendSettings.DEFAULT_GATEWAY_URL) } }
+                                },
+                                label = { Text(stringResource(R.string.base_url_mode_auto), fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.weight(1f),
+                            )
+                            FilterChip(
+                                selected = !cloud.autoBaseUrl,
+                                onClick = {
+                                    val next = cloud.copy(autoBaseUrl = false)
+                                    cloud = next
+                                    scope.launch { container.settings.updateCloud { it.copy(autoBaseUrl = false) } }
+                                },
+                                label = { Text(stringResource(R.string.base_url_mode_manual), fontWeight = FontWeight.Bold) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        if (cloud.autoBaseUrl) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        text = stringResource(R.string.base_url_auto_badge),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        fontWeight = FontWeight.Bold,
+                                    )
+                                    Text(
+                                        text = CloudBackendSettings.DEFAULT_GATEWAY_URL,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                        } else {
+                            FormField(
+                                value = cloud.baseUrl,
+                                onValueChange = { cloud = cloud.copy(baseUrl = it) },
+                                label = stringResource(R.string.cloud_backend_url),
+                                placeholder = stringResource(R.string.cloud_backend_url_placeholder),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
                         FormField(
                             value = accessKeyInput,
                             onValueChange = { accessKeyInput = it },
@@ -414,7 +465,7 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                         ) {
                             Button(
                                 onClick = connectBackend,
-                                enabled = !connecting && cloud.baseUrl.isNotBlank() && accessKeyInput.isNotBlank(),
+                                enabled = !connecting && (cloud.autoBaseUrl || cloud.baseUrl.isNotBlank()) && accessKeyInput.isNotBlank(),
                                 shape = MaterialTheme.shapes.extraLarge,
                                 contentPadding = PaddingValues(vertical = 12.dp, horizontal = 16.dp),
                                 modifier = Modifier.weight(1f),

@@ -55,6 +55,7 @@ import com.composables.icons.materialsymbols.rounded.Settings
 import com.composables.icons.materialsymbols.rounded.Shield
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.ui.theme.LayoutMotion
+import com.kendoxion.kx3ag.ui.theme.TacticalDisplayFont
 
 enum class MainTab(@StringRes val label: Int, val icon: ImageVector) {
     CHATS(R.string.home_title, MaterialSymbols.Rounded.Forum),
@@ -294,10 +295,10 @@ private fun DotaHeroesCenterButton(
             Text(
                 text = stringResource(R.string.nav_heroes).uppercase(),
                 style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = FontFamily.Serif,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 13.sp,
-                    letterSpacing = 1.8.sp,
+                    fontFamily = TacticalDisplayFont,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 12.5.sp,
+                    letterSpacing = 1.6.sp,
                     shadow = Shadow(
                         color = if (checked) Color(0xCC9A3412) else Color(0xAA000000),
                         offset = Offset(0f, 1.5f),

@@ -16,6 +16,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
+import java.util.concurrent.TimeUnit
 
 @Serializable
 data class GatewaySession(
@@ -152,7 +153,7 @@ class Kx3GatewayClient(private val http: HttpClientProvider) {
         val t0 = System.currentTimeMillis()
         runCatching {
             val request = Request.Builder().url("$cleanBase/health").get().build()
-            val text = executeJson(request)
+            val text = executeJson(request, timeoutSeconds = 8L)
             parse(GatewayHealth.serializer(), text) to (System.currentTimeMillis() - t0).coerceAtLeast(1L)
         }.getOrNull()
     }
@@ -165,7 +166,7 @@ class Kx3GatewayClient(private val http: HttpClientProvider) {
             .header("Authorization", "Bearer ${token.trim()}")
             .get()
             .build()
-        val text = executeJson(request)
+        val text = executeJson(request, timeoutSeconds = 12L)
         parse(GatewayStatusReport.serializer(), text) to (System.currentTimeMillis() - t0).coerceAtLeast(1L)
     }
 
@@ -176,12 +177,21 @@ class Kx3GatewayClient(private val http: HttpClientProvider) {
             .header("Authorization", "Bearer ${token.trim()}")
             .post("{}".toRequestBody(JSON_MEDIA_TYPE))
             .build()
-        val text = executeJson(request)
+        val text = executeJson(request, timeoutSeconds = 25L)
         parse(GatewayProbeReport.serializer(), text)
     }
 
-    private fun executeJson(request: Request): String {
-        http.current().newCall(request).execute().use { response ->
+    private fun executeJson(request: Request, timeoutSeconds: Long? = null): String {
+        val client = if (timeoutSeconds != null) {
+            http.current().newBuilder()
+                .connectTimeout(timeoutSeconds.coerceAtMost(8L), TimeUnit.SECONDS)
+                .readTimeout(timeoutSeconds, TimeUnit.SECONDS)
+                .callTimeout(timeoutSeconds + 4L, TimeUnit.SECONDS)
+                .build()
+        } else {
+            http.current()
+        }
+        client.newCall(request).execute().use { response ->
             val body = response.body.string()
             if (!response.isSuccessful) {
                 throw IOException("Gateway HTTP ${response.code}: ${body.take(240)}")

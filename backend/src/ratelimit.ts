@@ -20,15 +20,20 @@ export async function checkRateLimit(
   }
 
   const key = `rl:${userId}:${windowBucket}`;
-  const raw = await kv.get(key);
-  const current = raw ? Number.parseInt(raw, 10) || 0 : 0;
+  try {
+    const raw = await kv.get(key);
+    const current = raw ? Number.parseInt(raw, 10) || 0 : 0;
 
-  if (current >= rpmLimit) {
-    return { allowed: false, remaining: 0, resetAt };
+    if (current >= rpmLimit) {
+      return { allowed: false, remaining: 0, resetAt };
+    }
+
+    await kv.put(key, String(current + 1), { expirationTtl: 120 });
+    return { allowed: true, remaining: Math.max(0, rpmLimit - current - 1), resetAt };
+  } catch (err) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), event: "ratelimit.kv_fallback", error: String(err) }));
+    return { allowed: true, remaining: rpmLimit, resetAt };
   }
-
-  await kv.put(key, String(current + 1), { expirationTtl: 120 });
-  return { allowed: true, remaining: Math.max(0, rpmLimit - current - 1), resetAt };
 }
 
 export function utcDayString(now = new Date()): string {
@@ -42,14 +47,19 @@ export async function checkDailyQuota(
 ): Promise<{ allowed: boolean; used: number }> {
   if (!db) return { allowed: true, used: 0 };
   const day = utcDayString();
-  const row = await db
-    .prepare(
-      "SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS used FROM usage_daily WHERE user_id = ? AND day = ?",
-    )
-    .bind(userId, day)
-    .first<{ used: number }>();
-  const used = Number(row?.used ?? 0);
-  return { allowed: used < dailyQuota, used };
+  try {
+    const row = await db
+      .prepare(
+        "SELECT COALESCE(SUM(prompt_tokens + completion_tokens), 0) AS used FROM usage_daily WHERE user_id = ? AND day = ?",
+      )
+      .bind(userId, day)
+      .first<{ used: number }>();
+    const used = Number(row?.used ?? 0);
+    return { allowed: used < dailyQuota, used };
+  } catch (err) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), event: "quota.db_fallback", error: String(err) }));
+    return { allowed: true, used: 0 };
+  }
 }
 
 export async function recordUsage(
@@ -62,15 +72,19 @@ export async function recordUsage(
   if (!env.DB) return;
   const day = utcDayString();
   const now = Date.now();
-  await env.DB.prepare(
-    `INSERT INTO usage_daily (user_id, day, model, requests, prompt_tokens, completion_tokens, updated_at)
-     VALUES (?, ?, ?, 1, ?, ?, ?)
-     ON CONFLICT(user_id, day, model) DO UPDATE SET
-       requests = requests + 1,
-       prompt_tokens = prompt_tokens + excluded.prompt_tokens,
-       completion_tokens = completion_tokens + excluded.completion_tokens,
-       updated_at = excluded.updated_at`,
-  )
-    .bind(userId, day, model, Math.max(0, promptTokens), Math.max(0, completionTokens), now)
-    .run();
+  try {
+    await env.DB.prepare(
+      `INSERT INTO usage_daily (user_id, day, model, requests, prompt_tokens, completion_tokens, updated_at)
+       VALUES (?, ?, ?, 1, ?, ?, ?)
+       ON CONFLICT(user_id, day, model) DO UPDATE SET
+         requests = requests + 1,
+         prompt_tokens = prompt_tokens + excluded.prompt_tokens,
+         completion_tokens = completion_tokens + excluded.completion_tokens,
+         updated_at = excluded.updated_at`,
+    )
+      .bind(userId, day, model, Math.max(0, promptTokens), Math.max(0, completionTokens), now)
+      .run();
+  } catch (err) {
+    console.warn(JSON.stringify({ ts: new Date().toISOString(), event: "usage.db_error", error: String(err) }));
+  }
 }

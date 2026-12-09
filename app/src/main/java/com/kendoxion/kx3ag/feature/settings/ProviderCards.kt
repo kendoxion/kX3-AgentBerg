@@ -1,25 +1,37 @@
 package com.kendoxion.kx3ag.feature.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SuggestionChip
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Api
@@ -86,16 +98,67 @@ internal fun EndpointCard(
             modifier = Modifier.fillMaxWidth(),
         )
         if (!showEndpoint) return@FieldsCard
-        FormField(
-            value = baseUrl,
-            onValueChange = onBaseUrl,
-            label = stringResource(R.string.provider_base_url),
-            placeholder = defaultBaseUrl,
-            isError = baseUrlError != null,
-            supportingText = baseUrlError?.asString(),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
-            modifier = Modifier.fillMaxWidth(),
-        )
+        val canAuto = defaultBaseUrl.isNotBlank()
+        var manualMode by remember(defaultBaseUrl) {
+            mutableStateOf(baseUrl.isNotBlank() && baseUrl.trim().trimEnd('/') != defaultBaseUrl.trim().trimEnd('/'))
+        }
+        if (canAuto) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                FilterChip(
+                    selected = !manualMode,
+                    onClick = {
+                        manualMode = false
+                        onBaseUrl(defaultBaseUrl)
+                    },
+                    label = { Text(stringResource(R.string.base_url_mode_auto), fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.weight(1f),
+                )
+                FilterChip(
+                    selected = manualMode,
+                    onClick = { manualMode = true },
+                    label = { Text(stringResource(R.string.base_url_mode_manual), fontWeight = FontWeight.Bold) },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+        if (canAuto && !manualMode) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.7f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = stringResource(R.string.base_url_auto_badge),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = defaultBaseUrl,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+        } else {
+            FormField(
+                value = baseUrl,
+                onValueChange = onBaseUrl,
+                label = stringResource(R.string.provider_base_url),
+                placeholder = defaultBaseUrl,
+                isError = baseUrlError != null,
+                supportingText = baseUrlError?.asString(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
         SecretField(value = apiKey, onValueChange = onApiKey, label = stringResource(R.string.provider_api_key))
     }
 }

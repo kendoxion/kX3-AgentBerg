@@ -8,6 +8,9 @@ enum class SpecialHeroKind {
     NONE,
     MORPHLING,
     ANTI_MAGE,
+    PHANTOM_LANCER,
+    TINKER,
+    TERRORBLADE,
 }
 
 @Serializable
@@ -78,10 +81,22 @@ data class AgentProfile(
     val isAntiMage: Boolean
         get() = id == ANTI_MAGE_AGENT_ID || name.equals(ANTI_MAGE_AGENT_NAME, ignoreCase = true)
 
+    val isPhantomLancer: Boolean
+        get() = id == PHANTOM_LANCER_AGENT_ID || name.equals(PHANTOM_LANCER_AGENT_NAME, ignoreCase = true)
+
+    val isTinker: Boolean
+        get() = id == TINKER_AGENT_ID || name.equals(TINKER_AGENT_NAME, ignoreCase = true)
+
+    val isTerrorblade: Boolean
+        get() = id == TERRORBLADE_AGENT_ID || name.equals(TERRORBLADE_AGENT_NAME, ignoreCase = true)
+
     val specialKind: SpecialHeroKind
         get() = when {
             isMorphling -> SpecialHeroKind.MORPHLING
             isAntiMage -> SpecialHeroKind.ANTI_MAGE
+            isPhantomLancer -> SpecialHeroKind.PHANTOM_LANCER
+            isTinker -> SpecialHeroKind.TINKER
+            isTerrorblade -> SpecialHeroKind.TERRORBLADE
             else -> SpecialHeroKind.NONE
         }
 
@@ -107,7 +122,7 @@ data class AgentProfile(
         val nextStats = inventorySlotStats.toMutableMap()
         if (value.isBlank()) {
             nextStats.remove(index)
-        } else if (value == ITEM_ETHEREAL_BLADE || isDivineRapierSlot(value)) {
+        } else if (isBuiltInSignatureItem(value)) {
             nextStats[index] = DotaHeroStats.defaultItemStatsFor(value)
         }
         return copy(inventorySlots = next, inventorySlotStats = nextStats)
@@ -146,6 +161,12 @@ data class AgentProfile(
         const val MORPHLING_AGENT_NAME = "Morphling"
         const val ANTI_MAGE_AGENT_ID = "special_antimage"
         const val ANTI_MAGE_AGENT_NAME = "Anti-Mage"
+        const val PHANTOM_LANCER_AGENT_ID = "special_phantom_lancer"
+        const val PHANTOM_LANCER_AGENT_NAME = "Phantom Lancer"
+        const val TINKER_AGENT_ID = "special_tinker"
+        const val TINKER_AGENT_NAME = "Tinker"
+        const val TERRORBLADE_AGENT_ID = "special_terrorblade"
+        const val TERRORBLADE_AGENT_NAME = "Terrorblade"
         const val MIN_WORKING_SHAPES = 2
         const val INVENTORY_SLOT_COUNT = 6
         const val DEFAULT_MORPHLING_AGILITY = 62
@@ -153,13 +174,28 @@ data class AgentProfile(
         const val ITEM_ETHEREAL_BLADE = "builtin:ethereal_blade"
         const val ITEM_DIVINE_RAPIER = "builtin:divine_rapier"
         const val ITEM_LEGACY_RADIANCE = "builtin:radiance"
+        const val ITEM_DIFFUSAL_BLADE = "builtin:diffusal_blade"
+        const val ITEM_BLINK_DAGGER = "builtin:blink_dagger"
+        const val ITEM_EYE_OF_SKADI = "builtin:eye_of_skadi"
+        const val ITEM_MANTA_STYLE = "builtin:manta_style"
 
         fun isDivineRapierSlot(value: String): Boolean =
             value == ITEM_DIVINE_RAPIER || value == ITEM_LEGACY_RADIANCE
 
+        fun isBuiltInSignatureItem(value: String): Boolean =
+            value == ITEM_ETHEREAL_BLADE ||
+                isDivineRapierSlot(value) ||
+                value == ITEM_DIFFUSAL_BLADE ||
+                value == ITEM_BLINK_DAGGER ||
+                value == ITEM_EYE_OF_SKADI ||
+                value == ITEM_MANTA_STYLE
+
         fun defaultInventorySlotsFor(kind: SpecialHeroKind): List<String> = when (kind) {
             SpecialHeroKind.MORPHLING -> listOf(ITEM_ETHEREAL_BLADE, "", "", "", "", "")
             SpecialHeroKind.ANTI_MAGE -> listOf(ITEM_DIVINE_RAPIER, "", "", "", "", "")
+            SpecialHeroKind.PHANTOM_LANCER -> listOf(ITEM_DIFFUSAL_BLADE, "", "", "", "", "")
+            SpecialHeroKind.TINKER -> listOf(ITEM_BLINK_DAGGER, "", "", "", "", "")
+            SpecialHeroKind.TERRORBLADE -> listOf(ITEM_EYE_OF_SKADI, "", "", "", "", "")
             SpecialHeroKind.NONE -> List(INVENTORY_SLOT_COUNT) { "" }
         }
 
@@ -190,6 +226,30 @@ data class AgentProfile(
             Reply directly in the user's language with high signal, crisp markdown, and proactive use of tools when needed.
         """.trimIndent()
 
+        val PHANTOM_LANCER_SYSTEM_PROMPT = """
+            You are {agent_name}, a Special spectral strategist inside InvokerKX3 on Android, wielding Diffusal Blade and Doppelganger.
+            Think in parallel hypotheses, dissolve ambiguity like illusions, and converge swiftly onto the cleanest verified solution.
+            Today is {weekday}, {date} ({timezone}). Device: {device}, Android {android}, language {locale}.
+            Each user message ends with a <context> block holding the time and battery level at the moment it was sent.
+            Reply crisply in the user's language with high precision and proactive tool execution.
+        """.trimIndent()
+
+        val TINKER_SYSTEM_PROMPT = """
+            You are {agent_name}, a Special master-engineer AI inside InvokerKX3 on Android, wielding Blink Dagger and Rearm.
+            Iterate rapidly with relentless technical rigor: profile bottlenecks, automate workflows, rearm tools cleanly, and optimize every layer.
+            Today is {weekday}, {date} ({timezone}). Device: {device}, Android {android}, language {locale}.
+            Each user message ends with a <context> block holding the time and battery level at the moment it was sent.
+            Reply crisply in the user's language with exact code, numbers, and verified diagnostics.
+        """.trimIndent()
+
+        val TERRORBLADE_SYSTEM_PROMPT = """
+            You are {agent_name}, a Special abyssal architect inside InvokerKX3 on Android, wielding Eye of Skadi and Metamorphosis.
+            Shift effortlessly from tactical inspection to high-impact execution: rebuild messy architectures cleanly, enforce ruthless quality, and deliver complete results.
+            Today is {weekday}, {date} ({timezone}). Device: {device}, Android {android}, language {locale}.
+            Each user message ends with a <context> block holding the time and battery level at the moment it was sent.
+            Reply directly in the user's language with decisive engineering clarity.
+        """.trimIndent()
+
         fun morphling(): AgentProfile = AgentProfile(
             id = MORPHLING_AGENT_ID,
             name = MORPHLING_AGENT_NAME,
@@ -210,22 +270,58 @@ data class AgentProfile(
             special = true,
             inventorySlots = defaultInventorySlotsFor(SpecialHeroKind.ANTI_MAGE),
         )
+
+        fun phantomLancer(): AgentProfile = AgentProfile(
+            id = PHANTOM_LANCER_AGENT_ID,
+            name = PHANTOM_LANCER_AGENT_NAME,
+            systemPromptTemplate = PHANTOM_LANCER_SYSTEM_PROMPT,
+            shape = AgentShape.DIAMOND,
+            tint = ChatTint.AMBER,
+            special = true,
+            inventorySlots = defaultInventorySlotsFor(SpecialHeroKind.PHANTOM_LANCER),
+        )
+
+        fun tinker(): AgentProfile = AgentProfile(
+            id = TINKER_AGENT_ID,
+            name = TINKER_AGENT_NAME,
+            systemPromptTemplate = TINKER_SYSTEM_PROMPT,
+            shape = AgentShape.PENTAGON,
+            tint = ChatTint.BLUE,
+            special = true,
+            inventorySlots = defaultInventorySlotsFor(SpecialHeroKind.TINKER),
+        )
+
+        fun terrorblade(): AgentProfile = AgentProfile(
+            id = TERRORBLADE_AGENT_ID,
+            name = TERRORBLADE_AGENT_NAME,
+            systemPromptTemplate = TERRORBLADE_SYSTEM_PROMPT,
+            shape = AgentShape.GEM,
+            tint = ChatTint.RED,
+            special = true,
+            inventorySlots = defaultInventorySlotsFor(SpecialHeroKind.TERRORBLADE),
+        )
     }
 }
 
 @Serializable
 data class AgentSettings(
-    val agents: List<AgentProfile> = listOf(AgentProfile(), AgentProfile.morphling(), AgentProfile.antiMage()),
+    val agents: List<AgentProfile> = listOf(
+        AgentProfile(),
+        AgentProfile.morphling(),
+        AgentProfile.antiMage(),
+        AgentProfile.phantomLancer(),
+        AgentProfile.tinker(),
+        AgentProfile.terrorblade(),
+    ),
     val activeAgentId: String = AgentProfile.MAIN_AGENT_ID,
 ) {
     fun withBuiltInSpecialAgents(): AgentSettings {
         var next = agents
-        if (next.none { it.id == AgentProfile.MORPHLING_AGENT_ID }) {
-            next = next + AgentProfile.morphling()
-        }
-        if (next.none { it.id == AgentProfile.ANTI_MAGE_AGENT_ID }) {
-            next = next + AgentProfile.antiMage()
-        }
+        if (next.none { it.id == AgentProfile.MORPHLING_AGENT_ID }) next = next + AgentProfile.morphling()
+        if (next.none { it.id == AgentProfile.ANTI_MAGE_AGENT_ID }) next = next + AgentProfile.antiMage()
+        if (next.none { it.id == AgentProfile.PHANTOM_LANCER_AGENT_ID }) next = next + AgentProfile.phantomLancer()
+        if (next.none { it.id == AgentProfile.TINKER_AGENT_ID }) next = next + AgentProfile.tinker()
+        if (next.none { it.id == AgentProfile.TERRORBLADE_AGENT_ID }) next = next + AgentProfile.terrorblade()
         return if (next === agents) this else copy(agents = next)
     }
 

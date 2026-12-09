@@ -184,7 +184,7 @@ function buildTarget(env: GatewayEnv, provider: UpstreamProvider, model: string)
         model,
         extraHeaders: {
           "HTTP-Referer": "https://github.com/kendoxion/kX3-AgentBerg",
-          "X-Title": "Kx3AG",
+          "X-Title": "InvokerKX3",
         },
       };
     case "anthropic":
@@ -195,6 +195,10 @@ function buildTarget(env: GatewayEnv, provider: UpstreamProvider, model: string)
         url: "https://openrouter.ai/api/v1/chat/completions",
         apiKey: env.OPENROUTER_API_KEY,
         model: model.includes("/") ? model : `anthropic/${model}`,
+        extraHeaders: {
+          "HTTP-Referer": "https://github.com/kendoxion/kX3-AgentBerg",
+          "X-Title": "InvokerKX3",
+        },
       };
   }
 }

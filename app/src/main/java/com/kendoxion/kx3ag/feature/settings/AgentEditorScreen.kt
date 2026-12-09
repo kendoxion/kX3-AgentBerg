@@ -269,7 +269,10 @@ fun AgentEditorScreen(agentId: String?, onOpenPage: (String) -> Unit, onDone: ()
             }
             val heroAccent = when (draft.specialKind) {
                 SpecialHeroKind.ANTI_MAGE -> Color(0xFFC084FC)
-                SpecialHeroKind.MORPHLING -> Color(0xFF38BDF8)
+                SpecialHeroKind.MORPHLING -> Color(0xFF00E5FF)
+                SpecialHeroKind.PHANTOM_LANCER -> Color(0xFFFFB800)
+                SpecialHeroKind.TINKER -> Color(0xFF00B4FF)
+                SpecialHeroKind.TERRORBLADE -> Color(0xFFFF1E42)
                 SpecialHeroKind.NONE -> MaterialTheme.colorScheme.primary
             }
             SectionHeader(stringResource(R.string.lobby_inventory_title), topPadding = 0.dp)

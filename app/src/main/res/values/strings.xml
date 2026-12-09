@@ -1448,4 +1448,7 @@
     <string name="chat_project_folder_action">Create project folder</string>
     <string name="chat_project_folder_created">Project folder “%1$s” created (workspace/projects/%2$s)</string>
     <string name="chat_project_folder_pill">Project: %1$s</string>
+    <string name="base_url_mode_auto">Automatic</string>
+    <string name="base_url_mode_manual">Manual</string>
+    <string name="base_url_auto_badge">AUTO · OFFICIAL EDGE</string>
 </resources>

@@ -6,6 +6,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import okhttp3.ConnectionPool
@@ -24,6 +25,7 @@ class HttpClientProvider(networkSettings: Flow<NetworkSettings>, scope: Coroutin
         .build()
 
     val client: StateFlow<OkHttpClient> = networkSettings
+        .distinctUntilChanged()
         .map(::buildClient)
         .stateIn(scope, SharingStarted.Eagerly, baseClient)
 

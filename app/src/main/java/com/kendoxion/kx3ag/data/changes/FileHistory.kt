@@ -65,7 +65,7 @@ class FileHistory(
         if (readable && beforeBytes?.contentEquals(afterBytes) == true) return
         val id = newId()
         val counts = if (readable) LineDiff.counts(LineDiff.compute(lines(beforeBytes), lines(afterBytes))) else DiffCounts(0, 0)
-        if (readable && afterBytes != null) {
+        if (readable) {
             withContext(Dispatchers.IO) {
                 blobs.write(id, RevisionBlobs.Side.AFTER, afterBytes)
                 if (beforeBytes != null) blobs.write(id, RevisionBlobs.Side.BEFORE, beforeBytes)

@@ -13,7 +13,8 @@ enum class EngineMode {
 data class CloudBackendSettings(
     val mode: EngineMode = EngineMode.GRANDMASTER,
     val enabled: Boolean = false,
-    val baseUrl: String = "",
+    val autoBaseUrl: Boolean = true,
+    val baseUrl: String = DEFAULT_GATEWAY_URL,
     val accessToken: String = "",
     val refreshToken: String = "",
     val userLabel: String = "",
@@ -25,7 +26,10 @@ data class CloudBackendSettings(
     val lastGrandMasterProviderId: String? = null,
     val lastSyncAt: Long = 0L,
 ) {
-    val normalizedBaseUrl: String get() = baseUrl.trim().trimEnd('/')
+    val effectiveBaseUrl: String
+        get() = if (autoBaseUrl) DEFAULT_GATEWAY_URL else baseUrl.trim().trimEnd('/')
+
+    val normalizedBaseUrl: String get() = effectiveBaseUrl.trim().trimEnd('/')
 
     val isConnected: Boolean get() = normalizedBaseUrl.isNotBlank() && accessToken.isNotBlank()
 
@@ -40,6 +44,7 @@ data class CloudBackendSettings(
     fun updateUrl(): String? = normalizedBaseUrl.takeIf { isCloudActive }?.let { "$it/v1/app/update" }
 
     companion object {
+        const val DEFAULT_GATEWAY_URL = "https://kx3ag-gateway.kendoxion.workers.dev"
         const val MANAGED_PROVIDER_ID = "kx3ag-cloud-gateway"
         const val MANAGED_PROVIDER_NAME = "InvokerKX3 God Mode"
     }

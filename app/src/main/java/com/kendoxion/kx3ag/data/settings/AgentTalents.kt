@@ -127,6 +127,75 @@ object AgentTalents {
         ),
     )
 
+    private val PHANTOM_LANCER_TREE = listOf(
+        TalentTier(
+            level = 10,
+            left = TalentOption("Spirit Lance: Fast Probe", "Spirit Lance: Быстрый скан", "Probe assumptions and edge cases quickly before finalizing."),
+            right = TalentOption("Phantom Rush: Velocity", "Phantom Rush: Рывок", "Accelerate straight to actionable code and verification."),
+        ),
+        TalentTier(
+            level = 15,
+            left = TalentOption("Doppelganger: Multi-Plan", "Doppelganger: 2 варианта", "Compare two clean architectural options briefly when trade-offs exist."),
+            right = TalentOption("Diffusal Burn: Precision", "Diffusal: Точность", "Strip redundant abstractions and bloat aggressively."),
+        ),
+        TalentTier(
+            level = 20,
+            left = TalentOption("Juxtapose Parallelism", "Juxtapose: Параллелизм", "Break multi-file work into clean independent slices."),
+            right = TalentOption("Illusion Guard: Tests", "Иллюзии: Тест-защита", "Add targeted unit tests covering every edge case touched."),
+        ),
+        TalentTier(
+            level = 25,
+            left = TalentOption("Phantom Crit Mastery", "Крит Phantom Lancer", "Deliver zero-defect, production-hardened solutions."),
+            right = TalentOption("Doppelganger -2s Reset", "Doppelganger: Рефактор", "Refactor messy state cleanly without breaking compatibility."),
+        ),
+    )
+
+    private val TINKER_TREE = listOf(
+        TalentTier(
+            level = 10,
+            left = TalentOption("Laser: Sharp Specs", "Laser: Точный фокус", "Keep technical specifications exact with concrete numbers and paths."),
+            right = TalentOption("Defense Matrix: Guard", "Defense Matrix: Защита", "Guard against nullability, timeouts, and security bugs by default."),
+        ),
+        TalentTier(
+            level = 15,
+            left = TalentOption("March of Automation", "March: Автоматизация", "Automate repetitive checks, scripts, and build pipelines."),
+            right = TalentOption("Keen Blink Mobility", "Blink: Быстрая навигация", "Jump straight to the exact root file and line number."),
+        ),
+        TalentTier(
+            level = 20,
+            left = TalentOption("Rearm Overdrive", "Rearm: Перезарядка", "Iterate verify → fix → re-verify until every check is green."),
+            right = TalentOption("Shiva Performance Scan", "Shiva: Профилирование", "Hunt down allocations, recompositions, and latency bottlenecks."),
+        ),
+        TalentTier(
+            level = 25,
+            left = TalentOption("Matrix Full Immunity", "Полная отказоустойчивость", "Ensure graceful error recovery, retries, and fallbacks everywhere."),
+            right = TalentOption("0.5s Rearm Execution", "Молниеносный Rearm", "Deliver compact, high-throughput engineering changes with zero waste."),
+        ),
+    )
+
+    private val TERRORBLADE_TREE = listOf(
+        TalentTier(
+            level = 10,
+            left = TalentOption("Reflection: Code Mirror", "Reflection: Зеркало кода", "Mirror existing codebase conventions and patterns strictly."),
+            right = TalentOption("Conjure Blueprint", "Conjure: Архитектура", "Design clean modular boundaries before writing implementation."),
+        ),
+        TalentTier(
+            level = 15,
+            left = TalentOption("Metamorphosis Power", "Metamorphosis: Мощь", "Execute ambitious end-to-end redesigns without half-measures."),
+            right = TalentOption("Skadi Cold Discipline", "Skadi: Дисциплина", "Keep layouts crisp, legible, and high-contrast under real constraints."),
+        ),
+        TalentTier(
+            level = 20,
+            left = TalentOption("Demon Edge Optimization", "Оптимизация Demon Edge", "Optimize startup, memory footprint, and rendering smoothness."),
+            right = TalentOption("Sunder Legacy Debt", "Sunder: Удаление долга", "Eliminate dead code and conflicting legacy workarounds cleanly."),
+        ),
+        TalentTier(
+            level = 25,
+            left = TalentOption("Permanent Metamorphosis", "Вечный Metamorphosis", "Operate at senior staff-engineer caliber across frontend and backend."),
+            right = TalentOption("Sunder -30s Recovery", "Sunder: Восстановление", "Diagnose crashes and regressions down to exact root causes."),
+        ),
+    )
+
     private val GENERIC_TREE = listOf(
         TalentTier(
             level = 10,
@@ -153,6 +222,9 @@ object AgentTalents {
     fun treeFor(kind: SpecialHeroKind): List<TalentTier> = when (kind) {
         SpecialHeroKind.MORPHLING -> MORPHLING_TREE
         SpecialHeroKind.ANTI_MAGE -> ANTI_MAGE_TREE
+        SpecialHeroKind.PHANTOM_LANCER -> PHANTOM_LANCER_TREE
+        SpecialHeroKind.TINKER -> TINKER_TREE
+        SpecialHeroKind.TERRORBLADE -> TERRORBLADE_TREE
         SpecialHeroKind.NONE -> GENERIC_TREE
     }
 
