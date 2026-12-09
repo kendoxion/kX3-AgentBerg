@@ -67,7 +67,7 @@ describe("routing", () => {
   it("routes coding queries to reasoning models first under kx3/auto", () => {
     const chain = resolveRouteChain(BASE_ENV, "kx3/auto", "Refactor this Kotlin coroutine architecture");
     expect(chain[0]?.provider).toBe("gemini");
-    expect(chain[0]?.model).toBe("gemini-2.5-pro");
+    expect(chain[0]?.model).toBe("gemini-3.8-flash");
   });
 });
 

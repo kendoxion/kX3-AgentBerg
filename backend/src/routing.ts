@@ -74,22 +74,31 @@ const CATALOG: ModelDescriptor[] = [
     tier: "reasoning",
   },
   {
-    id: "gemini/gemini-2.5-flash",
+    id: "gemini/gemini-3.8-flash",
     object: "model",
     owned_by: "google",
     provider: "gemini",
-    upstream_model: "gemini-2.5-flash",
-    capabilities: { vision: true, reasoning: true, web_search: false, citations: false },
-    tier: "fast",
-  },
-  {
-    id: "gemini/gemini-2.5-pro",
-    object: "model",
-    owned_by: "google",
-    provider: "gemini",
-    upstream_model: "gemini-2.5-pro",
+    upstream_model: "gemini-3.8-flash",
     capabilities: { vision: true, reasoning: true, web_search: false, citations: false },
     tier: "reasoning",
+  },
+  {
+    id: "gemini/gemini-3.5-flash",
+    object: "model",
+    owned_by: "google",
+    provider: "gemini",
+    upstream_model: "gemini-3.5-flash",
+    capabilities: { vision: true, reasoning: true, web_search: false, citations: false },
+    tier: "balanced",
+  },
+  {
+    id: "gemini/gemini-3.5-flash-lite",
+    object: "model",
+    owned_by: "google",
+    provider: "gemini",
+    upstream_model: "gemini-3.5-flash-lite",
+    capabilities: { vision: true, reasoning: false, web_search: false, citations: false },
+    tier: "fast",
   },
   {
     id: "openrouter/auto",
@@ -202,11 +211,12 @@ export function resolveRouteChain(
       pushUnique(buildTarget(env, "perplexity", "sonar-pro"));
       pushUnique(buildTarget(env, "perplexity", "sonar"));
     } else if (REASONING_HINT.test(lastUserText)) {
-      pushUnique(buildTarget(env, "gemini", "gemini-2.5-pro"));
+      pushUnique(buildTarget(env, "gemini", "gemini-3.8-flash"));
       pushUnique(buildTarget(env, "openai", "o4-mini"));
       pushUnique(buildTarget(env, "perplexity", "sonar-reasoning-pro"));
     }
-    pushUnique(buildTarget(env, "gemini", "gemini-2.5-flash"));
+    pushUnique(buildTarget(env, "gemini", "gemini-3.5-flash"));
+    pushUnique(buildTarget(env, "gemini", "gemini-3.5-flash-lite"));
     pushUnique(buildTarget(env, "openai", "gpt-4.1-mini"));
     pushUnique(buildTarget(env, "perplexity", "sonar"));
     pushUnique(buildTarget(env, "openrouter", "openrouter/auto"));
@@ -233,7 +243,8 @@ export function resolveRouteChain(
 
   // Automatic failover chain on 429 / 5xx
   pushUnique(buildTarget(env, "openrouter", "openrouter/auto"));
-  pushUnique(buildTarget(env, "gemini", "gemini-2.5-flash"));
+  pushUnique(buildTarget(env, "gemini", "gemini-3.5-flash"));
+  pushUnique(buildTarget(env, "gemini", "gemini-3.5-flash-lite"));
   pushUnique(buildTarget(env, "openai", "gpt-4.1-mini"));
   pushUnique(buildTarget(env, "perplexity", "sonar"));
   return candidates;
