@@ -16,6 +16,7 @@ import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.roundedfilled.Check_circle
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.ui.avatar.AgentLook
+import com.kendoxion.kx3ag.ui.avatar.AgentNameText
 import com.kendoxion.kx3ag.ui.components.AgentAvatar
 
 @Composable
@@ -36,7 +37,7 @@ internal fun AgentList(agents: List<AgentProfile>, selectedId: String?, onPick: 
                     null
                 },
             ) {
-                Text(agent.name, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                AgentNameText(agent, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, showSpecialBadge = agent.isMorphling)
             }
         }
     }

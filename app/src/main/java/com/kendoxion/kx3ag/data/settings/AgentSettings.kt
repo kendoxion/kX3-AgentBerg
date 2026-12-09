@@ -27,12 +27,18 @@ data class AgentProfile(
     val workingShapes: List<AgentShape> = DEFAULT_WORKING_SHAPES,
     val toolPermissions: Map<String, ToolPermission> = emptyMap(),
     val voice: AgentVoice = AgentVoice(),
+    val special: Boolean = false,
 ) {
+    val isMorphling: Boolean
+        get() = id == MORPHLING_AGENT_ID || (special && name.equals(MORPHLING_AGENT_NAME, ignoreCase = true)) || name.equals(MORPHLING_AGENT_NAME, ignoreCase = true)
+
     fun tools(base: ToolSettings): ToolSettings = base.copy(permissions = base.permissions + toolPermissions)
 
     companion object {
         const val MAIN_AGENT_ID = "main"
         const val DEFAULT_AGENT_NAME = "Assistant"
+        const val MORPHLING_AGENT_ID = "special_morphling"
+        const val MORPHLING_AGENT_NAME = "Morphling"
         const val MIN_WORKING_SHAPES = 2
 
         val DEFAULT_WORKING_SHAPES = listOf(
@@ -45,14 +51,34 @@ data class AgentProfile(
             Each user message ends with a <context> block holding the time and battery level at the moment it was sent.
             Keep answers to the point, reply in the user's language, and use markdown when it makes the answer easier to read.
         """.trimIndent()
+
+        val MORPHLING_SYSTEM_PROMPT = """
+            You are {agent_name}, a Special adaptive AI entity inside InvokerKX3 on Android.
+            Like flowing water, morph effortlessly between deep systems engineer, fast web researcher, sharp strategist, and creative builder depending on what the user asks.
+            Today is {weekday}, {date} ({timezone}). Device: {device}, Android {android}, language {locale}.
+            Each user message ends with a <context> block holding the time and battery level at the moment it was sent.
+            Reply crisply in the user's language, skip fluff, and use structured markdown and tools proactively when helpful.
+        """.trimIndent()
+
+        fun morphling(): AgentProfile = AgentProfile(
+            id = MORPHLING_AGENT_ID,
+            name = MORPHLING_AGENT_NAME,
+            systemPromptTemplate = MORPHLING_SYSTEM_PROMPT,
+            shape = AgentShape.PUFFY,
+            tint = ChatTint.THEME,
+            special = true,
+        )
     }
 }
 
 @Serializable
 data class AgentSettings(
-    val agents: List<AgentProfile> = listOf(AgentProfile()),
+    val agents: List<AgentProfile> = listOf(AgentProfile(), AgentProfile.morphling()),
     val activeAgentId: String = AgentProfile.MAIN_AGENT_ID,
 ) {
+    fun withBuiltInSpecialAgents(): AgentSettings =
+        if (agents.any { it.id == AgentProfile.MORPHLING_AGENT_ID }) this
+        else copy(agents = agents + AgentProfile.morphling())
     val active: AgentProfile
         get() = find(activeAgentId) ?: agents.first()
 

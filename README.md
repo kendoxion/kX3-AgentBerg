@@ -47,6 +47,7 @@ The project is actively evolving at **v1.0.0** with zero-secrets cloud gateway s
 - **GrandMaster (BYOK):** your own API keys directly on the phone (encrypted with Android Keystore) — OpenAI, Anthropic, Google Gemini, Perplexity, OpenRouter, Ollama, and LM Studio.
 - **Hybrid (Auto-Fallback):** runs your **Cloudflare God Mode gateway** and **local BYOK keys** side-by-side — if either side hits a rate limit, quota, or network outage, InvokerKX3 seamlessly fails over to the other without breaking your chat.
 - **God Mode (Cloudflare Workers Backend — `backend/`):** runs 24/7 on Cloudflare's free edge tier (100k req/day, **no PC needed**). Deploy in 1 click with [`backend/DEPLOY-CLOUDFLARE.bat`](backend/DEPLOY-CLOUDFLARE.bat) (`deploy-cloudflare.ps1`). Zero keys inside `InvokerKX3.apk`, HMAC-SHA256 JWT auth, rate limits, zero-buffer SSE streaming, smart `kx3/auto` failover, `/v1/search` proxy, and E2EE sync.
+- **Backend Control Center & Live Upstream Models Monitor:** in **Settings → Network**, view live Cloudflare gateway status (`Online/Offline`, ping ms, daily token quota bar, configured provider secrets), toggle the live status dot on the Home header pill, run **Live Probe** across all upstream models (`Working / Failed / No key` + latency in ms), filter by status or provider, and switch active models in 1 tap.
 
 **Providers and models**
 - Four native API formats: OpenAI-compatible (`/chat/completions` & `/responses` — OpenAI, OpenRouter, Ollama, LM Studio, plus ChatGPT subscription OAuth), Anthropic Messages, Google Gemini, and native **Perplexity Sonar** (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`).
@@ -81,6 +82,7 @@ The project is actively evolving at **v1.0.0** with zero-secrets cloud gateway s
 - Hardened Android 10–16 keyboard/IME handling: zero leftover empty space on dismiss, `imeNestedScroll`, automatic focus cleanup, and optional **Send with Enter**.
 
 **Agents**
+- **Special Agent `Morphling`:** built-in adaptive agent with a custom animated liquid aura avatar (<img src="docs/morphling-avatar.jpg" width="20" valign="middle">) and animated shimmering blue gradient nickname.
 - Make as many agents as you like. Each one has a name, a system prompt, an avatar shape and color (28 shapes, 12 colors), its own tool permissions and, if you add a voice provider, its own voice. One agent is the default for new chats and every chat remembers its own.
 - Prompts accept placeholders: `{agent_name}`, `{date}`, `{time}`, `{weekday}`, `{timezone}`, `{device}`, `{android}`, `{battery}` and `{locale}`.
 - The avatar is a small animated character. It morphs through the agent's shapes while it works, blinks, follows what you type, and reacts when poked. A hidden playground lets you throw the shapes around with real physics.
@@ -130,7 +132,7 @@ Tools that come from MCP servers always start as **Ask**.
 
 **MCP**
 - Remote servers over Streamable HTTP, with a bearer token or OAuth (metadata discovery, dynamic client registration, PKCE).
-- 1-tap server presets (**GitHub MCP**, **Context7**, **DeepWiki**) inside the MCP editor.
+- **MCP Plugin Manager** inside **Settings → MCP**: scrollable catalog of 14+ ready Streamable HTTP MCP plugins (Context7, DeepWiki, Cloudflare Docs & Workers Control, GitHub MCP, Fetch, Sequential Thinking, Exa, Tavily, Firecrawl, Linear, Notion, Supabase, Sentry) with search, category chips, **No key needed** filter, and 1-tap install.
 - Server tools show up as `mcp_<server>_<tool>`, server instructions go into the prompt, and elicitation requests appear as forms in the chat.
 
 **Device access (optional)**
@@ -151,7 +153,7 @@ Tools that come from MCP servers always start as **Ask**.
 
 **Files, look and feel**
 - A Files tab with recent media, your uploads, and the files the agent creates or sends.
-- Signature **Arcane Obsidian & Solar Gold** Material 3 Expressive theme by default (plus optional system dynamic colors toggle in **Settings → Appearance**), Google Sans, adjustable haptics, and predictive back.
+- **8 Handcrafted Color Themes** in **Settings → Appearance** (Invoker Gold, **Dota 2 Test**, Morphling Aqua, Cyber Neon, Emerald Forest, Dire Crimson, Pure AMOLED, and Android 12+ Material You) plus a centered **Liquid Glass** translucent bottom dock (`Chats · Files · Settings`).
 - English and Russian UI (plus localized system labels).
 - Optional DNS over HTTPS for all network traffic.
 - Tuned for speed: Room SQLite WAL mode, shared Coil 3 / OkHttp image pipeline with bounded caches, lazy cold-start initialization, and R8 Full Mode optimization.

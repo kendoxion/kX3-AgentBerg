@@ -8,7 +8,7 @@ import {
   verifyJwt,
 } from "./crypto.js";
 import { checkDailyQuota, checkRateLimit, recordUsage } from "./ratelimit.js";
-import { availableModels, resolveRouteChain } from "./routing.js";
+import { availableModels, catalogModels, hasProviderKey, resolveRouteChain, targetForDescriptor } from "./routing.js";
 import type { AuthClaims, GatewayEnv, SearchResultItem } from "./types.js";
 
 type Variables = {
@@ -304,6 +304,143 @@ export function createApp() {
   app.get("/v1/models", (c) => {
     const models = availableModels(c.env);
     return c.json({ object: "list", data: models });
+  });
+
+  // Full Backend Control Center status: provider configuration, quotas, and catalog overview
+  app.get("/v1/status", async (c) => {
+    const auth = c.get("auth");
+    const quota = await checkDailyQuota(c.env.DB, auth.sub, auth.dailyQuota);
+    const providers: Record<string, boolean> = {
+      gemini: Boolean(c.env.GEMINI_API_KEY),
+      perplexity: Boolean(c.env.PERPLEXITY_API_KEY),
+      openai: Boolean(c.env.OPENAI_API_KEY),
+      anthropic: Boolean(c.env.ANTHROPIC_API_KEY),
+      openrouter: Boolean(c.env.OPENROUTER_API_KEY),
+      tavily: Boolean(c.env.TAVILY_API_KEY),
+      brave: Boolean(c.env.BRAVE_API_KEY),
+      elevenlabs: Boolean(c.env.ELEVENLABS_API_KEY),
+    };
+    const models = catalogModels().map((m) => {
+      const configured = hasProviderKey(c.env, m.provider);
+      return {
+        id: m.id,
+        provider: m.provider,
+        upstream_model: m.upstream_model,
+        tier: m.tier,
+        configured,
+        status: configured ? "ready" : "unconfigured",
+        http_status: null as number | null,
+        latency_ms: null as number | null,
+        error: configured ? null : "API key secret not configured on Worker",
+      };
+    });
+    return c.json({
+      online: true,
+      service: "kx3ag-gateway",
+      version: c.env.APP_LATEST_VERSION ?? "1.0.2",
+      timestamp: Date.now(),
+      user: {
+        id: auth.sub,
+        label: auth.label,
+        rpm_limit: auth.rpm,
+        daily_token_quota: auth.dailyQuota,
+        daily_tokens_used: quota.used,
+      },
+      providers,
+      models,
+    });
+  });
+
+  // Active live probe of every upstream model (returns working / failed / unconfigured + latency_ms)
+  app.post("/v1/models/probe", async (c) => {
+    const startedAll = Date.now();
+    const descriptors = catalogModels();
+    const results = await Promise.all(
+      descriptors.map(async (m) => {
+        const target = targetForDescriptor(c.env, m);
+        if (!target) {
+          return {
+            id: m.id,
+            provider: m.provider,
+            upstream_model: m.upstream_model,
+            tier: m.tier,
+            configured: false,
+            status: "unconfigured",
+            http_status: null as number | null,
+            latency_ms: null as number | null,
+            error: "No API key secret configured",
+          };
+        }
+        const t0 = Date.now();
+        try {
+          const res = await fetch(target.url, {
+            method: "POST",
+            signal: AbortSignal.timeout(15000),
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${target.apiKey}`,
+              ...(target.extraHeaders ?? {}),
+            },
+            body: JSON.stringify({
+              model: target.model,
+              messages: [{ role: "user", content: "hi" }],
+              max_tokens: 1,
+              stream: false,
+            }),
+          });
+          const latency = Date.now() - t0;
+          if (res.ok) {
+            return {
+              id: m.id,
+              provider: m.provider,
+              upstream_model: m.upstream_model,
+              tier: m.tier,
+              configured: true,
+              status: "working",
+              http_status: res.status,
+              latency_ms: latency,
+              error: null as string | null,
+            };
+          }
+          const bodyText = await res.text().catch(() => "");
+          const cleanErr = bodyText.replace(/\s+/g, " ").trim().slice(0, 140) || `HTTP ${res.status}`;
+          return {
+            id: m.id,
+            provider: m.provider,
+            upstream_model: m.upstream_model,
+            tier: m.tier,
+            configured: true,
+            status: "failed",
+            http_status: res.status,
+            latency_ms: latency,
+            error: cleanErr,
+          };
+        } catch (err) {
+          return {
+            id: m.id,
+            provider: m.provider,
+            upstream_model: m.upstream_model,
+            tier: m.tier,
+            configured: true,
+            status: "failed",
+            http_status: null as number | null,
+            latency_ms: Date.now() - t0,
+            error: err instanceof Error ? err.message.slice(0, 120) : "Probe request failed",
+          };
+        }
+      }),
+    );
+
+    const workingCount = results.filter((r) => r.status === "working").length;
+    const failedCount = results.filter((r) => r.status === "failed").length;
+    logJson("models.probe", { total: results.length, workingCount, failedCount, durationMs: Date.now() - startedAll });
+    return c.json({
+      probed_at: Date.now(),
+      duration_ms: Date.now() - startedAll,
+      working_count: workingCount,
+      failed_count: failedCount,
+      models: results,
+    });
   });
 
   // Zero-buffer SSE streaming chat completions proxy with smart routing + failover

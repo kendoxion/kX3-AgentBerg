@@ -149,7 +149,7 @@ fun MainScreen(
                         haptics.tap()
                         if (hasProvider) onOpenChat(null) else open(MainTab.SETTINGS)
                     },
-                    modifier = Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(end = 16.dp, bottom = 16.dp),
+                    modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),
                 )
             }
         }

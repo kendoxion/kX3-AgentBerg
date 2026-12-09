@@ -131,4 +131,53 @@ describe("gateway HTTP routes", () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(res.headers.get("X-Kx3-Provider")).toBe("gemini");
   });
+
+  it("reports backend status and live upstream model probe results", async () => {
+    const app = createApp();
+    const statusRes = await app.fetch(
+      new Request("http://localhost/v1/status", {
+        headers: { Authorization: `Bearer ${BASE_ENV.ADMIN_TOKEN}` },
+      }),
+      BASE_ENV,
+      fakeCtx,
+    );
+    expect(statusRes.status).toBe(200);
+    const statusBody = (await statusRes.json()) as {
+      online: boolean;
+      providers: Record<string, boolean>;
+      models: Array<{ id: string; status: string }>;
+    };
+    expect(statusBody.online).toBe(true);
+    expect(statusBody.providers.gemini).toBe(true);
+    expect(statusBody.providers.openrouter).toBe(false);
+    expect(statusBody.models.some((m) => m.id === "gemini/gemini-3.8-flash" && m.status === "ready")).toBe(true);
+    expect(statusBody.models.some((m) => m.id === "openrouter/auto" && m.status === "unconfigured")).toBe(true);
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input.toString();
+      if (url.includes("generativelanguage")) {
+        return new Response(JSON.stringify({ choices: [{ message: { content: "ok" } }] }), { status: 200 });
+      }
+      return new Response("upstream error", { status: 503 });
+    });
+
+    const probeRes = await app.fetch(
+      new Request("http://localhost/v1/models/probe", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${BASE_ENV.ADMIN_TOKEN}` },
+      }),
+      BASE_ENV,
+      fakeCtx,
+    );
+    expect(probeRes.status).toBe(200);
+    const probeBody = (await probeRes.json()) as {
+      working_count: number;
+      failed_count: number;
+      models: Array<{ id: string; status: string }>;
+    };
+    expect(probeBody.working_count).toBe(3); // 3 gemini models
+    expect(probeBody.failed_count).toBeGreaterThan(0);
+    expect(probeBody.models.find((m) => m.id === "gemini/gemini-3.8-flash")?.status).toBe("working");
+    expect(probeBody.models.find((m) => m.id === "openrouter/auto")?.status).toBe("unconfigured");
+  });
 });

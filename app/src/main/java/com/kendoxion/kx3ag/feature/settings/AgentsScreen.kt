@@ -26,6 +26,7 @@ import com.composables.icons.materialsymbols.rounded.Add
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.ui.avatar.AgentLook
+import com.kendoxion.kx3ag.ui.avatar.AgentNameText
 import com.kendoxion.kx3ag.ui.components.AgentAvatar
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
 import com.kendoxion.kx3ag.ui.components.ShapeBadge
@@ -71,7 +72,7 @@ fun AgentsScreen(onBack: () -> Unit, onEditAgent: (agentId: String?) -> Unit) {
                             modifier = Modifier.semantics { contentDescription = useForNewChats },
                         )
                     },
-                ) { Text(agent.name, style = MaterialTheme.typography.titleMediumEmphasized) }
+                ) { AgentNameText(agent, style = MaterialTheme.typography.titleMediumEmphasized, showSpecialBadge = agent.isMorphling) }
             }
             item(key = "add-agent") {
                 SegmentedListItem(

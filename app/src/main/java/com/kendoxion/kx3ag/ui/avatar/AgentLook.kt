@@ -18,9 +18,10 @@ data class AgentLook(
     val shape: AgentShape = AgentShape.CIRCLE,
     val tint: ChatTint = ChatTint.THEME,
     val workingShapes: List<AgentShape> = AgentProfile.DEFAULT_WORKING_SHAPES,
+    val isMorphling: Boolean = false,
 ) {
     companion object {
-        fun of(agent: AgentProfile) = AgentLook(agent.shape, agent.tint, agent.workingShapes)
+        fun of(agent: AgentProfile) = AgentLook(agent.shape, agent.tint, agent.workingShapes, agent.isMorphling)
     }
 }
 

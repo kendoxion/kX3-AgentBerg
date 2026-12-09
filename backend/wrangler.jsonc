@@ -17,7 +17,7 @@
     }
   },
   "vars": {
-    "APP_LATEST_VERSION": "1.0.1",
+    "APP_LATEST_VERSION": "1.0.2",
     "APP_RELEASE_URL": "https://github.com/kendoxion/kX3-AgentBerg/releases/latest",
     "DEFAULT_RPM_LIMIT": "60",
     "DEFAULT_DAILY_TOKEN_QUOTA": "500000"
@@ -26,13 +26,13 @@
     {
       "binding": "DB",
       "database_name": "kx3ag-gateway-db",
-      "database_id": "00000000-0000-0000-0000-000000000000"
+      "database_id": "84230073-7c2f-402d-866d-d63375509479"
     }
   ],
   "kv_namespaces": [
     {
       "binding": "RATE_LIMIT_KV",
-      "id": "00000000000000000000000000000000"
+      "id": "d4b3d7a9645743fe84eb272910116a88"
     }
   ]
 }

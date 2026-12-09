@@ -48,6 +48,46 @@ data class CloudSyncSnapshot(
     @SerialName("updated_at") val updatedAt: Long = 0L,
 )
 
+@Serializable
+data class GatewayHealth(
+    val status: String = "",
+    val service: String = "",
+    val version: String = "",
+)
+
+@Serializable
+data class UpstreamModelHealth(
+    val id: String,
+    val provider: String,
+    @SerialName("upstream_model") val upstreamModel: String = "",
+    val tier: String = "",
+    val configured: Boolean = false,
+    val status: String = "unconfigured", // "ready" | "working" | "failed" | "unconfigured"
+    @SerialName("http_status") val httpStatus: Int? = null,
+    @SerialName("latency_ms") val latencyMs: Long? = null,
+    val error: String? = null,
+)
+
+@Serializable
+data class GatewayStatusReport(
+    val online: Boolean = false,
+    val service: String = "",
+    val version: String = "",
+    val timestamp: Long = 0L,
+    val user: GatewayUser = GatewayUser(),
+    val providers: Map<String, Boolean> = emptyMap(),
+    val models: List<UpstreamModelHealth> = emptyList(),
+)
+
+@Serializable
+data class GatewayProbeReport(
+    @SerialName("probed_at") val probedAt: Long = 0L,
+    @SerialName("duration_ms") val durationMs: Long = 0L,
+    @SerialName("working_count") val workingCount: Int = 0,
+    @SerialName("failed_count") val failedCount: Int = 0,
+    val models: List<UpstreamModelHealth> = emptyList(),
+)
+
 class Kx3GatewayClient(private val http: HttpClientProvider) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
@@ -105,6 +145,39 @@ class Kx3GatewayClient(private val http: HttpClientProvider) {
             .build()
         val text = executeJson(request)
         parse(SyncDownloadResponse.serializer(), text).snapshot
+    }
+
+    suspend fun pingHealth(baseUrl: String): Pair<GatewayHealth, Long>? = withContext(Dispatchers.IO) {
+        val cleanBase = runCatching { normalizeUrl(baseUrl) }.getOrNull() ?: return@withContext null
+        val t0 = System.currentTimeMillis()
+        runCatching {
+            val request = Request.Builder().url("$cleanBase/health").get().build()
+            val text = executeJson(request)
+            parse(GatewayHealth.serializer(), text) to (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+        }.getOrNull()
+    }
+
+    suspend fun fetchStatus(baseUrl: String, token: String): Pair<GatewayStatusReport, Long> = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeUrl(baseUrl)
+        val t0 = System.currentTimeMillis()
+        val request = Request.Builder()
+            .url("$cleanBase/v1/status")
+            .header("Authorization", "Bearer ${token.trim()}")
+            .get()
+            .build()
+        val text = executeJson(request)
+        parse(GatewayStatusReport.serializer(), text) to (System.currentTimeMillis() - t0).coerceAtLeast(1L)
+    }
+
+    suspend fun probeUpstreamModels(baseUrl: String, token: String): GatewayProbeReport = withContext(Dispatchers.IO) {
+        val cleanBase = normalizeUrl(baseUrl)
+        val request = Request.Builder()
+            .url("$cleanBase/v1/models/probe")
+            .header("Authorization", "Bearer ${token.trim()}")
+            .post("{}".toRequestBody(JSON_MEDIA_TYPE))
+            .build()
+        val text = executeJson(request)
+        parse(GatewayProbeReport.serializer(), text)
     }
 
     private fun executeJson(request: Request): String {

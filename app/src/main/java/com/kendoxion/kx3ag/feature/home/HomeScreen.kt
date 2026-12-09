@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
@@ -12,6 +13,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -89,10 +92,20 @@ fun HomeScreen(
     val context = LocalContext.current
     val container = (context.applicationContext as App).container
     val scope = rememberCoroutineScope()
-    val cloud by remember(container) { container.settings.settings.map { it.cloud } }
+    val cloudAndUi by remember(container) { container.settings.settings.map { it.cloud to it.ui.showBackendStatus } }
         .collectAsStateWithLifecycle(initialValue = null)
+    val cloud = cloudAndUi?.first
+    val showBackendStatus = cloudAndUi?.second ?: true
     val activeEngineMode = cloud?.effectiveMode ?: EngineMode.GRANDMASTER
     val isCloudConnected = cloud?.isConnected == true
+    var backendOnline by remember { mutableStateOf<Boolean?>(null) }
+    LaunchedEffect(cloud?.normalizedBaseUrl, showBackendStatus, isCloudConnected) {
+        if (!showBackendStatus || !isCloudConnected || cloud == null) {
+            backendOnline = null
+        } else {
+            backendOnline = runCatching { container.gateway.pingHealth(cloud.normalizedBaseUrl) != null }.getOrDefault(false)
+        }
+    }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.import { context.contentResolver.openInputStream(uri) }
     }
@@ -153,17 +166,23 @@ fun HomeScreen(
                             Text(stringResource(R.string.home_empty_trash))
                         }
                     } else if (collection == null) {
-                        EngineModePill(
-                            mode = activeEngineMode,
-                            onClick = { pickingEngineMode = true },
-                            modifier = Modifier.padding(end = 4.dp),
-                        )
-                        BarAction(MaterialSymbols.Rounded.Download, R.string.home_import) { importPicker.launch(arrayOf("*/*")) }
-                        if (state.hasProvider) DefaultAgentButton(
-                            look = AgentLook.of(state.agents.active),
-                            onClick = { pickingModel = true },
-                            modifier = Modifier.padding(end = 8.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(end = 6.dp),
+                        ) {
+                            EngineModePill(
+                                mode = activeEngineMode,
+                                showStatusDot = showBackendStatus && isCloudConnected,
+                                isOnline = backendOnline,
+                                onClick = { pickingEngineMode = true },
+                            )
+                            BarAction(MaterialSymbols.Rounded.Download, R.string.home_import) { importPicker.launch(arrayOf("*/*")) }
+                            if (state.hasProvider) DefaultAgentButton(
+                                look = AgentLook.of(state.agents.active),
+                                onClick = { pickingModel = true },
+                            )
+                        }
                     }
                 },
                 scrollBehavior = topBarScroll,
@@ -257,6 +276,8 @@ private fun android.content.Context.shareArchive(file: com.kendoxion.kx3ag.data.
 @Composable
 private fun EngineModePill(
     mode: EngineMode,
+    showStatusDot: Boolean,
+    isOnline: Boolean?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -296,8 +317,21 @@ private fun EngineModePill(
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
         ) {
+            if (showStatusDot) {
+                val dotColor = when (isOnline) {
+                    true -> Color(0xFF3CE87B)
+                    false -> Color(0xFFFF6154)
+                    null -> Color(0xFFF5B841)
+                }
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(dotColor),
+                )
+            }
             Icon(
                 imageVector = icon,
                 contentDescription = null,

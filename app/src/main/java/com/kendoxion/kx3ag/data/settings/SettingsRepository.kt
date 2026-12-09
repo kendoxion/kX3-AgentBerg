@@ -231,9 +231,12 @@ class SettingsRepository(
 
     private fun decodeAgents(prefs: Preferences): AgentSettings {
         val stored = prefs[Keys.AGENTS]
-        if (stored != null) return decodeOrDefault(stored, AgentSettings.serializer(), AgentSettings()).takeIf { it.agents.isNotEmpty() } ?: AgentSettings()
-        val legacy = prefs[Keys.LEGACY_AGENT] ?: return AgentSettings()
-        return decodeOrDefault(legacy, LegacyAgentProfile.serializer(), LegacyAgentProfile()).toAgents()
+        if (stored != null) {
+            return (decodeOrDefault(stored, AgentSettings.serializer(), AgentSettings()).takeIf { it.agents.isNotEmpty() } ?: AgentSettings())
+                .withBuiltInSpecialAgents()
+        }
+        val legacy = prefs[Keys.LEGACY_AGENT] ?: return AgentSettings().withBuiltInSpecialAgents()
+        return decodeOrDefault(legacy, LegacyAgentProfile.serializer(), LegacyAgentProfile()).toAgents().withBuiltInSpecialAgents()
     }
 
     private fun decodeTools(encrypted: String?): ToolSettings {

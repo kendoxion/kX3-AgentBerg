@@ -2,17 +2,26 @@ package com.kendoxion.kx3ag.feature.settings
 
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -24,9 +33,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -40,22 +52,30 @@ import com.composables.icons.materialsymbols.rounded.Bolt
 import com.composables.icons.materialsymbols.rounded.Dns
 import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
+import com.composables.icons.materialsymbols.rounded.Network_check
 import com.composables.icons.materialsymbols.rounded.Search
+import com.composables.icons.materialsymbols.rounded.Sync
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.CloudBackendSettings
 import com.kendoxion.kx3ag.data.settings.EngineMode
 import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
 import com.kendoxion.kx3ag.data.settings.ModeSwitchResult
+import com.kendoxion.kx3ag.data.settings.ModelSelection
 import com.kendoxion.kx3ag.data.settings.NetworkSettings
 import com.kendoxion.kx3ag.data.settings.SearchBackend
 import com.kendoxion.kx3ag.net.DohUrl
+import com.kendoxion.kx3ag.net.GatewayStatusReport
 import com.kendoxion.kx3ag.net.Kx3GatewayClient
+import com.kendoxion.kx3ag.net.UpstreamModelHealth
 import com.kendoxion.kx3ag.ui.components.FormField
 import com.kendoxion.kx3ag.ui.components.SaveAction
 import com.kendoxion.kx3ag.ui.components.SectionHeader
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
 import kotlinx.coroutines.launch
+import java.text.NumberFormat
+
+private enum class UpstreamStatusFilter { ALL, WORKING, FAILED, UNCONFIGURED }
 
 @Composable
 fun NetworkSettingsScreen(onBack: () -> Unit) {
@@ -65,14 +85,90 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
     var network by remember { mutableStateOf<NetworkSettings?>(null) }
     var saved by remember { mutableStateOf<NetworkSettings?>(null) }
     var cloud by remember { mutableStateOf(CloudBackendSettings()) }
+    var showBackendStatus by remember { mutableStateOf(true) }
     var accessKeyInput by remember { mutableStateOf("") }
     var connecting by remember { mutableStateOf(false) }
+
+    // Live Backend Control Center state
+    var statusReport by remember { mutableStateOf<GatewayStatusReport?>(null) }
+    var gatewayLatencyMs by remember { mutableStateOf<Long?>(null) }
+    var statusError by remember { mutableStateOf<String?>(null) }
+    var upstreamModels by remember { mutableStateOf<List<UpstreamModelHealth>>(emptyList()) }
+    var loadingStatus by remember { mutableStateOf(false) }
+    var probingModels by remember { mutableStateOf(false) }
+    var statusFilter by rememberSaveable { mutableStateOf(UpstreamStatusFilter.ALL) }
+    var providerFilter by rememberSaveable { mutableStateOf("all") }
+
+    val refreshStatus: () -> Unit = {
+        val currentCloud = cloud
+        if (currentCloud.isConnected && !loadingStatus) {
+            loadingStatus = true
+            statusError = null
+            scope.launch {
+                runCatching {
+                    container.gateway.fetchStatus(currentCloud.normalizedBaseUrl, currentCloud.accessToken)
+                }.onSuccess { (report, latency) ->
+                    statusReport = report
+                    gatewayLatencyMs = latency
+                    if (upstreamModels.isEmpty() || upstreamModels.all { it.status == "ready" || it.status == "unconfigured" }) {
+                        upstreamModels = report.models
+                    }
+                    cloud = cloud.copy(
+                        dailyTokensUsed = report.user.dailyTokensUsed,
+                        dailyTokenQuota = report.user.dailyTokenQuota,
+                        rpmLimit = report.user.rpmLimit,
+                    )
+                }.onFailure { err ->
+                    statusError = err.message ?: "Offline"
+                }
+                loadingStatus = false
+            }
+        }
+    }
+
+    val runLiveProbe: () -> Unit = {
+        val currentCloud = cloud
+        if (currentCloud.isConnected && !probingModels) {
+            probingModels = true
+            statusError = null
+            scope.launch {
+                runCatching {
+                    container.gateway.probeUpstreamModels(currentCloud.normalizedBaseUrl, currentCloud.accessToken)
+                }.onSuccess { probe ->
+                    upstreamModels = probe.models
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.backend_probe_done_toast, probe.workingCount, probe.failedCount),
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }.onFailure { err ->
+                    statusError = err.message ?: "Probe failed"
+                    Toast.makeText(context, statusError, Toast.LENGTH_LONG).show()
+                }
+                probingModels = false
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         val current = container.settings.current()
         saved = current.network
         network = current.network
         cloud = current.cloud
+        showBackendStatus = current.ui.showBackendStatus
+        if (current.cloud.isConnected) {
+            loadingStatus = true
+            runCatching {
+                container.gateway.fetchStatus(current.cloud.normalizedBaseUrl, current.cloud.accessToken)
+            }.onSuccess { (report, latency) ->
+                statusReport = report
+                gatewayLatencyMs = latency
+                upstreamModels = report.models
+            }.onFailure { err ->
+                statusError = err.message ?: "Offline"
+            }
+            loadingStatus = false
+        }
     }
 
     val save = network?.let { current ->
@@ -139,6 +235,14 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                     }
                     cloud = updated
                     accessKeyInput = ""
+                    runCatching {
+                        container.gateway.fetchStatus(updated.normalizedBaseUrl, updated.accessToken)
+                    }.onSuccess { (report, latency) ->
+                        statusReport = report
+                        gatewayLatencyMs = latency
+                        upstreamModels = report.models
+                        statusError = null
+                    }
                 }.onSuccess {
                     Toast.makeText(context, context.getString(R.string.cloud_backend_connected_toast), Toast.LENGTH_SHORT).show()
                 }.onFailure { err ->
@@ -167,6 +271,10 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
             container.settings.deleteProvider(CloudBackendSettings.MANAGED_PROVIDER_ID)
             EngineModeSwitcher.switchTo(container.settings, EngineMode.GRANDMASTER)
             cloud = cloud.copy(mode = EngineMode.GRANDMASTER, enabled = false, accessToken = "", refreshToken = "", userLabel = "")
+            statusReport = null
+            upstreamModels = emptyList()
+            gatewayLatencyMs = null
+            statusError = null
             Toast.makeText(context, context.getString(R.string.cloud_backend_disconnected_toast), Toast.LENGTH_SHORT).show()
         }
     }
@@ -186,6 +294,19 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
             )
 
             CardGroup {
+                card { shape ->
+                    SwitchCard(
+                        icon = MaterialSymbols.Rounded.Network_check,
+                        title = stringResource(R.string.appearance_show_backend_status),
+                        summary = stringResource(R.string.appearance_show_backend_status_summary),
+                        checked = showBackendStatus,
+                        onCheckedChange = { enabled ->
+                            showBackendStatus = enabled
+                            scope.launch { container.settings.updateInterface { it.copy(showBackendStatus = enabled) } }
+                        },
+                        shape = shape,
+                    )
+                }
                 card { shape ->
                     SwitchCard(
                         icon = MaterialSymbols.Rounded.Autorenew,
@@ -293,6 +414,37 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
             }
             SectionCaption(stringResource(R.string.cloud_backend_hybrid_note), Modifier.padding(top = CAPTION_TOP))
 
+            // Full Backend Control Center & Upstream Models Monitor
+            if (cloud.isConnected) {
+                SectionHeader(stringResource(R.string.backend_control_section))
+                BackendControlCenterCard(
+                    report = statusReport,
+                    latencyMs = gatewayLatencyMs,
+                    error = statusError,
+                    loading = loadingStatus,
+                    probing = probingModels,
+                    models = upstreamModels,
+                    statusFilter = statusFilter,
+                    providerFilter = providerFilter,
+                    onStatusFilter = { statusFilter = it },
+                    onProviderFilter = { providerFilter = it },
+                    onRefresh = refreshStatus,
+                    onProbeAll = runLiveProbe,
+                    onSelectModel = { modelId ->
+                        scope.launch {
+                            container.settings.setActiveSelection(
+                                ModelSelection(CloudBackendSettings.MANAGED_PROVIDER_ID, modelId),
+                            )
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.backend_model_selected_toast, modelId),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        }
+                    },
+                )
+            }
+
             SectionHeader(stringResource(R.string.network_doh_title))
             CardGroup {
                 card { shape ->
@@ -325,6 +477,347 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                 }
             }
             SectionCaption(stringResource(R.string.network_doh_bootstrap_note), Modifier.padding(top = CAPTION_TOP))
+        }
+    }
+}
+
+@Composable
+private fun BackendControlCenterCard(
+    report: GatewayStatusReport?,
+    latencyMs: Long?,
+    error: String?,
+    loading: Boolean,
+    probing: Boolean,
+    models: List<UpstreamModelHealth>,
+    statusFilter: UpstreamStatusFilter,
+    providerFilter: String,
+    onStatusFilter: (UpstreamStatusFilter) -> Unit,
+    onProviderFilter: (String) -> Unit,
+    onRefresh: () -> Unit,
+    onProbeAll: () -> Unit,
+    onSelectModel: (String) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val isOnline = report?.online == true && error == null
+    val statusColor = when {
+        loading -> Color(0xFFF5B841)
+        isOnline -> Color(0xFF3CE87B)
+        else -> Color(0xFFFF6154)
+    }
+    val filteredModels = remember(models, statusFilter, providerFilter) {
+        models.filter { m ->
+            val stOk = when (statusFilter) {
+                UpstreamStatusFilter.ALL -> true
+                UpstreamStatusFilter.WORKING -> m.status == "working" || m.status == "ready"
+                UpstreamStatusFilter.FAILED -> m.status == "failed"
+                UpstreamStatusFilter.UNCONFIGURED -> m.status == "unconfigured"
+            }
+            val prOk = providerFilter == "all" || m.provider.equals(providerFilter, ignoreCase = true)
+            stOk && prOk
+        }
+    }
+    val providersAvailable = remember(models) {
+        listOf("all") + models.map { it.provider }.distinct()
+    }
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = colors.surfaceContainer,
+        border = BorderStroke(1.dp, statusColor.copy(alpha = 0.45f)),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            // Online header row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(statusColor))
+                    Column {
+                        Text(
+                            text = when {
+                                loading -> stringResource(R.string.backend_status_checking)
+                                isOnline -> stringResource(R.string.backend_status_online)
+                                else -> stringResource(R.string.backend_status_offline)
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = colors.onSurface,
+                        )
+                        val meta = when {
+                            error != null -> error
+                            report != null -> buildString {
+                                append("v${report.version}")
+                                latencyMs?.let { append(" · ${it} ms") }
+                                append(" · ${report.user.rpmLimit} RPM")
+                            }
+                            else -> ""
+                        }
+                        if (meta.isNotEmpty()) {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (error != null) colors.error else colors.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+                OutlinedButton(
+                    onClick = onRefresh,
+                    enabled = !loading && !probing,
+                    shape = CircleShape,
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Icon(MaterialSymbols.Rounded.Sync, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+            }
+
+            // Daily token quota progress bar
+            if (report != null && report.user.dailyTokenQuota > 0L) {
+                val frac = (report.user.dailyTokensUsed.toFloat() / report.user.dailyTokenQuota.toFloat()).coerceIn(0f, 1f)
+                val fmt = remember { NumberFormat.getIntegerInstance() }
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                        Text(
+                            text = stringResource(R.string.backend_quota_label),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                        )
+                        Text(
+                            text = "${fmt.format(report.user.dailyTokensUsed)} / ${fmt.format(report.user.dailyTokenQuota)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                            color = colors.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(CircleShape)
+                            .background(colors.surfaceContainerHighest),
+                    ) {
+                        if (frac > 0f) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth(frac)
+                                    .fillMaxHeight()
+                                    .clip(CircleShape)
+                                    .background(colors.primary),
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Configured provider secret pills
+            if (report != null && report.providers.isNotEmpty()) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    report.providers.forEach { (name, active) ->
+                        val chipColor = if (active) Color(0xFF3CE87B) else colors.onSurfaceVariant
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(chipColor.copy(alpha = if (active) 0.14f else 0.08f))
+                                .padding(horizontal = 9.dp, vertical = 4.dp),
+                        ) {
+                            Box(Modifier.size(6.dp).clip(CircleShape).background(chipColor))
+                            Text(
+                                text = name.replaceFirstChar { it.uppercase() },
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                color = if (active) colors.onSurface else colors.onSurfaceVariant,
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Live Probe button
+            Button(
+                onClick = onProbeAll,
+                enabled = !probing && !loading,
+                shape = CircleShape,
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(vertical = 11.dp),
+            ) {
+                if (probing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = colors.onPrimary,
+                    )
+                    Text(
+                        text = stringResource(R.string.backend_probing_models),
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                } else {
+                    Text(stringResource(R.string.backend_probe_all_button))
+                }
+            }
+
+            // Status filter row
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            ) {
+                FilterChip(
+                    selected = statusFilter == UpstreamStatusFilter.ALL,
+                    onClick = { onStatusFilter(UpstreamStatusFilter.ALL) },
+                    label = { Text(stringResource(R.string.backend_filter_all, models.size)) },
+                )
+                FilterChip(
+                    selected = statusFilter == UpstreamStatusFilter.WORKING,
+                    onClick = { onStatusFilter(UpstreamStatusFilter.WORKING) },
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.backend_filter_working,
+                                models.count { it.status == "working" || it.status == "ready" },
+                            ),
+                        )
+                    },
+                )
+                FilterChip(
+                    selected = statusFilter == UpstreamStatusFilter.FAILED,
+                    onClick = { onStatusFilter(UpstreamStatusFilter.FAILED) },
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.backend_filter_failed,
+                                models.count { it.status == "failed" },
+                            ),
+                        )
+                    },
+                )
+                FilterChip(
+                    selected = statusFilter == UpstreamStatusFilter.UNCONFIGURED,
+                    onClick = { onStatusFilter(UpstreamStatusFilter.UNCONFIGURED) },
+                    label = {
+                        Text(
+                            stringResource(
+                                R.string.backend_filter_unconfigured,
+                                models.count { it.status == "unconfigured" },
+                            ),
+                        )
+                    },
+                )
+            }
+
+            // Provider filter row
+            if (providersAvailable.size > 2) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                ) {
+                    providersAvailable.forEach { provider ->
+                        FilterChip(
+                            selected = providerFilter == provider,
+                            onClick = { onProviderFilter(provider) },
+                            label = {
+                                Text(
+                                    if (provider == "all") {
+                                        stringResource(R.string.backend_provider_all)
+                                    } else {
+                                        provider.replaceFirstChar { it.uppercase() }
+                                    },
+                                )
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Filtered upstream model rows
+            if (filteredModels.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.backend_models_empty_filter),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.onSurfaceVariant,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    filteredModels.forEach { model ->
+                        val dotColor = when (model.status) {
+                            "working" -> Color(0xFF3CE87B)
+                            "ready" -> Color(0xFF79D8F2)
+                            "failed" -> Color(0xFFFF6154)
+                            else -> colors.outline
+                        }
+                        val statusLabel = when (model.status) {
+                            "working" -> model.latencyMs?.let { "OK · ${it} ms" } ?: "OK"
+                            "ready" -> stringResource(R.string.backend_model_ready)
+                            "failed" -> model.error?.take(52) ?: "HTTP ${model.httpStatus ?: "err"}"
+                            else -> stringResource(R.string.backend_model_no_key)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(colors.surfaceContainerHigh.copy(alpha = 0.65f))
+                                .padding(horizontal = 10.dp, vertical = 9.dp),
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = model.id,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (model.configured) colors.onSurface else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${model.provider} · $statusLabel",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                    color = if (model.status == "failed") colors.error else colors.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            if (model.status == "working" || model.status == "ready") {
+                                Surface(
+                                    onClick = { onSelectModel(model.id) },
+                                    shape = CircleShape,
+                                    color = colors.primaryContainer,
+                                    contentColor = colors.onPrimaryContainer,
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.backend_model_use_btn),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -371,7 +864,7 @@ private fun ModeSegmentButton(
     label: String,
     icon: ImageVector,
     selected: Boolean,
-    accent: androidx.compose.ui.graphics.Color,
+    accent: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {

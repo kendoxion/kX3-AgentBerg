@@ -126,11 +126,19 @@ export function hasProviderKey(env: GatewayEnv, provider: UpstreamProvider): boo
   }
 }
 
+export function catalogModels(): ModelDescriptor[] {
+  return CATALOG.filter((m) => m.id !== "kx3/auto");
+}
+
 export function availableModels(env: GatewayEnv): ModelDescriptor[] {
   const configured = CATALOG.filter((m) => m.id !== "kx3/auto" && hasProviderKey(env, m.provider));
   if (configured.length === 0) return [];
   const autoEntry = CATALOG[0]!;
   return [autoEntry, ...configured];
+}
+
+export function targetForDescriptor(env: GatewayEnv, descriptor: ModelDescriptor): RouteTarget | null {
+  return buildTarget(env, descriptor.provider, descriptor.upstream_model);
 }
 
 export interface RouteTarget {
