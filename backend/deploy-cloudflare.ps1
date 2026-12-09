@@ -15,11 +15,15 @@ if (Get-Variable -Name PSNativeCommandUseErrorActionPreference -ErrorAction Sile
 }
 Set-Location $PSScriptRoot
 
-# Force IPv4-first DNS in Node/undici (prevents Windows IPv6 timeouts to api.cloudflare.com)
-if (-not $env:NODE_OPTIONS) {
-    $env:NODE_OPTIONS = '--dns-result-order=ipv4first'
-} elseif ($env:NODE_OPTIONS -notmatch 'dns-result-order') {
-    $env:NODE_OPTIONS = "$($env:NODE_OPTIONS) --dns-result-order=ipv4first"
+# Force IPv4-first DNS and disable Node 24 Happy Eyeballs autoSelectFamily
+# (fixes "The request to Cloudflare's API timed out" on Windows + Node 24 + Wrangler 4)
+$nodeFlags = @('--dns-result-order=ipv4first', '--no-network-family-autoselection')
+foreach ($flag in $nodeFlags) {
+    if (-not $env:NODE_OPTIONS) {
+        $env:NODE_OPTIONS = $flag
+    } elseif ($env:NODE_OPTIONS -notmatch [regex]::Escape($flag)) {
+        $env:NODE_OPTIONS = "$($env:NODE_OPTIONS) $flag"
+    }
 }
 $env:WRANGLER_SEND_METRICS = 'false'
 
