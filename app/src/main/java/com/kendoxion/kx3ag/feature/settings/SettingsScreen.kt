@@ -138,7 +138,7 @@ fun SettingsScreen(destinations: SettingsDestinations) {
                 item(key = "profile-level-card") {
                     ProfileLevelCard(
                         progress = current.profile,
-                        isGodMode = current.cloud.isGodModeActive,
+                        engineMode = current.cloud.effectiveMode,
                         modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
                     )
                 }

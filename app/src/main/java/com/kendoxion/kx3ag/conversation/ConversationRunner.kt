@@ -30,6 +30,7 @@ import com.kendoxion.kx3ag.llm.CompletionEvent
 import com.kendoxion.kx3ag.llm.ProviderException
 import com.kendoxion.kx3ag.llm.isOfficialOpenAi
 import com.kendoxion.kx3ag.data.settings.ApiFormat
+import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
 import com.kendoxion.kx3ag.llm.ReasoningBlock
 import com.kendoxion.kx3ag.llm.STREAM_LOG_TAG
 import com.kendoxion.kx3ag.llm.ReasoningTrace
@@ -297,11 +298,26 @@ class ConversationRunner(
         val toolSettings = agent.tools(current.tools)
         val self = currentCoroutineContext()[Job]
         try {
+            var activeModel = model
+            var usedHybridFallback = false
             var failedRound = if (resuming) chats.history(chatId).lastOrNull()?.takeIf(::isFailedRound) else null
             var failures = 0
             while (true) {
-                when (val outcome = streamRound(chatId, model, agent, toolSettings, failedRound)) {
+                when (val outcome = streamRound(chatId, activeModel, agent, toolSettings, failedRound)) {
                     is RoundOutcome.Failed -> {
+                        val fallback = if (!usedHybridFallback && outcome.draft.content.isBlank()) {
+                            EngineModeSwitcher.resolveHybridFallback(settings.current(), activeModel.provider.id)
+                        } else {
+                            null
+                        }
+                        if (fallback != null) {
+                            usedHybridFallback = true
+                            activeModel = ResolvedModel(fallback.provider, fallback.modelId, fallback.reasoningEffort)
+                            failedRound = outcome.row
+                            failures = 0
+                            Log.i(STREAM_LOG_TAG, "Hybrid mode fallback -> ${fallback.provider.name} (${fallback.modelId})")
+                            continue
+                        }
                         val plan = retryPlan(outcome.failure, ++failures) ?: return
                         failedRound = outcome.row
                         waitBeforeRetry(chatId, outcome, failures, plan)
@@ -316,7 +332,7 @@ class ConversationRunner(
                         if (queued.isNotEmpty()) {
                             appendQueued(chatId, queued)
                         } else if (finishing) {
-                            if (answered) labelLater(chatId, model, current)
+                            if (answered) labelLater(chatId, activeModel, current)
                             return
                         }
                     }

@@ -47,10 +47,12 @@ import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Bolt
 import com.composables.icons.materialsymbols.rounded.Expand_less
 import com.composables.icons.materialsymbols.rounded.Expand_more
+import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.DotaLevelCurve
 import com.kendoxion.kx3ag.data.settings.DotaTier
+import com.kendoxion.kx3ag.data.settings.EngineMode
 import com.kendoxion.kx3ag.data.settings.ProfileProgress
 import com.kendoxion.kx3ag.data.settings.ProfileStatus
 import java.text.NumberFormat
@@ -79,7 +81,7 @@ fun DotaTier.titleRes(): Int = when (this) {
 @Composable
 fun ProfileLevelCard(
     progress: ProfileProgress,
-    isGodMode: Boolean,
+    engineMode: EngineMode,
     modifier: Modifier = Modifier,
 ) {
     val status = progress.status()
@@ -94,244 +96,226 @@ fun ProfileLevelCard(
 
     Surface(
         onClick = { showRoadmap = !showRoadmap },
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.25.dp, accent.copy(alpha = 0.55f)),
-        tonalElevation = 2.dp,
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(1.25.dp, accent.copy(alpha = 0.58f)),
         modifier = modifier.fillMaxWidth(),
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.linearGradient(
+                    Brush.verticalGradient(
                         colors = listOf(
-                            accent.copy(alpha = 0.16f),
+                            accent.copy(alpha = 0.14f),
                             Color.Transparent,
-                            secondary.copy(alpha = 0.08f),
                         ),
                     ),
-                ),
+                )
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                    modifier = Modifier.fillMaxWidth(),
+                TierBadgeWithLevel(status = status, accent = accent)
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
-                    TierBadgeWithLevel(status = status, accent = accent)
-
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(status.tier.titleRes()),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Surface(
-                                shape = CircleShape,
-                                color = accent.copy(alpha = 0.2f),
-                                contentColor = MaterialTheme.colorScheme.onSurface,
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.profile_level_short, status.level, DotaLevelCurve.MAX_LEVEL),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                )
-                            }
-                        }
-
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.profile_requests_count, formatCompactNumber(status.totalRequests)),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                            )
-                            Text(
-                                text = "•",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.outline,
-                            )
-                            Text(
-                                text = stringResource(R.string.profile_xp_per_request, DotaLevelCurve.XP_PER_REQUEST),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = accent,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                            )
-                        }
-
-                        ModeBadgeChip(isGodMode = isGodMode)
-                    }
-
-                    Icon(
-                        imageVector = if (showRoadmap) MaterialSymbols.Rounded.Expand_less else MaterialSymbols.Rounded.Expand_more,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                // XP Progress Bar
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
-                            text = if (status.isMaxLevel) {
-                                stringResource(R.string.profile_xp_max_total, formatCompactNumber(status.totalXp))
-                            } else {
-                                stringResource(
-                                    R.string.profile_xp_progress_values,
-                                    formatCompactNumber(status.xpInCurrentLevel),
-                                    formatCompactNumber(status.xpRequiredForNextLevel),
-                                )
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Medium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        Text(
-                            text = if (status.isMaxLevel) {
-                                stringResource(R.string.profile_max_badge)
-                            } else {
-                                "${(status.progressFraction * 100f).roundToInt()}%"
-                            },
-                            style = MaterialTheme.typography.labelMedium,
+                            text = stringResource(status.tier.titleRes()),
+                            style = MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.Bold,
-                            color = accent,
-                        )
-                    }
-
-                    XpProgressBar(
-                        progress = animatedProgress,
-                        accent = accent,
-                        secondary = secondary,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(10.dp),
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = status.nextTier?.let { next ->
-                                stringResource(
-                                    R.string.profile_next_tier_hint,
-                                    stringResource(next.titleRes()),
-                                    status.levelsUntilNextTier,
-                                )
-                            } ?: stringResource(R.string.profile_grandmaster_unlocked),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
                         )
-                        Spacer(Modifier.size(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            DotaTier.entries.forEach { tier ->
-                                val unlocked = status.level >= tier.minLevel
-                                Image(
-                                    painter = painterResource(tier.drawableRes()),
-                                    contentDescription = stringResource(tier.titleRes()),
-                                    contentScale = ContentScale.Fit,
-                                    modifier = Modifier
-                                        .size(20.dp)
-                                        .alpha(if (unlocked) 1f else 0.28f),
-                                )
-                            }
+                        Text(
+                            text = stringResource(R.string.profile_level_short, status.level, DotaLevelCurve.MAX_LEVEL),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = accent,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.16f))
+                                .padding(horizontal = 9.dp, vertical = 3.dp),
+                        )
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.profile_requests_count, formatCompactNumber(status.totalRequests)),
+                            style = MaterialTheme.typography.bodyMedium.copy(fontFeatureSettings = "tnum"),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                        Text(
+                            text = stringResource(R.string.profile_xp_per_request, DotaLevelCurve.XP_PER_REQUEST),
+                            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+                            color = accent,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+
+                    ModeBadgeChip(engineMode = engineMode)
+                }
+
+                Icon(
+                    imageVector = if (showRoadmap) MaterialSymbols.Rounded.Expand_less else MaterialSymbols.Rounded.Expand_more,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (status.isMaxLevel) {
+                            stringResource(R.string.profile_xp_max_total, formatCompactNumber(status.totalXp))
+                        } else {
+                            stringResource(
+                                R.string.profile_xp_progress_values,
+                                formatCompactNumber(status.xpInCurrentLevel),
+                                formatCompactNumber(status.xpRequiredForNextLevel),
+                            )
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                    Text(
+                        text = if (status.isMaxLevel) {
+                            stringResource(R.string.profile_max_badge)
+                        } else {
+                            "${(status.progressFraction * 100f).roundToInt()}%"
+                        },
+                        style = MaterialTheme.typography.labelLarge.copy(fontFeatureSettings = "tnum"),
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
+                    )
+                }
+
+                XpProgressBar(
+                    progress = animatedProgress,
+                    accent = accent,
+                    secondary = secondary,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(10.dp),
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = status.nextTier?.let { next ->
+                            stringResource(
+                                R.string.profile_next_tier_hint,
+                                stringResource(next.titleRes()),
+                                status.levelsUntilNextTier,
+                            )
+                        } ?: stringResource(R.string.profile_grandmaster_unlocked),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.size(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        DotaTier.entries.forEach { tier ->
+                            val unlocked = status.level >= tier.minLevel
+                            Image(
+                                painter = painterResource(tier.drawableRes()),
+                                contentDescription = stringResource(tier.titleRes()),
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(21.dp)
+                                    .alpha(if (unlocked) 1f else 0.25f),
+                            )
                         }
                     }
                 }
+            }
 
-                AnimatedVisibility(visible = showRoadmap) {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                        Text(
-                            text = stringResource(R.string.profile_tiers_roadmap_title),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        DotaTier.entries.forEach { tier ->
-                            val isCurrent = tier == status.tier
-                            val unlocked = status.level >= tier.minLevel
-                            val tierColor = Color(tier.accentHex)
-                            val rangeText = if (tier.minLevel == tier.maxLevel) {
-                                stringResource(R.string.profile_tier_single_level, tier.minLevel)
-                            } else {
-                                stringResource(R.string.profile_tier_level_range, tier.minLevel, tier.maxLevel)
+            AnimatedVisibility(visible = showRoadmap) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                    Text(
+                        text = stringResource(R.string.profile_tiers_roadmap_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
+                    )
+                    DotaTier.entries.forEach { tier ->
+                        val isCurrent = tier == status.tier
+                        val unlocked = status.level >= tier.minLevel
+                        val tierColor = Color(tier.accentHex)
+                        val rangeText = if (tier.minLevel == tier.maxLevel) {
+                            stringResource(R.string.profile_tier_single_level, tier.minLevel)
+                        } else {
+                            stringResource(R.string.profile_tier_level_range, tier.minLevel, tier.maxLevel)
+                        }
+                        val scaleNote = when (tier) {
+                            DotaTier.PLATINUM -> stringResource(R.string.profile_tier_scale_plus_50)
+                            DotaTier.MASTER, DotaTier.GRANDMASTER -> stringResource(R.string.profile_tier_scale_plus_75)
+                            else -> stringResource(R.string.profile_tier_scale_fast)
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isCurrent) tierColor.copy(alpha = 0.14f) else Color.Transparent)
+                                .padding(horizontal = 8.dp, vertical = 6.dp),
+                        ) {
+                            Image(
+                                painter = painterResource(tier.drawableRes()),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .alpha(if (unlocked) 1f else 0.42f),
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${stringResource(tier.titleRes())} · $rangeText",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (unlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = scaleNote,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
-                            val scaleNote = when (tier) {
-                                DotaTier.PLATINUM -> stringResource(R.string.profile_tier_scale_plus_50)
-                                DotaTier.MASTER, DotaTier.GRANDMASTER -> stringResource(R.string.profile_tier_scale_plus_75)
-                                else -> stringResource(R.string.profile_tier_scale_fast)
-                            }
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = if (isCurrent) tierColor.copy(alpha = 0.16f) else Color.Transparent,
-                                border = if (isCurrent) BorderStroke(1.dp, tierColor.copy(alpha = 0.5f)) else null,
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                ) {
-                                    Image(
-                                        painter = painterResource(tier.drawableRes()),
-                                        contentDescription = null,
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .size(26.dp)
-                                            .alpha(if (unlocked) 1f else 0.45f),
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "${stringResource(tier.titleRes())} · $rangeText",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (unlocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                        Text(
-                                            text = scaleNote,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                    Text(
-                                        text = "${formatCompactNumber(DotaLevelCurve.totalXpForLevel(tier.minLevel))} XP",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (unlocked) tierColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                            }
+                            Text(
+                                text = "${formatCompactNumber(DotaLevelCurve.totalXpForLevel(tier.minLevel))} XP",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = if (unlocked) tierColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
                 }
@@ -343,7 +327,7 @@ fun ProfileLevelCard(
 @Composable
 fun CompactDrawerProfileHeader(
     progress: ProfileProgress,
-    isGodMode: Boolean,
+    engineMode: EngineMode,
     modifier: Modifier = Modifier,
 ) {
     val status = progress.status()
@@ -358,7 +342,7 @@ fun CompactDrawerProfileHeader(
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainerHigh,
-        border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.48f)),
         modifier = modifier.fillMaxWidth(),
     ) {
         Column(
@@ -369,8 +353,8 @@ fun CompactDrawerProfileHeader(
                         listOf(accent.copy(alpha = 0.14f), Color.Transparent),
                     ),
                 )
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -391,13 +375,13 @@ fun CompactDrawerProfileHeader(
                     )
                     Text(
                         text = "${stringResource(status.tier.titleRes())} · ${stringResource(R.string.profile_level_short, status.level, DotaLevelCurve.MAX_LEVEL)}",
-                        style = MaterialTheme.typography.labelMedium,
+                        style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                         color = accent,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                     )
                 }
-                ModeBadgeChip(isGodMode = isGodMode)
+                ModeBadgeChip(engineMode = engineMode)
             }
             XpProgressBar(
                 progress = animatedProgress,
@@ -413,7 +397,7 @@ fun CompactDrawerProfileHeader(
             ) {
                 Text(
                     text = stringResource(R.string.profile_requests_count, formatCompactNumber(status.totalRequests)),
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
@@ -422,7 +406,7 @@ fun CompactDrawerProfileHeader(
                     } else {
                         "${formatCompactNumber(status.xpInCurrentLevel)} / ${formatCompactNumber(status.xpRequiredForNextLevel)} XP"
                     },
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -434,71 +418,90 @@ fun CompactDrawerProfileHeader(
 private fun TierBadgeWithLevel(status: ProfileStatus, accent: Color) {
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(68.dp),
+        modifier = Modifier.size(66.dp),
     ) {
-        Surface(
-            shape = CircleShape,
-            color = accent.copy(alpha = 0.14f),
-            border = BorderStroke(1.5.dp, accent.copy(alpha = 0.6f)),
-            modifier = Modifier.size(64.dp),
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(62.dp)
+                .clip(CircleShape)
+                .background(accent.copy(alpha = 0.14f)),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Image(
-                    painter = painterResource(status.tier.drawableRes()),
-                    contentDescription = stringResource(status.tier.titleRes()),
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(48.dp),
-                )
-            }
+            Image(
+                painter = painterResource(status.tier.drawableRes()),
+                contentDescription = stringResource(status.tier.titleRes()),
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(48.dp),
+            )
         }
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surface,
-            border = BorderStroke(1.25.dp, accent),
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
-                .size(24.dp),
+                .size(24.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(1.5.dp)
+                .clip(CircleShape)
+                .background(accent),
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Text(
-                    text = status.level.toString(),
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = accent,
-                )
-            }
+            Text(
+                text = status.level.toString(),
+                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.surface,
+            )
         }
     }
 }
 
 @Composable
-private fun ModeBadgeChip(isGodMode: Boolean) {
-    val container = if (isGodMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
-    val content = if (isGodMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
-    Surface(
-        shape = CircleShape,
-        color = container,
-        contentColor = content,
+fun ModeBadgeChip(engineMode: EngineMode, modifier: Modifier = Modifier) {
+    val (bg, fg, icon, labelRes) = when (engineMode) {
+        EngineMode.GOD_MODE -> Quadruple(
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+            MaterialSymbols.Rounded.Bolt,
+            R.string.engine_mode_god_short,
+        )
+        EngineMode.HYBRID -> Quadruple(
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+            MaterialSymbols.Rounded.Hub,
+            R.string.engine_mode_hybrid_short,
+        )
+        EngineMode.GRANDMASTER -> Quadruple(
+            MaterialTheme.colorScheme.primaryContainer,
+            MaterialTheme.colorScheme.onPrimaryContainer,
+            MaterialSymbols.Rounded.Key,
+            R.string.engine_mode_grandmaster_short,
+        )
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier
+            .clip(CircleShape)
+            .background(bg)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-        ) {
-            Icon(
-                imageVector = if (isGodMode) MaterialSymbols.Rounded.Bolt else MaterialSymbols.Rounded.Key,
-                contentDescription = null,
-                modifier = Modifier.size(13.dp),
-            )
-            Text(
-                text = stringResource(if (isGodMode) R.string.engine_mode_god_short else R.string.engine_mode_grandmaster_short),
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-            )
-        }
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = fg,
+            modifier = Modifier.size(13.dp),
+        )
+        Text(
+            text = stringResource(labelRes),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = fg,
+            maxLines = 1,
+        )
     }
 }
+
+private data class Quadruple<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 @Composable
 private fun XpProgressBar(
@@ -511,7 +514,7 @@ private fun XpProgressBar(
     Box(
         modifier = modifier
             .clip(CircleShape)
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
         if (clamped > 0f) {
             Box(

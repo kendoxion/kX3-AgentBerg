@@ -4,9 +4,9 @@
 
 <p align="center">
   Open-source hybrid AI agent replacement for Gemini on Android. Summon it by gesture,<br>
-  switch between <strong>God Mode</strong> (24/7 Cloudflare Workers Backend — zero keys in APK) and <strong>GrandMaster</strong> (your own API keys),<br>
-  and it reads the screen, runs scripts, tracks your Dota Hero Tier (Lv. 1–30), and operates your phone.<br>
-  Material 3 Expressive, no forced account, no analytics.
+  switch between <strong>GrandMaster</strong> (your own API keys), <strong>Hybrid</strong> (Cloud + Local Keys with auto-fallback),<br>
+  and <strong>God Mode</strong> (24/7 Cloudflare Workers Backend — zero keys in APK),<br>
+  with Arcane Obsidian &amp; Gold Material 3 Expressive design, Dota Hero Tiers (Lv. 1–30), screen reading, and phone control.
 </p>
 
 <p align="center">
@@ -42,10 +42,11 @@ The project is actively evolving at **v1.0.0** with zero-secrets cloud gateway s
 
 ## Features
 
-**Hybrid Engine: God Mode ⇄ GrandMaster**
-- 1-tap mode switcher right in the **Home top bar** and **Settings → Network** — switch modes anytime without losing chats, agents, tools, or local models.
-- **GrandMaster (BYOK):** bring your own API keys directly on the phone (encrypted with Android Keystore). Works with OpenAI, Anthropic, Google Gemini, Perplexity, OpenRouter, Ollama, and LM Studio.
-- **God Mode (Cloudflare Workers Backend — `backend/`):** runs 24/7 on Cloudflare's global edge (**no PC needed**). All API keys stay strictly in server Secrets (zero keys inside `InvokerKX3.apk`), with HMAC-SHA256 JWT auth (`/v1/auth/exchange`, `/v1/auth/refresh`), per-user RPM rate limits and daily token quotas, zero-buffer SSE streaming, smart `kx3/auto` routing with automatic 429/5xx failover, `/v1/search` proxy, and E2EE memory sync.
+**3-Mode Engine: GrandMaster ⇄ Hybrid ⇄ God Mode**
+- 1-tap mode selector pill in the **Home top bar** (opens the Engine Mode sheet) and 3-way switcher in **Settings → Network**.
+- **GrandMaster (BYOK):** your own API keys directly on the phone (encrypted with Android Keystore) — OpenAI, Anthropic, Google Gemini, Perplexity, OpenRouter, Ollama, and LM Studio.
+- **Hybrid (Auto-Fallback):** runs your **Cloudflare God Mode gateway** and **local BYOK keys** side-by-side — if either side hits a rate limit, quota, or network outage, InvokerKX3 seamlessly fails over to the other without breaking your chat.
+- **God Mode (Cloudflare Workers Backend — `backend/`):** runs 24/7 on Cloudflare's free edge tier (100k req/day, **no PC needed**). Deploy in 1 click with [`backend/DEPLOY-CLOUDFLARE.bat`](backend/DEPLOY-CLOUDFLARE.bat) (`deploy-cloudflare.ps1`). Zero keys inside `InvokerKX3.apk`, HMAC-SHA256 JWT auth, rate limits, zero-buffer SSE streaming, smart `kx3/auto` failover, `/v1/search` proxy, and E2EE sync.
 
 **Providers and models**
 - Four native API formats: OpenAI-compatible (`/chat/completions` & `/responses` — OpenAI, OpenRouter, Ollama, LM Studio, plus ChatGPT subscription OAuth), Anthropic Messages, Google Gemini, and native **Perplexity Sonar** (`sonar`, `sonar-pro`, `sonar-reasoning-pro`, `sonar-deep-research`).
@@ -150,7 +151,7 @@ Tools that come from MCP servers always start as **Ask**.
 
 **Files, look and feel**
 - A Files tab with recent media, your uploads, and the files the agent creates or sends.
-- Material 3 Expressive with dynamic color on Android 12 and up, a fixed palette on Android 10 and 11, the system dark theme, Google Sans, adjustable haptics, and predictive back.
+- Signature **Arcane Obsidian & Solar Gold** Material 3 Expressive theme by default (plus optional system dynamic colors toggle in **Settings → Appearance**), Google Sans, adjustable haptics, and predictive back.
 - English and Russian UI (plus localized system labels).
 - Optional DNS over HTTPS for all network traffic.
 - Tuned for speed: Room SQLite WAL mode, shared Coil 3 / OkHttp image pipeline with bounded caches, lazy cold-start initialization, and R8 Full Mode optimization.

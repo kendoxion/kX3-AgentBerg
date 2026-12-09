@@ -1261,10 +1261,12 @@
     <string name="overlay_screenshot_no_phone_control">Управление телефоном выключено. Включите его в Настройки > Специальные возможности.</string>
     <string name="chat_settings_enter_to_send">Отправка по Enter</string>
     <string name="chat_settings_enter_to_send_summary">Клавиша Enter отправляет сообщение вместо переноса строки</string>
-    <string name="cloud_backend_section">Режим InvokerKX3: God Mode / GrandMaster</string>
+    <string name="cloud_backend_section">Режим движка: GrandMaster / Hybrid / God Mode</string>
     <string name="cloud_backend_title">God Mode (Облачный бэкенд)</string>
-    <string name="cloud_backend_summary">ВЫКЛ = GrandMaster (свои API-ключи на телефоне). ВКЛ = God Mode (Cloudflare Workers 24/7, ПК не нужен)</string>
-    <string name="cloud_backend_connected_summary">God Mode активен (%1$s) · Квота: %2$d токенов/день</string>
+    <string name="cloud_backend_summary">GrandMaster = свои ключи. Hybrid = облако + свои ключи с авто-фолбэком. God Mode = Cloudflare Workers 24/7</string>
+    <string name="cloud_backend_connected_summary">Подключено (%1$s) · Квота: %2$d токенов/день</string>
+    <string name="cloud_backend_hybrid_fallback_title">Авто-фолбэк в режиме Hybrid</string>
+    <string name="cloud_backend_hybrid_fallback_summary">При сбое или квоте автоматически переключается между Cloudflare-бэкендом и вашими локальными API-ключами</string>
     <string name="cloud_backend_search_title">Веб-поиск через бэкенд</string>
     <string name="cloud_backend_search_summary">Автоматически направляет web_search через /v1/search без ключей на телефоне</string>
     <string name="cloud_backend_url">Адрес шлюза</string>
@@ -1298,10 +1300,20 @@
     <string name="memory_sync_not_connected">Сначала подключите InvokerKX3 God Mode в Настройки > Сеть</string>
     <string name="memory_backup_failed">Ошибка операции резервного копирования</string>
     <string name="engine_mode_god_short">God Mode</string>
+    <string name="engine_mode_hybrid_short">Hybrid</string>
     <string name="engine_mode_grandmaster_short">GrandMaster</string>
     <string name="engine_mode_switched_god">Включён God Mode (облачный бэкенд)</string>
+    <string name="engine_mode_switched_hybrid">Включён Hybrid (облако + свои API-ключи с авто-фолбэком)</string>
     <string name="engine_mode_switched_grandmaster">Включён GrandMaster (свои API-ключи)</string>
-    <string name="engine_mode_setup_needed">Укажите URL и ключ доступа бэкенда в Настройки > Сеть, чтобы включить God Mode</string>
+    <string name="engine_mode_setup_needed">Сначала укажите URL и ключ доступа Cloudflare-бэкенда в Настройки > Сеть</string>
+    <string name="engine_mode_sheet_title">Режим работы</string>
+    <string name="engine_mode_configure_backend">Бэкенд</string>
+    <string name="engine_mode_needs_setup_tag">Нужна настройка</string>
+    <string name="engine_mode_grandmaster_desc">Только ваши локальные API-ключи на телефоне (Gemini, Perplexity, OpenAI, OpenRouter, Ollama).</string>
+    <string name="engine_mode_hybrid_desc">Облачный Cloudflare God Mode и ваши локальные API-ключи вместе + автоматический фолбэк при сбое.</string>
+    <string name="engine_mode_god_desc">Сервер Cloudflare Workers 24/7 (100k запросов/день) — все ключи на сервере, 0 ключей в APK.</string>
+    <string name="appearance_dynamic_colors">Системные цвета обоев</string>
+    <string name="appearance_dynamic_colors_summary">Заменить фирменную тему InvokerKX3 Obsidian &amp; Gold на динамические цвета Material You</string>
     <string name="dota_tier_bronze">Бронза</string>
     <string name="dota_tier_silver">Серебро</string>
     <string name="dota_tier_gold">Золото</string>

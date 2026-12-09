@@ -35,6 +35,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kendoxion.kx3ag.data.files.LibraryRoot
+import com.kendoxion.kx3ag.data.settings.EngineMode
 import com.kendoxion.kx3ag.data.settings.ProfileProgress
 import com.kendoxion.kx3ag.feature.files.FilesScreen
 import com.kendoxion.kx3ag.App
@@ -65,8 +66,8 @@ fun MainScreen(
     val container = (LocalContext.current.applicationContext as App).container
     val hasProvider by remember(container) { container.settings.settings.map { it.providers.isNotEmpty() } }
         .collectAsStateWithLifecycle(initialValue = true)
-    val drawerProfile by remember(container) { container.settings.settings.map { it.profile to it.cloud.isGodModeActive } }
-        .collectAsStateWithLifecycle(initialValue = ProfileProgress() to false)
+    val drawerProfile by remember(container) { container.settings.settings.map { it.profile to it.cloud.effectiveMode } }
+        .collectAsStateWithLifecycle(initialValue = ProfileProgress() to EngineMode.GRANDMASTER)
     val pager = rememberPagerState { MainTab.entries.size }
     val scope = rememberCoroutineScope()
     val haptics = rememberHaptics()
@@ -116,7 +117,7 @@ fun MainScreen(
                     drawerState = drawerState,
                     folders = homeState.folders,
                     profile = drawerProfile.first,
-                    isGodMode = drawerProfile.second,
+                    engineMode = drawerProfile.second,
                     onFolder = { openFromDrawer(ChatFilter.Folder(it.id)) },
                     onNewFolder = {
                         scope.launch { drawerState.close() }

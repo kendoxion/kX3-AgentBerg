@@ -8,6 +8,7 @@ data class InterfaceSettings(
     val hapticStrength: Float = DEFAULT_HAPTIC_STRENGTH,
     val swipeRight: SwipeAction = SwipeAction.TRASH,
     val swipeLeft: SwipeAction = SwipeAction.ARCHIVE,
+    val dynamicColors: Boolean = false,
     val lastUpdateCheckAt: Long = 0,
     val dismissedUpdateVersion: String = "",
 ) {

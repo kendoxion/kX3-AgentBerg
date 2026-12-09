@@ -11,6 +11,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Swipe_left
 import com.composables.icons.materialsymbols.rounded.Swipe_right
 import com.composables.icons.materialsymbols.rounded.Translate
@@ -18,6 +19,7 @@ import com.composables.icons.materialsymbols.rounded.Tune
 import com.composables.icons.materialsymbols.rounded.Vibration
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.InterfaceSettings
+import com.kendoxion.kx3ag.ui.theme.DynamicColorSupport
 import com.kendoxion.kx3ag.ui.components.DropdownOption
 import com.kendoxion.kx3ag.ui.components.SectionHeader
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
@@ -56,6 +58,18 @@ fun AppearanceScreen(onBack: () -> Unit) {
                         },
                         shape = shape,
                     )
+                }
+                if (DynamicColorSupport.isAvailable) {
+                    card { shape ->
+                        SwitchCard(
+                            icon = MaterialSymbols.Rounded.Palette,
+                            title = stringResource(R.string.appearance_dynamic_colors),
+                            summary = stringResource(R.string.appearance_dynamic_colors_summary),
+                            checked = current.ui.dynamicColors,
+                            onCheckedChange = { enabled -> viewModel.updateInterface { it.copy(dynamicColors = enabled) } },
+                            shape = shape,
+                        )
+                    }
                 }
             }
 

@@ -19,7 +19,18 @@ Zero-secrets API gateway for **Kx3AG**. All LLM, Perplexity, Search, and Voice A
 | `GET/PUT /v1/sync/snapshot` | Opaque client-encrypted E2EE backup blob (memories/agents/prompts) |
 | `POST/DELETE /v1/admin/keys` | Create/revoke per-user access keys (header: `X-Kx3-Admin-Token`) |
 
-## Quick Deploy to Cloudflare Workers
+## 1-Click Automated Deploy (Windows)
+
+Run [`DEPLOY-CLOUDFLARE.bat`](DEPLOY-CLOUDFLARE.bat) or:
+
+```powershell
+cd backend
+powershell -ExecutionPolicy Bypass -File .\deploy-cloudflare.ps1
+```
+
+The script automatically signs in to Cloudflare, creates/reuses D1 + KV, patches `wrangler.jsonc`, applies `schema.sql`, generates `JWT_SECRET` + `ADMIN_TOKEN`, prompts for your AI provider keys, deploys 24/7, and verifies `/health`.
+
+## Manual Deploy to Cloudflare Workers
 
 ```bash
 cd backend

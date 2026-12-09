@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 enum class EngineMode {
     GRANDMASTER,
+    HYBRID,
     GOD_MODE,
 }
 
@@ -20,6 +21,7 @@ data class CloudBackendSettings(
     val dailyTokenQuota: Long = 500_000L,
     val dailyTokensUsed: Long = 0L,
     val routeSearchThroughBackend: Boolean = true,
+    val hybridAutoFallback: Boolean = true,
     val lastGrandMasterProviderId: String? = null,
     val lastSyncAt: Long = 0L,
 ) {
@@ -27,9 +29,15 @@ data class CloudBackendSettings(
 
     val isConnected: Boolean get() = normalizedBaseUrl.isNotBlank() && accessToken.isNotBlank()
 
-    val isGodModeActive: Boolean get() = mode == EngineMode.GOD_MODE && isConnected
+    val effectiveMode: EngineMode get() = if (isConnected) mode else EngineMode.GRANDMASTER
 
-    fun updateUrl(): String? = normalizedBaseUrl.takeIf { isGodModeActive }?.let { "$it/v1/app/update" }
+    val isGodModeActive: Boolean get() = effectiveMode == EngineMode.GOD_MODE
+
+    val isHybridActive: Boolean get() = effectiveMode == EngineMode.HYBRID
+
+    val isCloudActive: Boolean get() = effectiveMode == EngineMode.GOD_MODE || effectiveMode == EngineMode.HYBRID
+
+    fun updateUrl(): String? = normalizedBaseUrl.takeIf { isCloudActive }?.let { "$it/v1/app/update" }
 
     companion object {
         const val MANAGED_PROVIDER_ID = "kx3ag-cloud-gateway"

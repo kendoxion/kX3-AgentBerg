@@ -51,9 +51,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Bolt
 import com.composables.icons.materialsymbols.rounded.Close
+import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
 import com.composables.icons.materialsymbols.rounded.Menu
 import com.composables.icons.materialsymbols.rounded.Select_all
+import androidx.compose.foundation.BorderStroke
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.EngineMode
@@ -79,6 +81,7 @@ fun HomeScreen(
     val viewModel = appViewModel { HomeViewModel(it.chats, it.settings, it.conversations, collection ?: ChatFilter.All) }
     val state by viewModel.state.collectAsStateWithLifecycle()
     var pickingModel by remember { mutableStateOf(false) }
+    var pickingEngineMode by remember { mutableStateOf(false) }
     val topBarScroll = TopAppBarDefaults.pinnedScrollBehavior()
     var dialog by remember { mutableStateOf<HomeDialog?>(null) }
     val snackbar = remember { SnackbarHostState() }
@@ -88,7 +91,8 @@ fun HomeScreen(
     val scope = rememberCoroutineScope()
     val cloud by remember(container) { container.settings.settings.map { it.cloud } }
         .collectAsStateWithLifecycle(initialValue = null)
-    val isGodMode = cloud?.isGodModeActive == true
+    val activeEngineMode = cloud?.effectiveMode ?: EngineMode.GRANDMASTER
+    val isCloudConnected = cloud?.isConnected == true
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.import { context.contentResolver.openInputStream(uri) }
     }
@@ -150,26 +154,8 @@ fun HomeScreen(
                         }
                     } else if (collection == null) {
                         EngineModePill(
-                            isGodMode = isGodMode,
-                            onClick = {
-                                val target = if (isGodMode) EngineMode.GRANDMASTER else EngineMode.GOD_MODE
-                                scope.launch {
-                                    when (EngineModeSwitcher.switchTo(container.settings, target)) {
-                                        is ModeSwitchResult.Switched -> {
-                                            val msg = if (target == EngineMode.GOD_MODE) {
-                                                R.string.engine_mode_switched_god
-                                            } else {
-                                                R.string.engine_mode_switched_grandmaster
-                                            }
-                                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        }
-                                        ModeSwitchResult.NeedsBackendSetup -> {
-                                            Toast.makeText(context, R.string.engine_mode_setup_needed, Toast.LENGTH_LONG).show()
-                                            onOpenSettings()
-                                        }
-                                    }
-                                }
-                            },
+                            mode = activeEngineMode,
+                            onClick = { pickingEngineMode = true },
                             modifier = Modifier.padding(end = 4.dp),
                         )
                         BarAction(MaterialSymbols.Rounded.Download, R.string.home_import) { importPicker.launch(arrayOf("*/*")) }
@@ -237,37 +223,88 @@ fun HomeScreen(
             onDismiss = { pickingModel = false },
         )
     }
+    if (pickingEngineMode) {
+        EngineModeSheet(
+            currentMode = activeEngineMode,
+            isCloudConnected = isCloudConnected,
+            onSelect = { target ->
+                pickingEngineMode = false
+                scope.launch {
+                    when (EngineModeSwitcher.switchTo(container.settings, target)) {
+                        is ModeSwitchResult.Switched -> {
+                            val msg = when (target) {
+                                EngineMode.GOD_MODE -> R.string.engine_mode_switched_god
+                                EngineMode.HYBRID -> R.string.engine_mode_switched_hybrid
+                                EngineMode.GRANDMASTER -> R.string.engine_mode_switched_grandmaster
+                            }
+                            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                        }
+                        ModeSwitchResult.NeedsBackendSetup -> {
+                            Toast.makeText(context, R.string.engine_mode_setup_needed, Toast.LENGTH_LONG).show()
+                            onOpenSettings()
+                        }
+                    }
+                }
+            },
+            onOpenNetworkSettings = onOpenSettings,
+            onDismiss = { pickingEngineMode = false },
+        )
+    }
 }
 
 private fun android.content.Context.shareArchive(file: com.kendoxion.kx3ag.data.files.ViewableFile) = shareFiles(listOf(file))
 
 @Composable
 private fun EngineModePill(
-    isGodMode: Boolean,
+    mode: EngineMode,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val containerColor = if (isGodMode) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh
-    val contentColor = if (isGodMode) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    val containerColor = when (mode) {
+        EngineMode.GOD_MODE -> MaterialTheme.colorScheme.tertiaryContainer
+        EngineMode.HYBRID -> MaterialTheme.colorScheme.secondaryContainer
+        EngineMode.GRANDMASTER -> MaterialTheme.colorScheme.primaryContainer
+    }
+    val contentColor = when (mode) {
+        EngineMode.GOD_MODE -> MaterialTheme.colorScheme.onTertiaryContainer
+        EngineMode.HYBRID -> MaterialTheme.colorScheme.onSecondaryContainer
+        EngineMode.GRANDMASTER -> MaterialTheme.colorScheme.onPrimaryContainer
+    }
+    val borderColor = when (mode) {
+        EngineMode.GOD_MODE -> MaterialTheme.colorScheme.tertiary.copy(alpha = 0.55f)
+        EngineMode.HYBRID -> MaterialTheme.colorScheme.secondary.copy(alpha = 0.55f)
+        EngineMode.GRANDMASTER -> MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    }
+    val icon = when (mode) {
+        EngineMode.GOD_MODE -> MaterialSymbols.Rounded.Bolt
+        EngineMode.HYBRID -> MaterialSymbols.Rounded.Hub
+        EngineMode.GRANDMASTER -> MaterialSymbols.Rounded.Key
+    }
+    val labelRes = when (mode) {
+        EngineMode.GOD_MODE -> R.string.engine_mode_god_short
+        EngineMode.HYBRID -> R.string.engine_mode_hybrid_short
+        EngineMode.GRANDMASTER -> R.string.engine_mode_grandmaster_short
+    }
     Surface(
         onClick = onClick,
         shape = CircleShape,
         color = containerColor,
         contentColor = contentColor,
+        border = BorderStroke(1.dp, borderColor),
         modifier = modifier,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
         ) {
             Icon(
-                imageVector = if (isGodMode) MaterialSymbols.Rounded.Bolt else MaterialSymbols.Rounded.Key,
+                imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(15.dp),
             )
             Text(
-                text = stringResource(if (isGodMode) R.string.engine_mode_god_short else R.string.engine_mode_grandmaster_short),
+                text = stringResource(labelRes),
                 style = MaterialTheme.typography.labelMedium,
                 maxLines = 1,
             )

@@ -1259,10 +1259,12 @@
     <string name="overlay_screenshot_no_phone_control">Phone control is off. Turn it on in Settings > Accessibility.</string>
     <string name="chat_settings_enter_to_send">Send with Enter</string>
     <string name="chat_settings_enter_to_send_summary">Pressing Enter sends the message instead of inserting a new line</string>
-    <string name="cloud_backend_section">InvokerKX3 Mode: God Mode / GrandMaster</string>
+    <string name="cloud_backend_section">Engine mode: GrandMaster / Hybrid / God Mode</string>
     <string name="cloud_backend_title">God Mode (Cloud Backend)</string>
-    <string name="cloud_backend_summary">OFF = GrandMaster (your own API keys on phone). ON = God Mode (Cloudflare Workers backend, no PC needed 24/7)</string>
-    <string name="cloud_backend_connected_summary">God Mode ON (%1$s) · Daily quota: %2$d tokens</string>
+    <string name="cloud_backend_summary">GrandMaster = local API keys. Hybrid = Cloud + local keys with auto-fallback. God Mode = Cloudflare Workers 24/7</string>
+    <string name="cloud_backend_connected_summary">Connected (%1$s) · Daily quota: %2$d tokens</string>
+    <string name="cloud_backend_hybrid_fallback_title">Hybrid auto-fallback</string>
+    <string name="cloud_backend_hybrid_fallback_summary">In Hybrid mode, automatically fail over between Cloud Gateway and your local API keys on error or quota limit</string>
     <string name="cloud_backend_search_title">Proxy web search via backend</string>
     <string name="cloud_backend_search_summary">Automatically route web_search through /v1/search without keys on the phone</string>
     <string name="cloud_backend_url">Gateway URL</string>
@@ -1296,10 +1298,20 @@
     <string name="memory_sync_not_connected">Connect InvokerKX3 God Mode Backend in Settings > Network first</string>
     <string name="memory_backup_failed">Memory backup operation failed</string>
     <string name="engine_mode_god_short">God Mode</string>
+    <string name="engine_mode_hybrid_short">Hybrid</string>
     <string name="engine_mode_grandmaster_short">GrandMaster</string>
     <string name="engine_mode_switched_god">Switched to God Mode (Cloud Backend)</string>
+    <string name="engine_mode_switched_hybrid">Switched to Hybrid (Cloud + Local Keys with auto-fallback)</string>
     <string name="engine_mode_switched_grandmaster">Switched to GrandMaster (Your API keys)</string>
-    <string name="engine_mode_setup_needed">Enter your Cloudflare Backend URL and access key in Settings > Network to enable God Mode</string>
+    <string name="engine_mode_setup_needed">Connect your Cloudflare Backend URL and access key in Settings > Network first</string>
+    <string name="engine_mode_sheet_title">Engine mode</string>
+    <string name="engine_mode_configure_backend">Backend</string>
+    <string name="engine_mode_needs_setup_tag">Setup needed</string>
+    <string name="engine_mode_grandmaster_desc">Local API keys on your phone only (OpenAI, Gemini, Perplexity, OpenRouter, Ollama).</string>
+    <string name="engine_mode_hybrid_desc">Cloudflare God Mode and your local API keys run together with automatic failover.</string>
+    <string name="engine_mode_god_desc">24/7 Cloudflare Workers gateway with zero API keys inside the APK and server-side routing.</string>
+    <string name="appearance_dynamic_colors">System dynamic colors</string>
+    <string name="appearance_dynamic_colors_summary">Override the signature InvokerKX3 Obsidian &amp; Gold theme with Android wallpaper colors</string>
     <string name="dota_tier_bronze">Bronze</string>
     <string name="dota_tier_silver">Silver</string>
     <string name="dota_tier_gold">Gold</string>

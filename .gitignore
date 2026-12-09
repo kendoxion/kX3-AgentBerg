@@ -7,3 +7,7 @@ build/
 .kotlin/
 dist/
 __pycache__/
+backend/.dev.vars
+backend/.cloudflare-credentials.local.txt
+backend/node_modules/
+backend/.wrangler/

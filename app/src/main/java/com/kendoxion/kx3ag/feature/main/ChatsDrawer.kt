@@ -24,6 +24,7 @@ import com.composables.icons.materialsymbols.rounded.Delete
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.chat.look
 import com.kendoxion.kx3ag.data.db.FolderEntity
+import com.kendoxion.kx3ag.data.settings.EngineMode
 import com.kendoxion.kx3ag.data.settings.ProfileProgress
 import com.kendoxion.kx3ag.feature.settings.CompactDrawerProfileHeader
 import com.kendoxion.kx3ag.ui.components.FolderBadge
@@ -38,7 +39,7 @@ fun ChatsDrawer(
     drawerState: DrawerState,
     folders: List<FolderEntity>,
     profile: ProfileProgress = ProfileProgress(),
-    isGodMode: Boolean = false,
+    engineMode: EngineMode = EngineMode.GRANDMASTER,
     onFolder: (FolderEntity) -> Unit,
     onNewFolder: () -> Unit,
     onArchive: () -> Unit,
@@ -53,7 +54,7 @@ fun ChatsDrawer(
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp)) {
             CompactDrawerProfileHeader(
                 progress = profile,
-                isGodMode = isGodMode,
+                engineMode = engineMode,
                 modifier = Modifier.padding(top = 16.dp, bottom = 4.dp),
             )
             SectionHeader(stringResource(R.string.home_folders), topPadding = 12.dp)
