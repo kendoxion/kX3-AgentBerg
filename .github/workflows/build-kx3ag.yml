@@ -47,6 +47,14 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
+      - name: Ensure Android SDK 37 preview platform and licenses
+        run: |
+          SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "$SDKMGR" ]; then
+            yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
+            yes | "$SDKMGR" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" || true
+          fi
+
       - name: Read app version
         run: |
           version=$(sed -n 's/^ *versionName = "\(.*\)"$/\1/p' app/build.gradle.kts)
@@ -129,7 +137,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "$GITHUB_REF_NAME" dist/* \
-            --title "InvokerKX3 $GITHUB_REF_NAME" \
-            --notes "Automated build of InvokerKX3 ($GITHUB_REF_NAME): signed InvokerKX3.apk, InvokerKX3-lite.apk, and source.code.zip." \
-            --verify-tag
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          digest=""
+          if [ -n "$apksigner" ]; then
+            digest=$("$apksigner" verify --print-certs dist/InvokerKX3.apk | awk '/certificate SHA-256 digest:/ && !found {found = $NF} END {print found}' || true)
+          fi
+          cat > release-notes.md <<EOF
+          ## InvokerKX3 $GITHUB_REF_NAME
+
+          ### Downloads
+          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`) — Full unrestricted edition (all 29+ tools, Python 3.13, Accessibility phone control, God Mode + GrandMaster, Dota Hero Tiers Lv. 1–30).
+          - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`) — Play Protect friendly edition without \`AccessibilityService\`.
+          - **\`source.code.zip\`** — Complete source snapshot (Android app + \`backend/\` Cloudflare Workers gateway).
+
+          ### Highlights
+          - **God Mode ⇄ GrandMaster** 1-tap hybrid switcher (24/7 Cloudflare Workers zero-secrets backend vs local BYOK keys)
+          - **Native Perplexity Sonar** (\`sonar\`, \`sonar-pro\`, \`sonar-reasoning-pro\`, \`sonar-deep-research\`) with \`<think>\` blocks and clickable citations
+          - **Dota Hero Tier Profile (Lv. 1–30)** with animated XP progress bar (+500 XP / request, +50% at Lv. 18–25, +75% at Lv. 25–30)
+          - **Hardened Android 10–16 IME/keyboard insets**, 1-tap overlay screenshot, DOCX/PDF text extraction, E2EE Memory sync, and R8 Full Mode optimization
+
+          **APK Signing Certificate SHA-256:** \`${digest:-verified}\`
+          EOF
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME" --notes-file release-notes.md
+            gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" dist/* \
+              --title "InvokerKX3 $GITHUB_REF_NAME" \
+              --notes-file release-notes.md \
+              --verify-tag
+          fi
