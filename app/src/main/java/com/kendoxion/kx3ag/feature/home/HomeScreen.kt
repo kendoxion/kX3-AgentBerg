@@ -70,6 +70,7 @@ import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
 import com.kendoxion.kx3ag.data.settings.InterfaceSettings
 import com.kendoxion.kx3ag.data.settings.ModeSwitchResult
 import com.kendoxion.kx3ag.data.settings.ProfileProgress
+import com.kendoxion.kx3ag.feature.main.MainNavBarClearance
 import com.kendoxion.kx3ag.feature.models.ModelPickerSheet
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -265,21 +266,29 @@ fun HomeScreen(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(padding)
-                        .padding(horizontal = 16.dp),
+                        .padding(
+                            top = padding.calculateTopPadding(),
+                            bottom = padding.calculateBottomPadding() + MainNavBarClearance,
+                            start = 16.dp,
+                            end = 16.dp,
+                        ),
                 ) {
                     lobbyStage?.invoke()
-                    SetupPrompt(onOpenSettings)
+                    SetupPrompt(onOpenSettings, compact = lobbyStage != null)
                 }
                 !state.hasChats -> Column(
                     Modifier
                         .fillMaxSize()
                         .verticalScroll(rememberScrollState())
-                        .padding(padding)
-                        .padding(horizontal = 16.dp),
+                        .padding(
+                            top = padding.calculateTopPadding(),
+                            bottom = padding.calculateBottomPadding() + MainNavBarClearance,
+                            start = 16.dp,
+                            end = 16.dp,
+                        ),
                 ) {
                     lobbyStage?.invoke()
-                    EmptyChats()
+                    EmptyChats(compact = lobbyStage != null)
                 }
                 else -> ChatList(
                     groups = state.groups,

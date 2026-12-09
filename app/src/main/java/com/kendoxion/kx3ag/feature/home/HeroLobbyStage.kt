@@ -102,7 +102,7 @@ fun HeroLobbyStage(
             ?: agents.active
     }
     val customBg = rememberLocalImageBitmap(ui.lobbyBackgroundPath)
-    var editingSlot by remember { mutableStateOf<Int?>(null) }
+    var editingSlot by remember(hero.id) { mutableStateOf<Int?>(null) }
     var showingTalents by remember { mutableStateOf(false) }
     var showingCustomize by remember { mutableStateOf(false) }
 

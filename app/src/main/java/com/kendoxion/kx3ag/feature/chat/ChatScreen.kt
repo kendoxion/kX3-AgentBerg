@@ -358,6 +358,8 @@ fun ChatScreen(
                                 .knockoutArea(knockout),
                         ) {
                             val isEmpty = state.messages.isEmpty()
+                            val hasProjectPill = state.folderName != null && state.projectLocation != null
+                            val effectiveTopPadding = headerClearance + if (hasProjectPill) 40.dp else 0.dp
                             if (!isEmpty) {
                                 MessageList(
                                     messages = state.messages,
@@ -370,7 +372,7 @@ fun ChatScreen(
                                     onSend = viewModel::send,
                                     onApproval = viewModel::respondToApproval,
                                     bottomPadding = composerHeight + COMPOSER_GAP,
-                                    topPadding = headerClearance,
+                                    topPadding = effectiveTopPadding,
                                     scrollButtonPadding = composerHeight,
                                     focusItemId = state.focusItemId,
                                     onFocusShown = viewModel::focusShown,
@@ -469,7 +471,13 @@ fun ChatScreen(
                             val projectLoc = state.projectLocation
                             if (folderName != null && projectLoc != null) {
                                 Surface(
-                                    onClick = { onOpenFolder(projectLoc) },
+                                    onClick = {
+                                        val slug = state.projectSlug
+                                        if (slug != null) {
+                                            java.io.File(java.io.File(container.shellAccess.workspace, ChatUiState.PROJECTS_ROOT_DIR), slug).mkdirs()
+                                        }
+                                        onOpenFolder(projectLoc)
+                                    },
                                     shape = CircleShape,
                                     color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
                                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,

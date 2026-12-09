@@ -39,6 +39,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -84,12 +85,15 @@ import com.kendoxion.kx3ag.ui.components.rememberSectionFolds
 import com.kendoxion.kx3ag.ui.haptics.rememberHaptics
 import com.kendoxion.kx3ag.ui.text.asString
 import com.kendoxion.kx3ag.ui.theme.LayoutMotion
+import kotlinx.coroutines.launch
 
 @Composable
 fun McpServersScreen(onBack: () -> Unit, onEditServer: (serverId: String?) -> Unit) {
     val viewModel = appViewModel { SettingsViewModel(it.settings) }
     val context = LocalContext.current
-    val toolbox = (context.applicationContext as App).container.mcp
+    val container = (context.applicationContext as App).container
+    val toolbox = container.mcp
+    val scope = rememberCoroutineScope()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val states by toolbox.states.collectAsStateWithLifecycle()
     val collapsed = rememberSectionFolds()
@@ -236,15 +240,17 @@ fun McpServersScreen(onBack: () -> Unit, onEditServer: (serverId: String?) -> Un
                                     onEditServer(existing.id)
                                 } else {
                                     val newServer = plugin.toMcpServer()
-                                    viewModel.updateTools { it.copy(mcpServers = it.mcpServers + newServer) }
-                                    toolbox.reload(newServer.id)
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.mcp_plugin_installed_toast, plugin.name),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                    if (plugin.auth != McpAuthKind.FREE_NO_AUTH) {
-                                        onEditServer(newServer.id)
+                                    scope.launch {
+                                        container.settings.updateTools { it.copy(mcpServers = it.mcpServers + newServer) }
+                                        toolbox.reload(newServer.id)
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.mcp_plugin_installed_toast, plugin.name),
+                                            Toast.LENGTH_SHORT,
+                                        ).show()
+                                        if (plugin.auth != McpAuthKind.FREE_NO_AUTH) {
+                                            onEditServer(newServer.id)
+                                        }
                                     }
                                 }
                             },

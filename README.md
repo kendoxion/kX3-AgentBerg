@@ -38,7 +38,7 @@
 
 Chats live in a local SQLite WAL database, API keys are encrypted with the Android Keystore, and there is zero telemetry or tracking. Every prompt you send earns **+500 XP** toward your **Dota Hero Tier Profile** (Levels 1 to 30 Grandmaster).
 
-The project is actively evolving at **v1.0.3** with Interactive Special Heroes (`Morphling` & `Anti-Mage`), a customizable Home Hero Lobby (adjustable scale, custom PNG background, 6-slot Dota inventory with `Ethereal Blade` & `Radiance`, Lv. 30 Talent Tree), `.zip`/GitHub Skill importing, in-chat Project Folder creation, zero-secrets cloud gateway support, and hardened Android 10–16 keyboard/IME handling. Bug reports and ideas are welcome.
+The project is actively evolving at **v1.1.0** with Interactive Special Heroes (`Morphling` & `Anti-Mage`), a customizable Home Hero Lobby (adjustable scale, custom PNG background, 6-slot Dota inventory with `Ethereal Blade` & `Radiance`, Lv. 30 Talent Tree), `.zip`/GitHub Skill importing, in-chat Project Folder creation, zero-secrets cloud gateway support, and hardened Android 10–16 keyboard/IME handling. Bug reports and ideas are welcome.
 
 ## Features
 

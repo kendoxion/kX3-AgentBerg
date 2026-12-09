@@ -78,6 +78,7 @@ jobs:
             ks_pass="$KEYSTORE_PASSWORD"
             k_alias="$KEY_ALIAS"
             k_pass="$KEY_PASSWORD"
+            echo "SIGNING_MODE=permanent" >> "$GITHUB_ENV"
             echo "Using repository release keystore from secrets."
           else
             ks_pass="kx3ag-ci-keystore"
@@ -90,7 +91,8 @@ jobs:
               -alias "$k_alias" \
               -storepass "$ks_pass" -keypass "$k_pass" \
               -dname "CN=InvokerKX3, OU=AgentBerg, O=kendoxion, L=Unknown, ST=Unknown, C=US"
-            echo "Generated ephemeral signing keystore (add KEYSTORE_BASE64 secret for persistent signing)."
+            echo "SIGNING_MODE=ephemeral" >> "$GITHUB_ENV"
+            echo "::warning::KEYSTORE_BASE64 secret is missing! Using an ephemeral keystore causes Android 'package conflicts with existing package' on updates. Add KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD in repo Secrets -> Actions."
           fi
           {
             printf 'storeFile=keystore/release.jks\n'
@@ -175,8 +177,11 @@ jobs:
           - **1-tap \`.ZIP\` & GitHub Skill Importer** (nested packs + \`codeload.github.com\` fallback) + **In-Chat Project Folder** creation (\`/project <name>\` + workspace directory)
           - **3-Mode Engine (\`GrandMaster ⇄ Hybrid ⇄ God Mode\`)**, 8 color themes (incl. Dota 2 Test), Liquid Glass dock, MCP Plugin Manager, and **Backend Control Center** with sub-second Live Probe
 
-          **APK Signing Certificate SHA-256:** \`${digest:-verified}\`
+          **APK Signing Certificate SHA-256:** \`${digest:-verified}\` (\`${SIGNING_MODE:-unknown}\`)
           EOF
+          if [ "${SIGNING_MODE:-}" = "ephemeral" ]; then
+            printf '\n> **Warning:** Built without `KEYSTORE_BASE64` GitHub Secret (ephemeral signing key). Add the 4 secrets from `keystore/github-secrets.local.txt` in GitHub Settings → Secrets → Actions so future releases update smoothly without package conflicts.\n' >> release-notes.md
+          fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
             gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME" --notes-file release-notes.md
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber

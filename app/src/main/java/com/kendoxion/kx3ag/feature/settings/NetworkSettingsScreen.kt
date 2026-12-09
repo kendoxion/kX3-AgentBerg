@@ -99,6 +99,27 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
     var statusFilter by rememberSaveable { mutableStateOf(UpstreamStatusFilter.ALL) }
     var providerFilter by rememberSaveable { mutableStateOf("all") }
 
+    suspend fun <T> withRefreshedCloudToken(
+        currentCloud: CloudBackendSettings,
+        call: suspend (token: String) -> T,
+    ): T {
+        return try {
+            call(currentCloud.accessToken)
+        } catch (err: Exception) {
+            val isUnauthorized = err.message?.contains("HTTP 401") == true
+            if (!isUnauthorized || currentCloud.refreshToken.isBlank()) throw err
+            val refreshedToken = container.gateway.refreshAccessToken(
+                currentCloud.normalizedBaseUrl,
+                currentCloud.refreshToken,
+            )
+            val updatedCloud = currentCloud.copy(accessToken = refreshedToken)
+            container.settings.updateCloud { it.copy(accessToken = refreshedToken) }
+            container.settings.upsertProvider(Kx3GatewayClient.managedProvider(updatedCloud.normalizedBaseUrl, refreshedToken))
+            cloud = updatedCloud
+            call(refreshedToken)
+        }
+    }
+
     val refreshStatus: () -> Unit = {
         val currentCloud = cloud
         if (currentCloud.isConnected && !loadingStatus) {
@@ -106,7 +127,9 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
             statusError = null
             scope.launch {
                 runCatching {
-                    container.gateway.fetchStatus(currentCloud.normalizedBaseUrl, currentCloud.accessToken)
+                    withRefreshedCloudToken(currentCloud) { token ->
+                        container.gateway.fetchStatus(currentCloud.normalizedBaseUrl, token)
+                    }
                 }.onSuccess { (report, latency) ->
                     statusReport = report
                     gatewayLatencyMs = latency
@@ -133,7 +156,9 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
             statusError = null
             scope.launch {
                 runCatching {
-                    container.gateway.probeUpstreamModels(currentCloud.normalizedBaseUrl, currentCloud.accessToken)
+                    withRefreshedCloudToken(currentCloud) { token ->
+                        container.gateway.probeUpstreamModels(currentCloud.normalizedBaseUrl, token)
+                    }
                 }.onSuccess { probe ->
                     upstreamModels = probe.models
                     Toast.makeText(
@@ -159,7 +184,9 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
         if (current.cloud.isConnected) {
             loadingStatus = true
             runCatching {
-                container.gateway.fetchStatus(current.cloud.normalizedBaseUrl, current.cloud.accessToken)
+                withRefreshedCloudToken(current.cloud) { token ->
+                    container.gateway.fetchStatus(current.cloud.normalizedBaseUrl, token)
+                }
             }.onSuccess { (report, latency) ->
                 statusReport = report
                 gatewayLatencyMs = latency
@@ -432,6 +459,12 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                     onProbeAll = runLiveProbe,
                     onSelectModel = { modelId ->
                         scope.launch {
+                            val currentCloud = cloud
+                            if (currentCloud.isConnected) {
+                                container.settings.upsertProvider(
+                                    Kx3GatewayClient.managedProvider(currentCloud.normalizedBaseUrl, currentCloud.accessToken),
+                                )
+                            }
                             container.settings.setActiveSelection(
                                 ModelSelection(CloudBackendSettings.MANAGED_PROVIDER_ID, modelId),
                             )

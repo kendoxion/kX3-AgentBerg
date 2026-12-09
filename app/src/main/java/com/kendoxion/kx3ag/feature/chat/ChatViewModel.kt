@@ -156,7 +156,7 @@ class ChatViewModel(
     private val offerDismissed = MutableStateFlow(false)
     private val pendingAgentId = MutableStateFlow<String?>(null)
     private val pendingFolderId = MutableStateFlow<String?>(null)
-    private val activeProjectSlug = MutableStateFlow<String?>(null)
+    private val activeProject = MutableStateFlow<Pair<String, String>?>(null) // (displayName, slug)
     private val _notices = MutableStateFlow<UiText?>(null)
 
     val errors: StateFlow<UiText?> = _errors.asStateFlow()
@@ -197,10 +197,11 @@ class ChatViewModel(
                 }
             }
         }
-        .combine(chats.observeFolders()) { state, folders ->
+        .combine(combine(chats.observeFolders(), activeProject) { folders, project -> folders to project }) { state, (folders, project) ->
             val folder = state.folderId?.let { fid -> folders.firstOrNull { it.id == fid } }
-            val resolvedSlug = activeProjectSlug.value ?: folder?.name?.let(::projectSlugFor)
-            state.copy(folderName = folder?.name, projectSlug = resolvedSlug.takeIf { folder != null })
+            val resolvedName = project?.first ?: folder?.name
+            val resolvedSlug = project?.second ?: folder?.name?.let(::projectSlugFor)
+            state.copy(folderName = resolvedName, projectSlug = resolvedSlug)
         }
         .combine(runner.queues) { state, queues -> state.copy(queued = queues[state.chatId].orEmpty()) }
         .combine(runner.compacting) { state, busy -> state.copy(isCompacting = state.chatId in busy) }
@@ -415,8 +416,8 @@ class ChatViewModel(
             } else {
                 null
             }
-            activeProjectSlug.value = slug
             val folderLabel = folder?.name ?: trimmed
+            activeProject.value = folderLabel to slug
             _notices.value = UiText.Resource(R.string.chat_project_folder_created, listOf(folderLabel, createdDir.name))
         }
     }

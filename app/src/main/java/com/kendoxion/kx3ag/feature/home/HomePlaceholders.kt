@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -37,20 +38,22 @@ import androidx.compose.ui.unit.dp
 import com.kendoxion.kx3ag.R
 
 @Composable
-fun EmptyChats(modifier: Modifier = Modifier) {
+fun EmptyChats(modifier: Modifier = Modifier, compact: Boolean = false) {
     CrestPlaceholder(
         title = stringResource(R.string.home_empty_title),
         body = stringResource(R.string.home_empty_body),
         modifier = modifier,
+        compact = compact,
     )
 }
 
 @Composable
-fun SetupPrompt(onOpenSettings: () -> Unit, modifier: Modifier = Modifier) {
+fun SetupPrompt(onOpenSettings: () -> Unit, modifier: Modifier = Modifier, compact: Boolean = false) {
     CrestPlaceholder(
         title = stringResource(R.string.home_setup_title),
         body = stringResource(R.string.home_setup_body),
         modifier = modifier,
+        compact = compact,
     ) {
         Button(onClick = onOpenSettings, shapes = ButtonDefaults.shapes()) {
             Text(stringResource(R.string.home_setup_open_settings))
@@ -63,6 +66,7 @@ private fun CrestPlaceholder(
     title: String,
     body: String,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
     action: (@Composable () -> Unit)? = null,
 ) {
     val pulse by rememberInfiniteTransition(label = "crestPulse").animateFloat(
@@ -71,7 +75,12 @@ private fun CrestPlaceholder(
         animationSpec = infiniteRepeatable(tween(2_800, easing = LinearEasing), RepeatMode.Reverse),
         label = "scale",
     )
-    Box(modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
+    val boxModifier = if (compact) {
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 24.dp)
+    } else {
+        modifier.fillMaxSize().padding(32.dp)
+    }
+    Box(boxModifier, contentAlignment = Alignment.Center) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
