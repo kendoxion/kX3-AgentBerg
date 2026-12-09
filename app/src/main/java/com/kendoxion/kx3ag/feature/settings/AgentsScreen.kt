@@ -72,7 +72,7 @@ fun AgentsScreen(onBack: () -> Unit, onEditAgent: (agentId: String?) -> Unit) {
                             modifier = Modifier.semantics { contentDescription = useForNewChats },
                         )
                     },
-                ) { AgentNameText(agent, style = MaterialTheme.typography.titleMediumEmphasized, showSpecialBadge = agent.isMorphling) }
+                ) { AgentNameText(agent, style = MaterialTheme.typography.titleMediumEmphasized, showSpecialBadge = agent.isSpecialHero) }
             }
             item(key = "add-agent") {
                 SegmentedListItem(

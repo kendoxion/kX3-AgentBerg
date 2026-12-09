@@ -34,6 +34,7 @@ object SlashCommands {
     private const val MAX_SUGGESTIONS = 6
     const val COMPACT = "compact"
     const val REVERT = "revert"
+    const val PROJECT = "project"
     const val SEARCH = "search"
     const val DEEP = "deep"
     const val CODE = "code"
@@ -48,7 +49,13 @@ object SlashCommands {
 
     fun insertion(entry: SlashEntry): String = "$PREFIX${entry.name} "
 
-    fun builtin(text: String): String? = text.trim().takeIf { it.startsWith(PREFIX) }?.drop(1)?.takeIf { it == COMPACT || it == REVERT }
+    fun builtin(text: String): String? = text.trim().takeIf { it.startsWith(PREFIX) }?.drop(1)?.takeIf { it == COMPACT || it == REVERT || it == PROJECT }
+
+    fun projectNameFromCommand(text: String): String? {
+        val trimmed = text.trim()
+        if (!trimmed.startsWith("$PREFIX$PROJECT ")) return null
+        return trimmed.substringAfter(' ').trim().takeIf { it.isNotEmpty() }
+    }
 
     fun expandPrompt(text: String): String {
         val trimmed = text.trim()
@@ -78,6 +85,7 @@ fun rememberSlashSkills(): List<SlashEntry> {
 
 @Composable
 fun rememberSlashCommands(): List<SlashEntry> = listOf(
+    SlashEntry(SlashCommands.PROJECT, stringResource(R.string.slash_project_description)),
     SlashEntry(SlashCommands.SEARCH, stringResource(R.string.slash_search_description)),
     SlashEntry(SlashCommands.DEEP, stringResource(R.string.slash_deep_description)),
     SlashEntry(SlashCommands.CODE, stringResource(R.string.slash_code_description)),

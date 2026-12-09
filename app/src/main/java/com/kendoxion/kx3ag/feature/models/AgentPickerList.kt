@@ -37,7 +37,7 @@ internal fun AgentList(agents: List<AgentProfile>, selectedId: String?, onPick: 
                     null
                 },
             ) {
-                AgentNameText(agent, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, showSpecialBadge = agent.isMorphling)
+                AgentNameText(agent, style = MaterialTheme.typography.titleMediumEmphasized, maxLines = 1, showSpecialBadge = agent.isSpecialHero)
             }
         }
     }

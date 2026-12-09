@@ -11,8 +11,14 @@ class SkillInstaller(private val httpClients: HttpClientProvider, private val st
     suspend fun fromLink(link: String): List<String> {
         val bundles = when (val source = SkillSource.parse(link) ?: throw SkillInstallException(SkillInstallFailure.INVALID_LINK)) {
             is SkillSource.GitHubRepo -> repositoryBundles(source).filter { it.isUnder(source.path) }
-            is SkillSource.SingleFile -> listOfNotNull(SkillArchive.single(String(download(source.url))))
-            is SkillSource.Archive -> SkillArchive.bundles(download(source.url), stripRoot = false)
+            is SkillSource.SingleFile -> {
+                val stem = source.url.substringAfterLast('/').substringBeforeLast('.', "").takeIf { it.isNotBlank() }
+                listOfNotNull(SkillArchive.single(String(download(source.url)), fallbackName = stem))
+            }
+            is SkillSource.Archive -> {
+                val bytes = download(source.url)
+                SkillArchive.bundles(bytes, stripRoot = false)
+            }
         }
         return install(bundles)
     }
@@ -26,12 +32,29 @@ class SkillInstaller(private val httpClients: HttpClientProvider, private val st
 
     suspend fun fromFile(fileName: String, content: ByteArray): List<String> {
         val isArchive = fileName.endsWith(".zip", ignoreCase = true) || content.startsWithZipMagic()
-        val bundles = if (isArchive) SkillArchive.bundles(content, stripRoot = false) else listOfNotNull(SkillArchive.single(String(content)))
+        val bundles = if (isArchive) {
+            SkillArchive.bundles(content, stripRoot = false)
+        } else {
+            val stem = fileName.substringAfterLast('/').substringBeforeLast('.', "").takeIf { it.isNotBlank() }
+            listOfNotNull(SkillArchive.single(String(content), fallbackName = stem))
+        }
         return install(bundles)
     }
 
     private suspend fun repositoryBundles(source: SkillSource.GitHubRepo): List<SkillBundle> =
-        withContext(Dispatchers.Default) { SkillArchive.bundles(download(source.zipUrl), stripRoot = true) }
+        withContext(Dispatchers.Default) {
+            var lastError: SkillInstallException? = null
+            for (url in source.candidateZipUrls) {
+                try {
+                    val bytes = download(url)
+                    return@withContext SkillArchive.bundles(bytes, stripRoot = true)
+                } catch (e: SkillInstallException) {
+                    if (e.failure == SkillInstallFailure.TOO_LARGE) throw e
+                    lastError = e
+                }
+            }
+            throw lastError ?: SkillInstallException(SkillInstallFailure.DOWNLOAD_FAILED)
+        }
 
     private suspend fun install(bundles: List<SkillBundle>): List<String> {
         if (bundles.isEmpty()) throw SkillInstallException(SkillInstallFailure.NO_SKILLS)
@@ -40,7 +63,10 @@ class SkillInstaller(private val httpClients: HttpClientProvider, private val st
 
     private suspend fun download(url: String): ByteArray = withContext(Dispatchers.IO) {
         val request = try {
-            Request.Builder().url(url).build()
+            Request.Builder()
+                .url(url)
+                .header("User-Agent", "InvokerKX3/1.0")
+                .build()
         } catch (e: IllegalArgumentException) {
             throw SkillInstallException(SkillInstallFailure.INVALID_LINK)
         }

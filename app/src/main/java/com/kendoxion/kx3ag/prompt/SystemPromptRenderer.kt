@@ -2,6 +2,7 @@ package com.kendoxion.kx3ag.prompt
 
 import com.kendoxion.kx3ag.data.db.MemoryEntity
 import com.kendoxion.kx3ag.data.settings.AgentProfile
+import com.kendoxion.kx3ag.data.settings.AgentTalents
 import com.kendoxion.kx3ag.skills.Skill
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -19,14 +20,20 @@ class SystemPromptRenderer(
         instantMemories: List<MemoryEntity> = emptyList(),
         skills: List<Skill> = emptyList(),
         layer: String? = null,
+        profileLevel: Int = 1,
     ): String {
         val values = variables(agent)
         val prompt = PLACEHOLDER.replace(agent.systemPromptTemplate) { match ->
             values[match.groupValues[1]]?.invoke() ?: match.value
         }
+        val talentDirectives = AgentTalents.activeDirectives(agent, profileLevel)
         return buildString {
             layer?.let { append(it).append("\n\n").append(AGENT_HEADER).append("\n") }
             append(prompt)
+            if (talentDirectives.isNotEmpty()) {
+                append("\n\n").append(TALENTS_HEADER)
+                talentDirectives.forEach { append("\n- ").append(it) }
+            }
             append("\n\n").append(DISPLAY_NOTES)
             if (instantMemories.isNotEmpty()) {
                 append("\n\n").append(MEMORY_HEADER)
@@ -91,6 +98,7 @@ class SystemPromptRenderer(
                 "where [!tip]- starts collapsed and [!tip]+ starts open.",
         ).joinToString("\n")
         const val AGENT_HEADER = "# Agent instructions"
+        const val TALENTS_HEADER = "Active hero talents & stance:"
         const val MEMORY_HEADER = "Instant memory, what you know about the user (ids in brackets):"
         const val SKILLS_HEADER = "Skills you can load with the use_skill tool. When a request matches a description, call use_skill with the name first and follow the instructions it returns:"
         const val SKILL_SUMMARY_CHARS = 300

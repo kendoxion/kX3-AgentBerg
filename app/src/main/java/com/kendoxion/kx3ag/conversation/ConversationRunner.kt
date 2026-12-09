@@ -486,12 +486,14 @@ class ConversationRunner(
         history.flatMap { Attachment.decode(it.attachmentsJson) }.forEach { attachment ->
             attachments.contentFor(attachment)?.let { contents[attachment.id] = it }
         }
+        val profileLevel = settings.current().profile.status().level
         return TurnAssembler.assemble(systemPrompt.render(
                 agent,
                 tools.promptNotes(toolSettings),
                 if (gate.privateContextAllowed()) memories.instant() else emptyList(),
                 activeSkills(toolSettings),
                 layer = PromptLayer.text(family),
+                profileLevel = profileLevel,
             ), history, contents, continuing)
     }
 

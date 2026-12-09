@@ -63,18 +63,18 @@ export function createApp() {
     c.json({
       status: "ok",
       service: "kx3ag-gateway",
-      version: c.env.APP_LATEST_VERSION ?? "1.0.0",
+      version: c.env.APP_LATEST_VERSION ?? "1.0.3",
     }),
   );
 
   app.get("/v1/app/update", (c) => {
-    const version = c.env.APP_LATEST_VERSION ?? "1.0.0";
+    const version = c.env.APP_LATEST_VERSION ?? "1.0.3";
     const pageUrl = c.env.APP_RELEASE_URL ?? "https://github.com/kendoxion/kX3-AgentBerg/releases/latest";
     const apkUrl = c.env.APP_APK_URL || null;
     return c.json({
       tag_name: `v${version}`,
       html_url: pageUrl,
-      assets: apkUrl ? [{ name: "Kx3AG.apk", browser_download_url: apkUrl }] : [],
+      assets: apkUrl ? [{ name: "InvokerKX3.apk", browser_download_url: apkUrl }] : [],
     });
   });
 
@@ -337,7 +337,7 @@ export function createApp() {
     return c.json({
       online: true,
       service: "kx3ag-gateway",
-      version: c.env.APP_LATEST_VERSION ?? "1.0.2",
+      version: c.env.APP_LATEST_VERSION ?? "1.0.3",
       timestamp: Date.now(),
       user: {
         id: auth.sub,
@@ -373,23 +373,28 @@ export function createApp() {
         }
         const t0 = Date.now();
         try {
+          const probeBody: Record<string, unknown> = {
+            model: target.model,
+            messages: [{ role: "user", content: "ok" }],
+            max_tokens: 16,
+            stream: true,
+          };
+          if (m.capabilities.reasoning && target.provider === "gemini") {
+            probeBody.reasoning_effort = "low";
+          }
           const res = await fetch(target.url, {
             method: "POST",
-            signal: AbortSignal.timeout(15000),
+            signal: AbortSignal.timeout(24_000),
             headers: {
               "Content-Type": "application/json",
               Authorization: `Bearer ${target.apiKey}`,
               ...(target.extraHeaders ?? {}),
             },
-            body: JSON.stringify({
-              model: target.model,
-              messages: [{ role: "user", content: "hi" }],
-              max_tokens: 1,
-              stream: false,
-            }),
+            body: JSON.stringify(probeBody),
           });
           const latency = Date.now() - t0;
           if (res.ok) {
+            await res.body?.cancel().catch(() => undefined);
             return {
               id: m.id,
               provider: m.provider,
@@ -482,6 +487,7 @@ export function createApp() {
       try {
         upstream = await fetch(target.url, {
           method: "POST",
+          signal: AbortSignal.timeout(90_000),
           headers,
           body: JSON.stringify(forwardedBody),
         });

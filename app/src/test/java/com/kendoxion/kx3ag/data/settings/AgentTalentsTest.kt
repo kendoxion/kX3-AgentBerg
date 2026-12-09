@@ -1,0 +1,63 @@
+package com.kendoxion.kx3ag.data.settings
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AgentTalentsTest {
+    @Test
+    fun `withBuiltInSpecialAgents adds both Morphling and Anti-Mage without clobbering existing`() {
+        val legacy = AgentSettings(agents = listOf(AgentProfile(id = "main", name = "Custom")))
+        val upgraded = legacy.withBuiltInSpecialAgents()
+
+        assertEquals(3, upgraded.agents.size)
+        assertEquals("Custom", upgraded.find("main")?.name)
+        val morph = upgraded.find(AgentProfile.MORPHLING_AGENT_ID)!!
+        val am = upgraded.find(AgentProfile.ANTI_MAGE_AGENT_ID)!!
+        assertEquals(SpecialHeroKind.MORPHLING, morph.specialKind)
+        assertEquals(SpecialHeroKind.ANTI_MAGE, am.specialKind)
+        assertEquals(AgentProfile.ITEM_ETHEREAL_BLADE, morph.resolvedInventorySlots()[0])
+        assertEquals(AgentProfile.ITEM_RADIANCE, am.resolvedInventorySlots()[0])
+        assertEquals(6, morph.resolvedInventorySlots().size)
+        assertEquals(6, am.resolvedInventorySlots().size)
+    }
+
+    @Test
+    fun `clearing signature slot persists six empty slots without reverting`() {
+        val am = AgentProfile.antiMage().withInventorySlot(0, "")
+        assertEquals(6, am.inventorySlots.size)
+        assertEquals("", am.resolvedInventorySlots()[0])
+
+        val equipped = am.withInventorySlot(3, "/data/user/0/custom_item.png")
+        assertEquals("/data/user/0/custom_item.png", equipped.resolvedInventorySlots()[3])
+    }
+
+    @Test
+    fun `talents toggle left-right per tier and unlock all 8 at level 30`() {
+        var am = AgentProfile.antiMage()
+        assertTrue(AgentTalents.activeDirectives(am, profileLevel = 5).isEmpty())
+
+        am = am.withTalentChoice(10, AgentTalents.CHOICE_LEFT)
+            .withTalentChoice(15, AgentTalents.CHOICE_RIGHT)
+        val picked = AgentTalents.activeDirectives(am, profileLevel = 15)
+        assertEquals(2, picked.size)
+        assertFalse(AgentTalents.isAllUnlocked(am, profileLevel = 29))
+
+        // At Profile Lv. 30, all 8 branches unlock automatically
+        assertTrue(AgentTalents.isAllUnlocked(am, profileLevel = 30))
+        assertEquals(8, AgentTalents.activeDirectives(am, profileLevel = 30).size)
+
+        // Manual Lv.30 override also unlocks all 8
+        val manual30 = am.copy(level30AllTalents = true)
+        assertEquals(8, AgentTalents.activeDirectives(manual30, profileLevel = 1).size)
+    }
+
+    @Test
+    fun `morphling attribute shift influences directives at extremes`() {
+        val agile = AgentProfile.morphling().withMorphlingAgility(85)
+        val strong = AgentProfile.morphling().withMorphlingAgility(15)
+        assertTrue(AgentTalents.activeDirectives(agile, 1).any { it.contains("Agility") })
+        assertTrue(AgentTalents.activeDirectives(strong, 1).any { it.contains("Strength") })
+    }
+}

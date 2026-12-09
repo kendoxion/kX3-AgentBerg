@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Arrow_back
 import com.composables.icons.materialsymbols.rounded.Arrow_drop_down
+import com.composables.icons.materialsymbols.rounded.Create_new_folder
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.chat.ChatLook
 import com.kendoxion.kx3ag.data.settings.ContextDisplay
@@ -104,9 +105,27 @@ private fun CompactHeaderRow(
             HeaderSubtitle(state, onPickModel = actions.pickModel, onOpenContext = actions.openContext)
         }
         val toggleIncognito = actions.toggleIncognito
+        val createProject = actions.createProjectFolder
         when {
             state.isStarted -> HeaderAvatar(state, actions)
+            createProject != null && toggleIncognito != null -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                HeaderCircle(onClick = createProject) {
+                    Icon(
+                        MaterialSymbols.Rounded.Create_new_folder,
+                        contentDescription = stringResource(R.string.chat_project_folder_action),
+                        tint = if (state.folderName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                IncognitoToggle(state.incognito, toggleIncognito)
+            }
             toggleIncognito != null -> IncognitoToggle(state.incognito, toggleIncognito)
+            createProject != null -> HeaderCircle(onClick = createProject) {
+                Icon(
+                    MaterialSymbols.Rounded.Create_new_folder,
+                    contentDescription = stringResource(R.string.chat_project_folder_action),
+                    tint = if (state.folderName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             else -> Spacer(Modifier.size(HEADER_BUTTON))
         }
     }

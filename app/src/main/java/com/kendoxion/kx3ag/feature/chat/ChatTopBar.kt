@@ -31,6 +31,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Create_new_folder
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Edit
 import com.composables.icons.materialsymbols.rounded.More_vert
@@ -58,6 +59,7 @@ class ChatMenuActions(
     val rename: () -> Unit,
     val look: () -> Unit,
     val delete: () -> Unit,
+    val createProjectFolder: (() -> Unit)? = null,
     val toggleIncognito: (() -> Unit)? = null,
 ) {
     companion object {
@@ -76,6 +78,7 @@ fun ChatTopBar(
     onDelete: () -> Unit,
     onLookChange: (ChatLook) -> Unit,
     modifier: Modifier = Modifier,
+    onCreateProjectFolder: (() -> Unit)? = null,
     onToggleIncognito: (() -> Unit)? = null,
 ) {
     var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
@@ -85,6 +88,7 @@ fun ChatTopBar(
         rename = { dialog = ChatDialog.RENAME },
         look = { dialog = ChatDialog.LOOK },
         delete = { dialog = ChatDialog.DELETE },
+        createProjectFolder = onCreateProjectFolder,
         toggleIncognito = onToggleIncognito,
     )
     when (state.header) {
@@ -145,6 +149,15 @@ internal fun ClassicChatBar(
                 }
                 ChatMenu(state, actions)
             } else {
+                actions.createProjectFolder?.let { createProject ->
+                    IconButton(onClick = createProject, shapes = IconButtonDefaults.shapes()) {
+                        Icon(
+                            MaterialSymbols.Rounded.Create_new_folder,
+                            contentDescription = stringResource(R.string.chat_project_folder_action),
+                            tint = if (state.folderName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
                 actions.toggleIncognito?.let { toggle ->
                     IconButton(onClick = toggle, shapes = IconButtonDefaults.shapes()) {
                         Icon(
@@ -224,6 +237,26 @@ internal fun ColumnScope.ChatMenuItems(state: ChatUiState, actions: ChatMenuActi
         leadingIcon = { Icon(MaterialSymbols.Rounded.Smart_toy, contentDescription = null) },
         onClick = { dismiss(); actions.pickModel() },
     )
+    actions.createProjectFolder?.let { createProject ->
+        DropdownMenuItem(
+            text = {
+                Column {
+                    Text(stringResource(R.string.chat_project_folder_action))
+                    state.folderName?.let { currentFolder ->
+                        Text(
+                            currentFolder,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            },
+            leadingIcon = { Icon(MaterialSymbols.Rounded.Create_new_folder, contentDescription = null) },
+            onClick = { dismiss(); createProject() },
+        )
+    }
     DropdownMenuItem(
         text = { Text(stringResource(R.string.home_rename)) },
         leadingIcon = { Icon(MaterialSymbols.Rounded.Edit, contentDescription = null) },

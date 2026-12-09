@@ -38,7 +38,7 @@
 
 Chats live in a local SQLite WAL database, API keys are encrypted with the Android Keystore, and there is zero telemetry or tracking. Every prompt you send earns **+500 XP** toward your **Dota Hero Tier Profile** (Levels 1 to 30 Grandmaster).
 
-The project is actively evolving at **v1.0.0** with zero-secrets cloud gateway support, hardened Android 10–16 keyboard/IME handling, and R8 Full Mode performance tuning. Bug reports and ideas are welcome.
+The project is actively evolving at **v1.0.3** with Interactive Special Heroes (`Morphling` & `Anti-Mage`), a customizable Home Hero Lobby (adjustable scale, custom PNG background, 6-slot Dota inventory with `Ethereal Blade` & `Radiance`, Lv. 30 Talent Tree), `.zip`/GitHub Skill importing, in-chat Project Folder creation, zero-secrets cloud gateway support, and hardened Android 10–16 keyboard/IME handling. Bug reports and ideas are welcome.
 
 ## Features
 
@@ -77,12 +77,18 @@ The project is actively evolving at **v1.0.0** with zero-secrets cloud gateway s
 - After the first reply a chat gets a title, an icon, a color, and a shape (41 icons, 12 colors, 16 shapes). Change them any time or turn automatic naming off.
 - Replies keep streaming in the background when you leave the app, and the notification has a Stop button.
 - Drafts per chat, regenerate, edit/revert checkpoints, incognito chats, and attachments: images are resized, text files are inlined, and **PDF & DOCX** documents are extracted on-device.
-- Quick slash commands (`/search`, `/deep`, `/code`, `/summary`, `/translate`, `/compact`, `/revert`) plus installable Skills.
+- Quick slash commands (`/project`, `/search`, `/deep`, `/code`, `/summary`, `/translate`, `/compact`, `/revert`) plus installable Skills (1-tap **Import `.ZIP`** and **GitHub** repo/subpath/archive importer).
+- **In-Chat Project Folders:** create a project folder right inside any chat (`Create project folder` button/menu or `/project <name>`) — automatically organizes the chat in a Room folder and initializes a live `workspace/projects/<slug>/` directory accessible to file, shell, and Python tools.
 - Markdown with highlighted code, LaTeX math, charts and flow diagrams drawn in the chat, quick-reply chips, and source pills with favicons.
 - Hardened Android 10–16 keyboard/IME handling: zero leftover empty space on dismiss, `imeNestedScroll`, automatic focus cleanup, and optional **Send with Enter**.
 
-**Agents**
-- **Special Agent `Morphling`:** built-in adaptive agent with a custom animated liquid aura avatar (<img src="docs/morphling-avatar.jpg" width="20" valign="middle">) and animated shimmering blue gradient nickname.
+**Special Agents, Interactive Hero Lobby, 6-Slot Inventory & Lv. 30 Talents**
+- **Built-in Special Heroes:**
+  - **`Morphling`** (<img src="docs/heroes/morphling.jpg" width="20" valign="middle">): blue shimmering animated nickname, tap-to-blink animation, live **Attribute Shift (Agility ⇄ Strength)** controls with official skill icons and flowing emerald/crimson energy streaks, plus signature **Ethereal Blade** (<img src="docs/heroes/ethereal_blade.jpg" width="20" valign="middle">).
+  - **`Anti-Mage`** (<img src="docs/heroes/antimage.jpg" width="20" valign="middle">): purple shimmering animated nickname, tap-to-blink animation, animated **Counterspell** purple hexagonal shield sphere with crackling electric lightning arcs (active on cast and while generating replies), plus signature **Radiance** (<img src="docs/heroes/radiance.jpg" width="20" valign="middle">).
+- **Home Screen Hero Lobby Stage:** display any chosen agent right on the Home screen, adjust **Hero Size (`65%–155%`)** with a live slider, and upload any **Custom Lobby Background (PNG/JPG)** from your phone gallery.
+- **6-Slot Dota Inventory (3×2):** tap any of the 6 slots per agent to equip signature items (`Ethereal Blade`, `Radiance`) or insert any custom PNG/JPG image from your device.
+- **Level 30 Hero Talent Tree:** choose Left/Right talents at tiers **Lv. 10 / 15 / 20 / 25** (or unlock all 8 simultaneously at **Lv. 30 Grandmaster**) — active talents directly steer each agent's system prompt!
 - Make as many agents as you like. Each one has a name, a system prompt, an avatar shape and color (28 shapes, 12 colors), its own tool permissions and, if you add a voice provider, its own voice. One agent is the default for new chats and every chat remembers its own.
 - Prompts accept placeholders: `{agent_name}`, `{date}`, `{time}`, `{weekday}`, `{timezone}`, `{device}`, `{android}`, `{battery}` and `{locale}`.
 - The avatar is a small animated character. It morphs through the agent's shapes while it works, blinks, follows what you type, and reacts when poked. A hidden playground lets you throw the shapes around with real physics.

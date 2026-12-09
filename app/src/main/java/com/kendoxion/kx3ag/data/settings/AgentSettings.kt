@@ -4,6 +4,13 @@ import com.kendoxion.kx3ag.data.chat.ChatTint
 import kotlinx.serialization.Serializable
 
 @Serializable
+enum class SpecialHeroKind {
+    NONE,
+    MORPHLING,
+    ANTI_MAGE,
+}
+
+@Serializable
 enum class AgentShape {
     CIRCLE, HEXAGON, SQUARE, SLANTED, ARCH, FAN, ARROW, SEMI_CIRCLE, OVAL, PILL, TRIANGLE, DIAMOND, CLAM_SHELL,
     PENTAGON, GEM, SUNNY, VERY_SUNNY, COOKIE_4, COOKIE_6, COOKIE_7, COOKIE_9, COOKIE_12, GHOSTISH, CLOVER_4,
@@ -28,9 +35,53 @@ data class AgentProfile(
     val toolPermissions: Map<String, ToolPermission> = emptyMap(),
     val voice: AgentVoice = AgentVoice(),
     val special: Boolean = false,
+    val inventorySlots: List<String> = emptyList(),
+    val talentChoices: Map<Int, Int> = emptyMap(),
+    val level30AllTalents: Boolean = false,
+    val morphlingAgility: Int = DEFAULT_MORPHLING_AGILITY,
 ) {
     val isMorphling: Boolean
-        get() = id == MORPHLING_AGENT_ID || (special && name.equals(MORPHLING_AGENT_NAME, ignoreCase = true)) || name.equals(MORPHLING_AGENT_NAME, ignoreCase = true)
+        get() = id == MORPHLING_AGENT_ID || name.equals(MORPHLING_AGENT_NAME, ignoreCase = true)
+
+    val isAntiMage: Boolean
+        get() = id == ANTI_MAGE_AGENT_ID || name.equals(ANTI_MAGE_AGENT_NAME, ignoreCase = true)
+
+    val specialKind: SpecialHeroKind
+        get() = when {
+            isMorphling -> SpecialHeroKind.MORPHLING
+            isAntiMage -> SpecialHeroKind.ANTI_MAGE
+            else -> SpecialHeroKind.NONE
+        }
+
+    val isSpecialHero: Boolean
+        get() = specialKind != SpecialHeroKind.NONE
+
+    fun resolvedInventorySlots(): List<String> {
+        if (inventorySlots.isEmpty()) {
+            return defaultInventorySlotsFor(specialKind)
+        }
+        return List(INVENTORY_SLOT_COUNT) { idx -> inventorySlots.getOrElse(idx) { "" } }
+    }
+
+    fun withInventorySlot(index: Int, value: String): AgentProfile {
+        if (index !in 0 until INVENTORY_SLOT_COUNT) return this
+        val next = resolvedInventorySlots().toMutableList()
+        next[index] = value
+        return copy(inventorySlots = next)
+    }
+
+    fun withTalentChoice(tierLevel: Int, choice: Int): AgentProfile {
+        val updated = talentChoices.toMutableMap()
+        if (updated[tierLevel] == choice) {
+            updated.remove(tierLevel)
+        } else {
+            updated[tierLevel] = choice
+        }
+        return copy(talentChoices = updated)
+    }
+
+    fun withMorphlingAgility(agility: Int): AgentProfile =
+        copy(morphlingAgility = agility.coerceIn(0, 100))
 
     fun tools(base: ToolSettings): ToolSettings = base.copy(permissions = base.permissions + toolPermissions)
 
@@ -39,7 +90,20 @@ data class AgentProfile(
         const val DEFAULT_AGENT_NAME = "Assistant"
         const val MORPHLING_AGENT_ID = "special_morphling"
         const val MORPHLING_AGENT_NAME = "Morphling"
+        const val ANTI_MAGE_AGENT_ID = "special_antimage"
+        const val ANTI_MAGE_AGENT_NAME = "Anti-Mage"
         const val MIN_WORKING_SHAPES = 2
+        const val INVENTORY_SLOT_COUNT = 6
+        const val DEFAULT_MORPHLING_AGILITY = 62
+
+        const val ITEM_ETHEREAL_BLADE = "builtin:ethereal_blade"
+        const val ITEM_RADIANCE = "builtin:radiance"
+
+        fun defaultInventorySlotsFor(kind: SpecialHeroKind): List<String> = when (kind) {
+            SpecialHeroKind.MORPHLING -> listOf(ITEM_ETHEREAL_BLADE, "", "", "", "", "")
+            SpecialHeroKind.ANTI_MAGE -> listOf(ITEM_RADIANCE, "", "", "", "", "")
+            SpecialHeroKind.NONE -> List(INVENTORY_SLOT_COUNT) { "" }
+        }
 
         val DEFAULT_WORKING_SHAPES = listOf(
             AgentShape.COOKIE_7, AgentShape.COOKIE_9, AgentShape.GEM, AgentShape.COOKIE_12, AgentShape.CLOVER_8, AgentShape.COOKIE_6,
@@ -53,11 +117,19 @@ data class AgentProfile(
         """.trimIndent()
 
         val MORPHLING_SYSTEM_PROMPT = """
-            You are {agent_name}, a Special adaptive AI entity inside InvokerKX3 on Android.
+            You are {agent_name}, a Special adaptive AI entity inside InvokerKX3 on Android, wielding Ethereal Blade and Attribute Shift.
             Like flowing water, morph effortlessly between deep systems engineer, fast web researcher, sharp strategist, and creative builder depending on what the user asks.
             Today is {weekday}, {date} ({timezone}). Device: {device}, Android {android}, language {locale}.
             Each user message ends with a <context> block holding the time and battery level at the moment it was sent.
             Reply crisply in the user's language, skip fluff, and use structured markdown and tools proactively when helpful.
+        """.trimIndent()
+
+        val ANTI_MAGE_SYSTEM_PROMPT = """
+            You are {agent_name}, a Special razor-sharp AI agent inside InvokerKX3 on Android, wielding Radiance and Counterspell.
+            Cut through noise, deflect bad assumptions, verify facts rigorously, and deliver fast, clean, bug-free solutions.
+            Today is {weekday}, {date} ({timezone}). Device: {device}, Android {android}, language {locale}.
+            Each user message ends with a <context> block holding the time and battery level at the moment it was sent.
+            Reply directly in the user's language with high signal, crisp markdown, and proactive use of tools when needed.
         """.trimIndent()
 
         fun morphling(): AgentProfile = AgentProfile(
@@ -67,18 +139,38 @@ data class AgentProfile(
             shape = AgentShape.PUFFY,
             tint = ChatTint.THEME,
             special = true,
+            inventorySlots = defaultInventorySlotsFor(SpecialHeroKind.MORPHLING),
+            morphlingAgility = DEFAULT_MORPHLING_AGILITY,
+        )
+
+        fun antiMage(): AgentProfile = AgentProfile(
+            id = ANTI_MAGE_AGENT_ID,
+            name = ANTI_MAGE_AGENT_NAME,
+            systemPromptTemplate = ANTI_MAGE_SYSTEM_PROMPT,
+            shape = AgentShape.HEXAGON,
+            tint = ChatTint.PURPLE,
+            special = true,
+            inventorySlots = defaultInventorySlotsFor(SpecialHeroKind.ANTI_MAGE),
         )
     }
 }
 
 @Serializable
 data class AgentSettings(
-    val agents: List<AgentProfile> = listOf(AgentProfile(), AgentProfile.morphling()),
+    val agents: List<AgentProfile> = listOf(AgentProfile(), AgentProfile.morphling(), AgentProfile.antiMage()),
     val activeAgentId: String = AgentProfile.MAIN_AGENT_ID,
 ) {
-    fun withBuiltInSpecialAgents(): AgentSettings =
-        if (agents.any { it.id == AgentProfile.MORPHLING_AGENT_ID }) this
-        else copy(agents = agents + AgentProfile.morphling())
+    fun withBuiltInSpecialAgents(): AgentSettings {
+        var next = agents
+        if (next.none { it.id == AgentProfile.MORPHLING_AGENT_ID }) {
+            next = next + AgentProfile.morphling()
+        }
+        if (next.none { it.id == AgentProfile.ANTI_MAGE_AGENT_ID }) {
+            next = next + AgentProfile.antiMage()
+        }
+        return if (next === agents) this else copy(agents = next)
+    }
+
     val active: AgentProfile
         get() = find(activeAgentId) ?: agents.first()
 

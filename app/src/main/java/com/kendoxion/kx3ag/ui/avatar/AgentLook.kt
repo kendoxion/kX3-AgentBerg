@@ -11,6 +11,7 @@ import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.data.chat.ChatTint
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AgentShape
+import com.kendoxion.kx3ag.data.settings.SpecialHeroKind
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 
@@ -18,10 +19,21 @@ data class AgentLook(
     val shape: AgentShape = AgentShape.CIRCLE,
     val tint: ChatTint = ChatTint.THEME,
     val workingShapes: List<AgentShape> = AgentProfile.DEFAULT_WORKING_SHAPES,
-    val isMorphling: Boolean = false,
+    val specialKind: SpecialHeroKind = SpecialHeroKind.NONE,
+    val morphlingAgility: Int = AgentProfile.DEFAULT_MORPHLING_AGILITY,
 ) {
+    val isMorphling: Boolean get() = specialKind == SpecialHeroKind.MORPHLING
+    val isAntiMage: Boolean get() = specialKind == SpecialHeroKind.ANTI_MAGE
+    val isSpecialHero: Boolean get() = specialKind != SpecialHeroKind.NONE
+
     companion object {
-        fun of(agent: AgentProfile) = AgentLook(agent.shape, agent.tint, agent.workingShapes, agent.isMorphling)
+        fun of(agent: AgentProfile) = AgentLook(
+            shape = agent.shape,
+            tint = agent.tint,
+            workingShapes = agent.workingShapes,
+            specialKind = agent.specialKind,
+            morphlingAgility = agent.morphlingAgility,
+        )
     }
 }
 

@@ -33,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -104,6 +105,15 @@ fun SkillsScreen(onBack: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val opened = skills.firstOrNull { it.name == openedSkill }
     val message = state.message?.asString()
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val quickZipPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) scope.launch {
+            val file = readPickedFile(context, uri)
+            if (file == null) viewModel.showMessage(UiText.Resource(R.string.skills_error_large))
+            else viewModel.installFromFile(file.first, file.second)
+        }
+    }
 
     LaunchedEffect(message) {
         if (message == null) return@LaunchedEffect
@@ -135,6 +145,47 @@ fun SkillsScreen(onBack: () -> Unit) {
         ) {
             item(key = "search") {
                 SearchField(state.query, viewModel::setQuery, stringResource(R.string.skills_search_hint), Modifier.padding(vertical = 8.dp))
+            }
+            item(key = "quick-import") {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                ) {
+                    FilledTonalButton(
+                        onClick = { quickZipPicker.launch(arrayOf(ZIP_MIME, ZIP_ALT_MIME, ANY_FILE)) },
+                        enabled = state.installing == null,
+                        shape = MaterialTheme.shapes.large,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (state.installing == InstallSource.File) {
+                            LoadingIndicator(Modifier.size(ButtonDefaults.IconSize))
+                        } else {
+                            Icon(MaterialSymbols.Rounded.Upload_file, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        }
+                        Text(
+                            stringResource(R.string.skills_import_zip_btn),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = ButtonDefaults.IconSpacing),
+                        )
+                    }
+                    FilledTonalButton(
+                        onClick = { adding = true },
+                        enabled = state.installing == null,
+                        shape = MaterialTheme.shapes.large,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(MaterialSymbols.Rounded.Link, contentDescription = null, modifier = Modifier.size(ButtonDefaults.IconSize))
+                        Text(
+                            stringResource(R.string.skills_import_github_btn),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = ButtonDefaults.IconSpacing),
+                        )
+                    }
+                }
             }
             installedSection(skills, shown, query, onOpen = { openedSkill = it.name }, onEnabled = viewModel::setEnabled)
             if (state.catalog != CatalogState.Idle) {
@@ -451,6 +502,8 @@ private suspend fun readPickedFile(context: Context, uri: Uri): Pair<String, Byt
 }
 
 private const val ANY_FILE = "*/*"
+private const val ZIP_MIME = "application/zip"
+private const val ZIP_ALT_MIME = "application/x-zip-compressed"
 private val FAB_CLEARANCE = 112.dp
 private val CATALOG_LOADER_SIZE = 28.dp
 private val HIT_ACTION_SIZE = 48.dp

@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Article
+import com.composables.icons.materialsymbols.rounded.Auto_awesome
 import com.composables.icons.materialsymbols.rounded.Chevron_right
 import com.composables.icons.materialsymbols.rounded.Delete
 import com.composables.icons.materialsymbols.rounded.Edit
@@ -59,11 +60,19 @@ import com.kendoxion.kx3ag.ui.components.parentViewModel
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.AppContainer
 import com.kendoxion.kx3ag.R
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AgentShape
+import com.kendoxion.kx3ag.data.settings.ProfileProgress
+import com.kendoxion.kx3ag.data.settings.SpecialHeroKind
 import com.kendoxion.kx3ag.data.settings.ToolSettings
 import com.kendoxion.kx3ag.data.settings.VoiceSettings
+import com.kendoxion.kx3ag.feature.home.DotaInventoryGrid
+import com.kendoxion.kx3ag.feature.home.HeroTalentTreeSheet
+import com.kendoxion.kx3ag.feature.home.InventorySlotPickerSheet
 import com.kendoxion.kx3ag.ui.avatar.AgentLook
+import com.kendoxion.kx3ag.ui.avatar.AgentNameText
 import com.kendoxion.kx3ag.ui.components.AgentAvatar
 import com.kendoxion.kx3ag.ui.components.FormField
 import com.kendoxion.kx3ag.ui.components.SaveAction
@@ -155,8 +164,13 @@ private fun agentSave(vm: AgentEditorViewModel, newName: String, onDone: () -> U
 @Composable
 fun AgentEditorScreen(agentId: String?, onOpenPage: (String) -> Unit, onDone: () -> Unit) {
     val vm = appViewModel(key = AGENT_VM_KEY) { AgentEditorViewModel(agentId, it.settings) }
+    val container = (LocalContext.current.applicationContext as App).container
+    val profileState by remember(container) { container.settings.settings }.collectAsStateWithLifecycle(initialValue = null)
+    val profileLevel = remember(profileState) { (profileState?.profile ?: ProfileProgress()).status().level }
     var renaming by rememberSaveable { mutableStateOf(false) }
     var deleteStep by rememberSaveable { mutableStateOf(0) }
+    var editingSlot by remember { mutableStateOf<Int?>(null) }
+    var showingTalents by remember { mutableStateOf(false) }
     val loaded = vm.loaded
     val newName = agentNewName(vm)
     val draft = vm.draft(newName)
@@ -224,22 +238,55 @@ fun AgentEditorScreen(agentId: String?, onOpenPage: (String) -> Unit, onDone: ()
         if (loaded == null) return@SettingsScaffold
         Column(Modifier.settingsPage(padding), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
             AgentPreview(AgentLook.of(draft), HOME_PREVIEW_SIZE)
-            Text(
-                draft.name,
-                style = MaterialTheme.typography.headlineSmall,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 20.dp),
+            Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) {
+                AgentNameText(draft, style = MaterialTheme.typography.headlineSmall, showSpecialBadge = draft.isSpecialHero)
+            }
+            val heroAccent = when (draft.specialKind) {
+                SpecialHeroKind.ANTI_MAGE -> Color(0xFFC084FC)
+                SpecialHeroKind.MORPHLING -> Color(0xFF38BDF8)
+                SpecialHeroKind.NONE -> MaterialTheme.colorScheme.primary
+            }
+            SectionHeader(stringResource(R.string.lobby_inventory_title), topPadding = 0.dp)
+            DotaInventoryGrid(
+                slots = draft.resolvedInventorySlots(),
+                accentColor = heroAccent,
+                onSlotClick = { editingSlot = it },
+                modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
             )
+            SegmentedListItem(
+                onClick = { showingTalents = true },
+                shapes = ListItemDefaults.segmentedShapes(0, AgentPage.entries.size + 1),
+                colors = groupedListColors(),
+                leadingContent = { ShapeBadge(MaterialSymbols.Rounded.Auto_awesome) },
+                trailingContent = { Icon(MaterialSymbols.Rounded.Chevron_right, contentDescription = null) },
+            ) { Text(stringResource(R.string.lobby_talents_btn), style = MaterialTheme.typography.titleMediumEmphasized) }
             AgentPage.entries.forEachIndexed { index, entry ->
                 SegmentedListItem(
                     onClick = { onOpenPage(entry.name) },
-                    shapes = ListItemDefaults.segmentedShapes(index, AgentPage.entries.size),
+                    shapes = ListItemDefaults.segmentedShapes(index + 1, AgentPage.entries.size + 1),
                     colors = groupedListColors(),
                     leadingContent = { ShapeBadge(entry.icon) },
                     trailingContent = { Icon(MaterialSymbols.Rounded.Chevron_right, contentDescription = null) },
                 ) { Text(stringResource(entry.title), style = MaterialTheme.typography.titleMediumEmphasized) }
             }
         }
+    }
+    editingSlot?.let { idx ->
+        InventorySlotPickerSheet(
+            agent = draft,
+            slotIndex = idx,
+            onSelectValue = { value -> vm.agent = vm.agent.withInventorySlot(idx, value) },
+            onDismiss = { editingSlot = null },
+        )
+    }
+    if (showingTalents) {
+        HeroTalentTreeSheet(
+            agent = draft,
+            profileLevel = profileLevel,
+            onToggleChoice = { tier, choice -> vm.agent = vm.agent.withTalentChoice(tier, choice) },
+            onToggleLevel30All = { enabled -> vm.agent = vm.agent.copy(level30AllTalents = enabled) },
+            onDismiss = { showingTalents = false },
+        )
     }
 }
 

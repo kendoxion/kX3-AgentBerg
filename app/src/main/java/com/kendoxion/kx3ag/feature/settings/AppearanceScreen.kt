@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
+import com.composables.icons.materialsymbols.rounded.Auto_awesome
 import com.composables.icons.materialsymbols.rounded.Check_circle
 import com.composables.icons.materialsymbols.rounded.Network_check
 import com.composables.icons.materialsymbols.rounded.Swipe_left
@@ -108,6 +109,16 @@ fun AppearanceScreen(onBack: () -> Unit) {
                         summary = stringResource(R.string.appearance_show_backend_status_summary),
                         checked = current.ui.showBackendStatus,
                         onCheckedChange = { enabled -> viewModel.updateInterface { it.copy(showBackendStatus = enabled) } },
+                        shape = shape,
+                    )
+                }
+                card { shape ->
+                    SwitchCard(
+                        icon = MaterialSymbols.Rounded.Auto_awesome,
+                        title = stringResource(R.string.lobby_show_toggle),
+                        summary = stringResource(R.string.lobby_show_toggle_summary),
+                        checked = current.ui.showLobbyHero,
+                        onCheckedChange = { enabled -> viewModel.updateInterface { it.copy(showLobbyHero = enabled) } },
                         shape = shape,
                     )
                 }

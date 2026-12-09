@@ -27,8 +27,12 @@ import com.kendoxion.kx3ag.data.changes.ReplyChanges
 import com.kendoxion.kx3ag.data.chat.ChatBranch
 import com.kendoxion.kx3ag.data.chat.ChatLook
 import com.kendoxion.kx3ag.data.chat.ChatRepository
+import com.kendoxion.kx3ag.data.chat.FolderLook
 import com.kendoxion.kx3ag.data.db.ChatEntity
+import com.kendoxion.kx3ag.data.db.FolderEntity
 import com.kendoxion.kx3ag.data.db.selection
+import com.kendoxion.kx3ag.data.files.LibraryLocation
+import com.kendoxion.kx3ag.data.files.LibraryRoot
 import com.kendoxion.kx3ag.data.files.ViewableFile
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AgentSettings
@@ -49,8 +53,11 @@ import com.kendoxion.kx3ag.ui.text.UiText
 import com.kendoxion.kx3ag.voice.ReplySpeaker
 import com.kendoxion.kx3ag.voice.SpeechSynthesizer
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -102,7 +109,12 @@ data class ChatUiState(
     val isCompacting: Boolean = false,
     val canSpeak: Boolean = false,
     val compactOffer: Int? = null,
+    val folderId: String? = null,
+    val folderName: String? = null,
+    val projectSlug: String? = null,
 ) {
+    val projectLocation: LibraryLocation?
+        get() = projectSlug?.let { LibraryLocation(LibraryRoot.AGENT, listOf(PROJECTS_ROOT_DIR, it)) }
     val isStarted: Boolean get() = chatId != null
 
     val context: ContextMeter? get() = contextTokens?.takeIf { showContext }?.let { ContextMeter(it, contextLimit, customContextLimit) }
@@ -111,6 +123,7 @@ data class ChatUiState(
 
     companion object {
         val NEW_CHAT_TITLE = UiText.Resource(R.string.home_new_chat)
+        const val PROJECTS_ROOT_DIR = "projects"
     }
 }
 
@@ -142,8 +155,13 @@ class ChatViewModel(
     private val earlierPages = MutableStateFlow(0)
     private val offerDismissed = MutableStateFlow(false)
     private val pendingAgentId = MutableStateFlow<String?>(null)
+    private val pendingFolderId = MutableStateFlow<String?>(null)
+    private val activeProjectSlug = MutableStateFlow<String?>(null)
+    private val _notices = MutableStateFlow<UiText?>(null)
 
     val errors: StateFlow<UiText?> = _errors.asStateFlow()
+
+    val notices: StateFlow<UiText?> = _notices.asStateFlow()
 
     val speechError: StateFlow<String?> = _speechError.asStateFlow()
 
@@ -162,20 +180,27 @@ class ChatViewModel(
     val state: StateFlow<ChatUiState> = chatId
         .flatMapLatest { id ->
             if (id == null) {
-                combine(appSettings, pendingSelection, pendingAgentId) { current, chosen, chosenAgentId ->
+                combine(appSettings, pendingSelection, pendingAgentId, pendingFolderId) { current, chosen, chosenAgentId, folderId ->
                     val agent = current.agents.resolve(chosenAgentId)
-                    ChatUiState(agentId = agent.id, agentName = agent.name).withChatSettings(current.chat).withSelection(chosen ?: current.activeSelection, current.chat)
+                    ChatUiState(agentId = agent.id, agentName = agent.name, folderId = folderId)
+                        .withChatSettings(current.chat)
+                        .withSelection(chosen ?: current.activeSelection, current.chat)
                 }
             } else {
                 combine(chats.observeChat(id), chats.observeBranch(id), runner.drafts, appSettings, pendingFocus) { chat, branch, drafts, current, focus ->
                     val agent = current.agents.forChat(chat?.agentId)
                     buildState(id, chat, branch, drafts[id], focus)
-                        .copy(agentId = agent.id, agentName = agent.name)
+                        .copy(agentId = agent.id, agentName = agent.name, folderId = chat?.folderId)
                         .withChatSettings(current.chat)
                         .copy(canSpeak = current.voice.hasProviders)
                         .withSelection(chat?.selection ?: current.activeSelection, current.chat)
                 }
             }
+        }
+        .combine(chats.observeFolders()) { state, folders ->
+            val folder = state.folderId?.let { fid -> folders.firstOrNull { it.id == fid } }
+            val resolvedSlug = activeProjectSlug.value ?: folder?.name?.let(::projectSlugFor)
+            state.copy(folderName = folder?.name, projectSlug = resolvedSlug.takeIf { folder != null })
         }
         .combine(runner.queues) { state, queues -> state.copy(queued = queues[state.chatId].orEmpty()) }
         .combine(runner.compacting) { state, busy -> state.copy(isCompacting = state.chatId in busy) }
@@ -294,7 +319,9 @@ class ChatViewModel(
             val id = chatId.value
             try {
                 if (id == null) {
-                    chatId.value = runner.startChat(text, attached, pendingSelection.value, state.value.agentId, screenNote()).id
+                    val created = runner.startChat(text, attached, pendingSelection.value, state.value.agentId, screenNote())
+                    pendingFolderId.value?.let { fid -> chats.moveToFolder(listOf(created.id), fid) }
+                    chatId.value = created.id
                 } else {
                     runner.send(id, text, attached)
                 }
@@ -360,6 +387,42 @@ class ChatViewModel(
     fun setLook(look: ChatLook) {
         val id = chatId.value ?: return
         viewModelScope.launch { chats.setLook(id, look) }
+    }
+
+    fun createProjectFolder(name: String, look: FolderLook, workspaceRoot: File) {
+        val trimmed = name.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            val slug = projectSlugFor(trimmed)
+            val createdDir = withContext(Dispatchers.IO) {
+                val projectDir = File(File(workspaceRoot, ChatUiState.PROJECTS_ROOT_DIR), slug)
+                projectDir.mkdirs()
+                val readme = File(projectDir, "README.md")
+                if (!readme.exists()) {
+                    runCatching { readme.writeText("# $trimmed\n\nProject folder created inside InvokerKX3 chat.\n") }
+                }
+                projectDir
+            }
+            val folder = if (!incognito) {
+                chats.createFolder(trimmed, look).also { created ->
+                    val currentId = chatId.value
+                    if (currentId != null) {
+                        chats.moveToFolder(listOf(currentId), created.id)
+                    } else {
+                        pendingFolderId.value = created.id
+                    }
+                }
+            } else {
+                null
+            }
+            activeProjectSlug.value = slug
+            val folderLabel = folder?.name ?: trimmed
+            _notices.value = UiText.Resource(R.string.chat_project_folder_created, listOf(folderLabel, createdDir.name))
+        }
+    }
+
+    fun consumeNotice() {
+        _notices.value = null
     }
 
     fun delete() {
@@ -556,5 +619,13 @@ class ChatViewModel(
         const val COMPACTING_ID = "compacting"
         const val AFTER_EDIT = "after-edit"
         const val SCREENSHOT_NAME = "screenshot.jpg"
+
+        fun projectSlugFor(name: String): String {
+            val clean = name.trim().lowercase()
+                .replace(Regex("[^a-z0-9а-яё_-]+"), "-")
+                .trim('-', '_')
+                .take(48)
+            return clean.ifBlank { "project-${System.currentTimeMillis() % 10_000}" }
+        }
     }
 }

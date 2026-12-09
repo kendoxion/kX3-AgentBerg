@@ -81,6 +81,15 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Surface
+import com.composables.icons.materialsymbols.rounded.Folder_open
+import com.kendoxion.kx3ag.data.chat.FolderLook
+import com.kendoxion.kx3ag.feature.home.FolderEditorSheet
 import com.composables.icons.materialsymbols.rounded.Add
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
@@ -130,6 +139,7 @@ fun ChatScreen(
     }
     val state by viewModel.state.collectAsStateWithLifecycle()
     val error by viewModel.errors.collectAsStateWithLifecycle()
+    val notice by viewModel.notices.collectAsStateWithLifecycle()
     val speechError by viewModel.speechError.collectAsStateWithLifecycle()
     val speakingId by viewModel.speakingId.collectAsStateWithLifecycle()
     val changes by viewModel.changes.collectAsStateWithLifecycle()
@@ -146,6 +156,7 @@ fun ChatScreen(
         viewModel.saveDraft(text)
     }
     var pickingModel by rememberSaveable { mutableStateOf(false) }
+    var creatingProjectFolder by rememberSaveable { mutableStateOf(false) }
     var reverting by rememberSaveable { mutableStateOf(false) }
     var sendCount by remember { mutableIntStateOf(0) }
     var revertingTo by rememberSaveable { mutableStateOf<String?>(null) }
@@ -155,7 +166,8 @@ fun ChatScreen(
     val attachMenu = remember { AttachMenuState() }
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
-    val library = (context.applicationContext as App).container.library
+    val container = (context.applicationContext as App).container
+    val library = container.library
     val forkTitle = stringResource(R.string.chat_fork_title, state.title.asString())
     val typingAttention = remember { TypingAttention() }
     val knockout = remember { KnockoutStage() }
@@ -241,6 +253,12 @@ fun ChatScreen(
             viewModel.consumeError()
         }
     }
+    LaunchedEffect(notice) {
+        notice?.let {
+            snackbarHost.showSnackbar(it.resolve(context))
+            viewModel.consumeNotice()
+        }
+    }
 
     speechError?.let { SpeechErrorDialog(it, onDismiss = viewModel::consumeSpeechError) }
 
@@ -261,6 +279,17 @@ fun ChatScreen(
             onCancel = { revertingTo = null },
             onKeepFiles = { revertingTo = null; viewModel.revert(messageId, restoreFiles = false) { text -> updateInput(text) } },
             onRevertFiles = { revertingTo = null; viewModel.revert(messageId, restoreFiles = true) { text -> updateInput(text) } },
+        )
+    }
+
+    if (creatingProjectFolder) {
+        FolderEditorSheet(
+            folder = null,
+            onSave = { name, look ->
+                creatingProjectFolder = false
+                viewModel.createProjectFolder(name, look, container.shellAccess.workspace)
+            },
+            onDismiss = { creatingProjectFolder = false },
         )
     }
 
@@ -305,6 +334,7 @@ fun ChatScreen(
                             onDelete = { if (state.incognito) onBack() else { viewModel.delete(); onBack() } },
                             onLookChange = viewModel::setLook,
                             modifier = barModifier,
+                            onCreateProjectFolder = { creatingProjectFolder = true },
                             onToggleIncognito = { incognito = !incognito }.takeIf { chatId == null && !state.isStarted },
                         )
                     }
@@ -388,6 +418,7 @@ fun ChatScreen(
                                         canSend = state.canSend(input),
                                         onSend = {
                                             val editing = editingId
+                                            val projectFromSlash = SlashCommands.projectNameFromCommand(input)
                                             if (editing != null) {
                                                 if (PendingFileChanges.countAfter(state.messages, changes, editing) > 0) {
                                                     askingAboutFiles = editing to input
@@ -395,8 +426,15 @@ fun ChatScreen(
                                                     viewModel.edit(editing, input)
                                                     finishEdit()
                                                 }
+                                            } else if (projectFromSlash != null) {
+                                                viewModel.createProjectFolder(projectFromSlash, FolderLook.Default, container.shellAccess.workspace)
+                                                updateInput("")
                                             } else if (SlashCommands.builtin(input) != null) {
-                                                if (SlashCommands.builtin(input) == SlashCommands.COMPACT) viewModel.compact() else reverting = true
+                                                when (SlashCommands.builtin(input)) {
+                                                    SlashCommands.COMPACT -> viewModel.compact()
+                                                    SlashCommands.PROJECT -> creatingProjectFolder = true
+                                                    else -> reverting = true
+                                                }
                                                 updateInput("")
                                             } else {
                                                 if (!state.isStreaming) sendEntrance.arm()
@@ -427,6 +465,33 @@ fun ChatScreen(
                                 }
                             }
                             if (compactHeader) topBar(Modifier.align(Alignment.TopCenter))
+                            val folderName = state.folderName
+                            val projectLoc = state.projectLocation
+                            if (folderName != null && projectLoc != null) {
+                                Surface(
+                                    onClick = { onOpenFolder(projectLoc) },
+                                    shape = CircleShape,
+                                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f),
+                                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.45f)),
+                                    modifier = Modifier
+                                        .align(Alignment.TopCenter)
+                                        .padding(top = if (compactHeader) headerClearance + 4.dp else 6.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                                    ) {
+                                        Icon(MaterialSymbols.Rounded.Folder_open, contentDescription = null, modifier = Modifier.size(15.dp))
+                                        Text(
+                                            text = stringResource(R.string.chat_project_folder_pill, folderName),
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                     AnimatedVisibility(

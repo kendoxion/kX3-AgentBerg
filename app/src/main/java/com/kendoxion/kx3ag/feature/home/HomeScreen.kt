@@ -8,11 +8,15 @@ import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Icon
@@ -63,7 +67,9 @@ import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.EngineMode
 import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
+import com.kendoxion.kx3ag.data.settings.InterfaceSettings
 import com.kendoxion.kx3ag.data.settings.ModeSwitchResult
+import com.kendoxion.kx3ag.data.settings.ProfileProgress
 import com.kendoxion.kx3ag.feature.models.ModelPickerSheet
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -92,19 +98,81 @@ fun HomeScreen(
     val context = LocalContext.current
     val container = (context.applicationContext as App).container
     val scope = rememberCoroutineScope()
-    val cloudAndUi by remember(container) { container.settings.settings.map { it.cloud to it.ui.showBackendStatus } }
-        .collectAsStateWithLifecycle(initialValue = null)
-    val cloud = cloudAndUi?.first
-    val showBackendStatus = cloudAndUi?.second ?: true
+    val homeMeta by remember(container) {
+        container.settings.settings.map { Triple(it.cloud, it.ui, it.profile) }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val cloud = homeMeta?.first
+    val uiSettings = homeMeta?.second ?: InterfaceSettings()
+    val profileLevel = remember(homeMeta?.third) { (homeMeta?.third ?: ProfileProgress()).status().level }
+    val showBackendStatus = uiSettings.showBackendStatus
     val activeEngineMode = cloud?.effectiveMode ?: EngineMode.GRANDMASTER
-    val isCloudConnected = cloud?.isConnected == true
+    val connectedBaseUrl = cloud?.takeIf { it.isConnected }?.normalizedBaseUrl
+    val isCloudConnected = connectedBaseUrl != null
     var backendOnline by remember { mutableStateOf<Boolean?>(null) }
-    LaunchedEffect(cloud?.normalizedBaseUrl, showBackendStatus, isCloudConnected) {
-        if (!showBackendStatus || !isCloudConnected || cloud == null) {
+    LaunchedEffect(connectedBaseUrl, showBackendStatus) {
+        if (!showBackendStatus || connectedBaseUrl == null) {
             backendOnline = null
         } else {
-            backendOnline = runCatching { container.gateway.pingHealth(cloud.normalizedBaseUrl) != null }.getOrDefault(false)
+            backendOnline = runCatching { container.gateway.pingHealth(connectedBaseUrl) != null }.getOrDefault(false)
         }
+    }
+    val lobbyStage: (@Composable () -> Unit)? = if (collection == null && uiSettings.showLobbyHero) {
+        {
+            HeroLobbyStage(
+                agents = state.agents,
+                ui = uiSettings,
+                profileLevel = profileLevel,
+                onSelectLobbyAgent = { id ->
+                    scope.launch { container.settings.updateInterface { it.copy(lobbyAgentId = id) } }
+                },
+                onActivateAgent = { id ->
+                    viewModel.selectDefaultAgent(id)
+                },
+                onUpdateScale = { scale ->
+                    scope.launch { container.settings.updateInterface { it.copy(lobbyHeroScale = scale) } }
+                },
+                onUpdateBackground = { path ->
+                    scope.launch { container.settings.updateInterface { it.copy(lobbyBackgroundPath = path) } }
+                },
+                onToggleShowLobby = { shown ->
+                    scope.launch { container.settings.updateInterface { it.copy(showLobbyHero = shown) } }
+                },
+                onUpdateInventorySlot = { agentId, slotIdx, value ->
+                    scope.launch {
+                        container.settings.updateAgents { cur ->
+                            val target = cur.find(agentId) ?: return@updateAgents cur
+                            cur.upsert(target.withInventorySlot(slotIdx, value))
+                        }
+                    }
+                },
+                onToggleTalent = { agentId, tier, choice ->
+                    scope.launch {
+                        container.settings.updateAgents { cur ->
+                            val target = cur.find(agentId) ?: return@updateAgents cur
+                            cur.upsert(target.withTalentChoice(tier, choice))
+                        }
+                    }
+                },
+                onToggleLevel30All = { agentId, enabled ->
+                    scope.launch {
+                        container.settings.updateAgents { cur ->
+                            val target = cur.find(agentId) ?: return@updateAgents cur
+                            cur.upsert(target.copy(level30AllTalents = enabled))
+                        }
+                    }
+                },
+                onMorphlingShift = { agentId, agility ->
+                    scope.launch {
+                        container.settings.updateAgents { cur ->
+                            val target = cur.find(agentId) ?: return@updateAgents cur
+                            cur.upsert(target.withMorphlingAgility(agility))
+                        }
+                    }
+                },
+            )
+        }
+    } else {
+        null
     }
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) viewModel.import { context.contentResolver.openInputStream(uri) }
@@ -193,8 +261,26 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize()) {
             when {
                 !state.isLoaded -> Unit
-                !state.hasProvider -> SetupPrompt(onOpenSettings, Modifier.padding(padding))
-                !state.hasChats -> EmptyChats(Modifier.padding(padding))
+                !state.hasProvider -> Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(padding)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    lobbyStage?.invoke()
+                    SetupPrompt(onOpenSettings)
+                }
+                !state.hasChats -> Column(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(padding)
+                        .padding(horizontal = 16.dp),
+                ) {
+                    lobbyStage?.invoke()
+                    EmptyChats()
+                }
                 else -> ChatList(
                     groups = state.groups,
                     activity = state.activity,
@@ -218,14 +304,19 @@ fun HomeScreen(
                     onSelectRange = viewModel::selectRange,
                     onRangeEnd = viewModel::endRange,
                     header = {
-                        if (collection == null) HomeFilters(
-                            onOpenChat = onOpenChat,
-                            onOpenMessage = onOpenMessage,
-                            folders = state.folders,
-                            filter = state.filter,
-                            onFilter = viewModel::setFilter,
-                            onFolderMenu = { dialog = HomeDialog.FolderMenu(it.id) },
-                        )
+                        if (collection == null) {
+                            Column(Modifier.fillMaxWidth()) {
+                                lobbyStage?.invoke()
+                                HomeFilters(
+                                    onOpenChat = onOpenChat,
+                                    onOpenMessage = onOpenMessage,
+                                    folders = state.folders,
+                                    filter = state.filter,
+                                    onFilter = viewModel::setFilter,
+                                    onFolderMenu = { dialog = HomeDialog.FolderMenu(it.id) },
+                                )
+                            }
+                        }
                     },
                 )
             }

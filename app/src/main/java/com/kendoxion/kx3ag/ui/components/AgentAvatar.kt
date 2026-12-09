@@ -9,7 +9,7 @@ import com.kendoxion.kx3ag.ui.avatar.AgentLook
 import com.kendoxion.kx3ag.ui.avatar.BotAvatar
 import com.kendoxion.kx3ag.ui.avatar.KnockoutStage
 import com.kendoxion.kx3ag.ui.avatar.LocalAgentLook
-import com.kendoxion.kx3ag.ui.avatar.MorphlingAnimatedAvatar
+import com.kendoxion.kx3ag.ui.avatar.SpecialHeroAnimatedAvatar
 import com.kendoxion.kx3ag.ui.avatar.TypingAttention
 
 @Composable
@@ -25,8 +25,15 @@ fun AgentAvatar(
     watchingBelow: Boolean = false,
     lookAt: Offset = Offset.Zero,
 ) {
-    if (look.isMorphling) {
-        MorphlingAnimatedAvatar(size = size, isWorking = isWorking, modifier = modifier)
+    if (look.isSpecialHero) {
+        SpecialHeroAnimatedAvatar(
+            kind = look.specialKind,
+            size = size,
+            isWorking = isWorking,
+            modifier = modifier,
+            interactive = interactive,
+            morphlingAgility = look.morphlingAgility,
+        )
         return
     }
     val colors = look.tint.boldColors()
