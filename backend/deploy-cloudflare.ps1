@@ -261,14 +261,26 @@ try {
     [System.IO.File]::WriteAllText($wranglerPath, $rawCfg, [System.Text.UTF8Encoding]::new($false))
     Write-Host "  Patched wrangler.jsonc successfully." -ForegroundColor Green
 
-    $schemaRes = Invoke-Wrangler -ArgsList @('d1', 'execute', 'kx3ag-gateway-db', '--remote', '--file=./schema.sql', '--yes') -Retries 3
+    $sqlRaw = Get-Content -Raw -Encoding UTF8 (Join-Path $PSScriptRoot 'schema.sql')
+    $sqlOneLine = (($sqlRaw -replace '(?m)^\s*--.*$', '') -replace '\r?\n', ' ' -replace '\s+', ' ').Trim()
+    $schemaRes = Invoke-Wrangler -ArgsList @('d1', 'execute', 'kx3ag-gateway-db', '--remote', '--yes', '--command', $sqlOneLine) -Retries 3
     if ($schemaRes.ExitCode -ne 0) {
         Write-Host $schemaRes.Output -ForegroundColor Red
         throw "Failed to apply schema.sql to D1"
     }
-    Write-Host "  D1 schema applied." -ForegroundColor Green
+    Write-Host "  D1 schema applied via direct API." -ForegroundColor Green
 
-    Write-Step "6/7: Generating security secrets & configuring AI provider keys"
+    Write-Step "6/7: Deploying Worker to Cloudflare (24/7)"
+    $deployRes = Invoke-Wrangler -ArgsList @('deploy') -Retries 3
+    Write-Host $deployRes.Output
+    if ($deployRes.ExitCode -ne 0) { throw "Deployment failed" }
+
+    $workerUrl = $null
+    if ($deployRes.Output -match '(https://[a-zA-Z0-9.-]+\.workers\.dev)') {
+        $workerUrl = $Matches[1]
+    }
+
+    Write-Step "7/7: Generating security secrets & configuring AI provider keys"
     $jwtSecret = New-RandomHex 32
     $adminToken = "kx3_" + (New-RandomHex 20)
 
@@ -303,16 +315,6 @@ try {
     }
     if ($addedCount -eq 0) {
         Write-Host "  Note: no AI provider key added yet. Add later anytime via: npx wrangler secret put GEMINI_API_KEY" -ForegroundColor Yellow
-    }
-
-    Write-Step "7/7: Deploying to Cloudflare Workers (24/7)"
-    $deployRes = Invoke-Wrangler -ArgsList @('deploy') -Retries 3
-    Write-Host $deployRes.Output
-    if ($deployRes.ExitCode -ne 0) { throw "Deployment failed" }
-
-    $workerUrl = $null
-    if ($deployRes.Output -match '(https://[a-zA-Z0-9.-]+\.workers\.dev)') {
-        $workerUrl = $Matches[1]
     }
 
     $displayUrl = if ($workerUrl) { $workerUrl } else { 'Check Cloudflare Dashboard -> Workers -> kx3ag-gateway' }
