@@ -14,6 +14,7 @@ class AppLanguageTest {
 
     @Test
     fun `every shipped translation is picked by its region variants`() {
+        assertEquals(AppLanguage.UKRAINIAN, AppLanguage.of(Locale.forLanguageTag("uk-UA")))
         assertEquals(AppLanguage.GERMAN, AppLanguage.of(Locale.forLanguageTag("de-AT")))
         assertEquals(AppLanguage.SPANISH, AppLanguage.of(Locale.forLanguageTag("es-MX")))
         assertEquals(AppLanguage.PORTUGUESE, AppLanguage.of(Locale.forLanguageTag("pt-PT")))
@@ -24,7 +25,8 @@ class AppLanguageTest {
 
     @Test
     fun `stepping wraps around the list`() {
-        assertEquals(AppLanguage.INDONESIAN, AppLanguage.RUSSIAN.next(1))
+        assertEquals(AppLanguage.UKRAINIAN, AppLanguage.RUSSIAN.next(1))
+        assertEquals(AppLanguage.INDONESIAN, AppLanguage.UKRAINIAN.next(1))
         assertEquals(AppLanguage.PORTUGUESE, AppLanguage.RUSSIAN.next(-1))
         assertEquals(AppLanguage.VIETNAMESE, AppLanguage.ENGLISH.next(-1))
         assertEquals(AppLanguage.ENGLISH, AppLanguage.VIETNAMESE.next(1))
