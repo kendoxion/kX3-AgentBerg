@@ -1,5 +1,12 @@
 package com.kendoxion.kx3ag.feature.home
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -35,6 +42,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,8 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
@@ -516,7 +528,8 @@ fun HeroTalentTreeSheet(
     onToggleLevel30All: (Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    val isRu = LocalConfiguration.current.locales[0].language.equals("ru", ignoreCase = true)
+    val localeLang = LocalConfiguration.current.locales[0].language
+    val isRu = localeLang.equals("ru", ignoreCase = true) || localeLang.equals("uk", ignoreCase = true)
     val tree = AgentTalents.treeFor(agent.specialKind).asReversed()
     val allUnlocked = AgentTalents.isAllUnlocked(agent, profileLevel)
     val reached30Naturally = profileLevel >= AgentTalents.GRANDMASTER_LEVEL
@@ -539,12 +552,22 @@ fun HeroTalentTreeSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Image(
-                    painter = painterResource(R.drawable.ic_dota_talents),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(48.dp).clip(CircleShape),
-                )
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xFF07090E),
+                    border = BorderStroke(
+                        width = if (allUnlocked) 2.dp else 1.4.dp,
+                        color = if (activeCount > 0) gold else Color(0x55FFFFFF),
+                    ),
+                    shadowElevation = if (activeCount > 0) 8.dp else 0.dp,
+                    modifier = Modifier.size(66.dp),
+                ) {
+                    AnimatedDotaTalentTreeEmblem(
+                        talentChoices = agent.talentChoices,
+                        allUnlocked = allUnlocked,
+                        size = 66.dp,
+                    )
+                }
                 Column(Modifier.weight(1f)) {
                     AgentNameText(
                         agent = agent,
@@ -601,6 +624,12 @@ fun HeroTalentTreeSheet(
                 val picked = agent.talentChoices[tier.level]
                 val leftActive = allUnlocked || picked == AgentTalents.CHOICE_LEFT
                 val rightActive = allUnlocked || picked == AgentTalents.CHOICE_RIGHT
+                val tierLit = leftActive || rightActive
+                val tierColor by animateColorAsState(
+                    targetValue = if (tierLit) gold else MaterialTheme.colorScheme.outlineVariant,
+                    animationSpec = tween(320),
+                    label = "tierBorder_${tier.level}",
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -609,14 +638,17 @@ fun HeroTalentTreeSheet(
                     TalentBranchNode(
                         title = if (isRu) tier.left.titleRu else tier.left.titleEn,
                         active = leftActive,
-                        glowColor = if (allUnlocked) gold else accent,
+                        isLeft = true,
+                        glowColor = gold,
+                        accentColor = accent,
                         onClick = { if (!allUnlocked) onToggleChoice(tier.level, AgentTalents.CHOICE_LEFT) },
                         modifier = Modifier.weight(1f),
                     )
                     Surface(
                         shape = CutCornerShape(6.dp),
-                        color = if (leftActive || rightActive) (if (allUnlocked) gold else accent).copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHighest,
-                        border = BorderStroke(1.2.dp, if (leftActive || rightActive) (if (allUnlocked) gold else accent) else MaterialTheme.colorScheme.outlineVariant),
+                        color = if (tierLit) gold.copy(alpha = 0.24f) else MaterialTheme.colorScheme.surfaceContainerHighest,
+                        border = BorderStroke(if (tierLit) 1.5.dp else 1.dp, tierColor),
+                        shadowElevation = if (tierLit) 6.dp else 0.dp,
                         modifier = Modifier.size(36.dp),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -624,14 +656,16 @@ fun HeroTalentTreeSheet(
                                 text = tier.level.toString(),
                                 style = MaterialTheme.typography.labelLarge.copy(fontFamily = TacticalMonoFont),
                                 fontWeight = FontWeight.ExtraBold,
-                                color = if (allUnlocked) gold else MaterialTheme.colorScheme.onSurface,
+                                color = if (tierLit) Color(0xFFFFE599) else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                     }
                     TalentBranchNode(
                         title = if (isRu) tier.right.titleRu else tier.right.titleEn,
                         active = rightActive,
-                        glowColor = if (allUnlocked) gold else accent,
+                        isLeft = false,
+                        glowColor = gold,
+                        accentColor = accent,
                         onClick = { if (!allUnlocked) onToggleChoice(tier.level, AgentTalents.CHOICE_RIGHT) },
                         modifier = Modifier.weight(1f),
                     )
@@ -654,29 +688,105 @@ fun HeroTalentTreeSheet(
 private fun TalentBranchNode(
     title: String,
     active: Boolean,
+    isLeft: Boolean,
     glowColor: Color,
+    accentColor: Color,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val sweep by animateFloatAsState(
+        targetValue = if (active) 1f else 0f,
+        animationSpec = tween(durationMillis = 440, easing = FastOutSlowInEasing),
+        label = "branchNodeSweep",
+    )
+    var prevActive by remember { mutableStateOf(active) }
+    val flare = remember { Animatable(0f) }
+    LaunchedEffect(active) {
+        if (active && !prevActive) {
+            flare.snapTo(1f)
+            flare.animateTo(0f, animationSpec = tween(durationMillis = 620, easing = FastOutSlowInEasing))
+        }
+        prevActive = active
+    }
+    val scale by animateFloatAsState(
+        targetValue = if (flare.value > 0.35f) 1.035f else 1f,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = Spring.DampingRatioMediumBouncy),
+        label = "branchNodeScale",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (active) glowColor.copy(alpha = (0.85f + 0.15f * flare.value).coerceAtMost(1f))
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+        animationSpec = tween(260),
+        label = "branchBorderColor",
+    )
+
     Surface(
         onClick = onClick,
         shape = CutCornerShape(topStart = 8.dp, bottomEnd = 8.dp),
-        color = if (active) glowColor.copy(alpha = 0.18f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
         border = BorderStroke(
-            width = if (active) 1.4.dp else 1.dp,
-            color = if (active) glowColor.copy(alpha = 0.85f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            width = if (active) (1.5f + flare.value * 0.9f).dp else 1.dp,
+            color = borderColor,
         ),
-        modifier = modifier,
+        shadowElevation = if (active) (4f + flare.value * 8f).dp else 0.dp,
+        modifier = modifier.graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+        },
     ) {
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .drawBehind {
+                    if (sweep > 0.01f) {
+                        val litWidth = size.width * sweep
+                        val leftX = if (isLeft) size.width - litWidth else 0f
+                        // Outward molten-gold branch ignition sweep from the central level trunk
+                        val gradientColors = if (isLeft) {
+                            listOf(
+                                accentColor.copy(alpha = 0.18f),
+                                glowColor.copy(alpha = 0.28f + flare.value * 0.25f),
+                                Color(0xFFFFF2B2).copy(alpha = 0.20f + flare.value * 0.35f),
+                            )
+                        } else {
+                            listOf(
+                                Color(0xFFFFF2B2).copy(alpha = 0.20f + flare.value * 0.35f),
+                                glowColor.copy(alpha = 0.28f + flare.value * 0.25f),
+                                accentColor.copy(alpha = 0.18f),
+                            )
+                        }
+                        drawRect(
+                            brush = Brush.horizontalGradient(
+                                colors = gradientColors,
+                                startX = leftX,
+                                endX = leftX + litWidth,
+                            ),
+                            topLeft = Offset(leftX, 0f),
+                            size = Size(litWidth, size.height),
+                        )
+                        // Leading spark edge while igniting outward
+                        if (flare.value > 0.03f) {
+                            val sparkX = if (isLeft) leftX else leftX + litWidth
+                            drawRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(Color.Transparent, Color(0xFFFFF6C8).copy(alpha = flare.value * 0.78f), Color.Transparent),
+                                    startX = sparkX - 24.dp.toPx(),
+                                    endX = sparkX + 24.dp.toPx(),
+                                ),
+                                topLeft = Offset((sparkX - 24.dp.toPx()).coerceAtLeast(0f), 0f),
+                                size = Size(48.dp.toPx(), size.height),
+                            )
+                        }
+                    }
+                }
+                .padding(horizontal = 10.dp, vertical = 12.dp),
         ) {
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                color = if (active) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = if (active) Color(0xFFFFF4D1) else MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,

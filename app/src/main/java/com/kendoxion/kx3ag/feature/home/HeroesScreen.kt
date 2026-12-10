@@ -735,21 +735,22 @@ private fun PrivateClientGameHud(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth(),
             ) {
+                val hasLitTalents = allTalentsUnlocked || hero.talentChoices.isNotEmpty()
                 Surface(
                     onClick = onOpenTalents,
                     shape = CircleShape,
                     color = Color(0xFF07090E),
                     border = BorderStroke(
-                        width = if (allTalentsUnlocked) 1.8.dp else 1.2.dp,
-                        color = if (allTalentsUnlocked) Color(0xFFFFE066) else Color(0xB8FFB800),
+                        width = if (allTalentsUnlocked) 1.9.dp else if (hasLitTalents) 1.5.dp else 1.1.dp,
+                        color = if (allTalentsUnlocked) Color(0xFFFFE066) else if (hasLitTalents) Color(0xE0FFB800) else Color(0x66FFFFFF),
                     ),
-                    modifier = Modifier.size(44.dp),
+                    shadowElevation = if (hasLitTalents) 8.dp else 0.dp,
+                    modifier = Modifier.size(46.dp),
                 ) {
-                    Image(
-                        painter = painterResource(R.drawable.ic_dota_talents),
-                        contentDescription = stringResource(R.string.lobby_talents_btn),
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
+                    AnimatedDotaTalentTreeEmblem(
+                        talentChoices = hero.talentChoices,
+                        allUnlocked = allTalentsUnlocked,
+                        size = 46.dp,
                     )
                 }
 
