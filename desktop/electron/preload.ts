@@ -1,0 +1,151 @@
+import { contextBridge, ipcRenderer, webFrame } from "electron";
+import type { Kx3DesktopApi } from "../shared/types/ipc";
+
+function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
+  const listener = (_event: Electron.IpcRendererEvent, payload: T) => cb(payload);
+  ipcRenderer.on(channel, listener);
+  return () => ipcRenderer.removeListener(channel, listener);
+}
+
+const api: Kx3DesktopApi = {
+  window: {
+    minimize: () => ipcRenderer.invoke("window:minimize"),
+    toggleMaximize: () => ipcRenderer.invoke("window:toggleMaximize"),
+    close: () => ipcRenderer.invoke("window:close"),
+    isMaximized: () => ipcRenderer.invoke("window:isMaximized"),
+    setZoomFactor: (factor: number) => {
+      const clamped = Math.max(0.7, Math.min(1.6, Number(factor) || 1));
+      webFrame.setZoomFactor(clamped);
+    },
+    getZoomFactor: () => webFrame.getZoomFactor(),
+    openExternal: (url) => ipcRenderer.invoke("window:openExternal", url),
+    showInFolder: (fp) => ipcRenderer.invoke("window:showInFolder", fp),
+    openFolderPath: (dp) => ipcRenderer.invoke("window:openFolderPath", dp),
+    pickDirectory: () => ipcRenderer.invoke("window:pickDirectory"),
+    pickFiles: (filters) => ipcRenderer.invoke("window:pickFiles", filters),
+    captureScreen: () => ipcRenderer.invoke("window:captureScreen"),
+    onQuickSummon: (cb) => subscribe("app:quickSummon", cb),
+    onDeepLink: (cb) => subscribe("app:deepLink", cb),
+  },
+  settings: {
+    get: () => ipcRenderer.invoke("settings:get"),
+    save: (next) => ipcRenderer.invoke("settings:save", next),
+    switchEngineMode: (mode) => ipcRenderer.invoke("settings:switchEngineMode", mode),
+    applySetupDeepLink: (raw) => ipcRenderer.invoke("settings:applySetupDeepLink", raw),
+    exportEncryptedKeys: (pass) => ipcRenderer.invoke("settings:exportEncryptedKeys", pass),
+    importEncryptedKeys: (pass) => ipcRenderer.invoke("settings:importEncryptedKeys", pass),
+    getRuntimeInfo: () => ipcRenderer.invoke("settings:getRuntimeInfo"),
+  },
+  gateway: {
+    pingHealth: (url) => ipcRenderer.invoke("gateway:pingHealth", url),
+    fetchStatus: () => ipcRenderer.invoke("gateway:fetchStatus"),
+    probeModels: () => ipcRenderer.invoke("gateway:probeModels"),
+    exchangeAccessKey: (url, key) => ipcRenderer.invoke("gateway:exchangeAccessKey", url, key),
+    listModels: (providerId) => ipcRenderer.invoke("gateway:listModels", providerId),
+    detectLocalServers: () => ipcRenderer.invoke("gateway:detectLocalServers"),
+    startChatGptOAuth: () => ipcRenderer.invoke("gateway:startChatGptOAuth"),
+    pollChatGptOAuth: (providerId, deviceAuthId, userCode, interval) =>
+      ipcRenderer.invoke("gateway:pollChatGptOAuth", providerId, deviceAuthId, userCode, interval),
+  },
+  chats: {
+    listFolders: () => ipcRenderer.invoke("chats:listFolders"),
+    createFolder: (input) => ipcRenderer.invoke("chats:createFolder", input),
+    bindFolderWorkspace: (id, ws) => ipcRenderer.invoke("chats:bindFolderWorkspace", id, ws),
+    deleteFolder: (id) => ipcRenderer.invoke("chats:deleteFolder", id),
+    listChats: (filter) => ipcRenderer.invoke("chats:listChats", filter),
+    createChat: (input) => ipcRenderer.invoke("chats:createChat", input),
+    updateChat: (id, patch, incognito) => ipcRenderer.invoke("chats:updateChat", id, patch, incognito),
+    trashChat: (id) => ipcRenderer.invoke("chats:trashChat", id),
+    restoreChat: (id) => ipcRenderer.invoke("chats:restoreChat", id),
+    archiveChat: (id, archived) => ipcRenderer.invoke("chats:archiveChat", id, archived),
+    deleteChatPermanent: (id) => ipcRenderer.invoke("chats:deleteChatPermanent", id),
+    getMessages: (id, incognito) => ipcRenderer.invoke("chats:getMessages", id, incognito),
+    searchMessages: (q) => ipcRenderer.invoke("chats:searchMessages", q),
+    exportChatMarkdown: (id) => ipcRenderer.invoke("chats:exportChatMarkdown", id),
+    sendMessage: (input) => ipcRenderer.invoke("chats:sendMessage", input),
+    editMessage: (chatId, messageId, text, incognito) => ipcRenderer.invoke("chats:editMessage", chatId, messageId, text, incognito),
+    regenerateMessage: (chatId, messageId, incognito) => ipcRenderer.invoke("chats:regenerateMessage", chatId, messageId, incognito),
+    cancelStream: (chatId) => ipcRenderer.invoke("chats:cancelStream", chatId),
+    compactChat: (chatId, incognito) => ipcRenderer.invoke("chats:compactChat", chatId, incognito),
+    prepareAttachments: (fps) => ipcRenderer.invoke("chats:prepareAttachments", fps),
+    onStreamUpdate: (cb) => subscribe("chat:streamUpdate", cb),
+    onChatChanged: (cb) => subscribe("chat:changed", cb),
+    onApprovalRequest: (cb) => subscribe("chat:approvalRequest", cb),
+    resolveApproval: (id, dec) => ipcRenderer.invoke("chats:resolveApproval", id, dec),
+    onAskUser: (cb) => subscribe("chat:askUser", cb),
+    resolveAskUser: (id, res) => ipcRenderer.invoke("chats:resolveAskUser", id, res),
+    onArtifact: (cb) => subscribe("chat:artifact", cb),
+    onSubagentUpdate: (cb) => subscribe("chat:subagentUpdate", cb),
+    askSideQuestion: (chatId, question, incognito) => ipcRenderer.invoke("chats:askSideQuestion", chatId, question, incognito),
+  },
+  claude: {
+    getHookLogs: () => ipcRenderer.invoke("claude:getHookLogs"),
+    listScheduledTasks: () => ipcRenderer.invoke("claude:listScheduledTasks"),
+    createScheduledTask: (input) => ipcRenderer.invoke("claude:createScheduledTask", input),
+    toggleScheduledTask: (id, enabled) => ipcRenderer.invoke("claude:toggleScheduledTask", id, enabled),
+    deleteScheduledTask: (id) => ipcRenderer.invoke("claude:deleteScheduledTask", id),
+    runScheduledTaskNow: (id) => ipcRenderer.invoke("claude:runScheduledTaskNow", id),
+  },
+  workspace: {
+    listTree: (root, depth) => ipcRenderer.invoke("workspace:listTree", root, depth),
+    readFile: (fp) => ipcRenderer.invoke("workspace:readFile", fp),
+    writeFile: (fp, content) => ipcRenderer.invoke("workspace:writeFile", fp, content),
+    getIndex: (root) => ipcRenderer.invoke("workspace:getIndex", root),
+    getProgressMd: (root) => ipcRenderer.invoke("workspace:getProgressMd", root),
+    listRevisions: (chatId) => ipcRenderer.invoke("workspace:listRevisions", chatId),
+    getRevisionDiff: (revId) => ipcRenderer.invoke("workspace:getRevisionDiff", revId),
+    rollbackRevisions: (ids, dir, overwrite) => ipcRenderer.invoke("workspace:rollbackRevisions", ids, dir, overwrite),
+    gitStatus: (root) => ipcRenderer.invoke("workspace:gitStatus", root),
+    gitCreateWorktree: (root, branch) => ipcRenderer.invoke("workspace:gitCreateWorktree", root, branch),
+    gitRemoveWorktree: (root, wt) => ipcRenderer.invoke("workspace:gitRemoveWorktree", root, wt),
+    listAppFiles: () => ipcRenderer.invoke("workspace:listAppFiles"),
+  },
+  pty: {
+    create: (cwd, sh) => ipcRenderer.invoke("pty:create", cwd, sh),
+    write: (id, data) => ipcRenderer.invoke("pty:write", id, data),
+    resize: (id, cols, rows) => ipcRenderer.invoke("pty:resize", id, cols, rows),
+    kill: (id) => ipcRenderer.invoke("pty:kill", id),
+    onData: (cb) => subscribe("pty:data", cb),
+    onExit: (cb) => subscribe("pty:exit", cb),
+  },
+  mcp: {
+    listStates: () => ipcRenderer.invoke("mcp:listStates"),
+    syncServers: (servers) => ipcRenderer.invoke("mcp:syncServers", servers),
+    onStatesChanged: (cb) => subscribe("mcp:statesChanged", cb),
+    importExternalConfig: () => ipcRenderer.invoke("mcp:importExternalConfig"),
+    getFirecrawlStatus: () => ipcRenderer.invoke("mcp:getFirecrawlStatus"),
+    connectFirecrawl: () => ipcRenderer.invoke("mcp:connectFirecrawl"),
+  },
+  skills: {
+    list: () => ipcRenderer.invoke("skills:list"),
+    setEnabled: (name, enabled) => ipcRenderer.invoke("skills:setEnabled", name, enabled),
+    setBulkEnabled: (names, enabled) => ipcRenderer.invoke("skills:setBulkEnabled", names, enabled),
+    remove: (name) => ipcRenderer.invoke("skills:remove", name),
+    importZip: () => ipcRenderer.invoke("skills:importZip"),
+    importFolder: () => ipcRenderer.invoke("skills:importFolder"),
+    importGithub: (url) => ipcRenderer.invoke("skills:importGithub", url),
+  },
+  memory: {
+    list: () => ipcRenderer.invoke("memory:list"),
+    save: (tier, title, content) => ipcRenderer.invoke("memory:save", tier, title, content),
+    update: (id, patch) => ipcRenderer.invoke("memory:update", id, patch),
+    remove: (id) => ipcRenderer.invoke("memory:remove", id),
+    search: (q, limit) => ipcRenderer.invoke("memory:search", q, limit),
+    exportZip: () => ipcRenderer.invoke("memory:exportZip"),
+    importZipOrJson: () => ipcRenderer.invoke("memory:importZipOrJson"),
+    cloudSyncPush: (pass) => ipcRenderer.invoke("memory:cloudSyncPush", pass),
+    cloudSyncPull: (pass) => ipcRenderer.invoke("memory:cloudSyncPull", pass),
+    listReminders: () => ipcRenderer.invoke("memory:listReminders"),
+    createReminder: (text, at, chatId) => ipcRenderer.invoke("memory:createReminder", text, at, chatId),
+    deleteReminder: (id) => ipcRenderer.invoke("memory:deleteReminder", id),
+  },
+  voice: {
+    transcribe: (wav) => ipcRenderer.invoke("voice:transcribe", wav),
+    speak: (text, agentId) => ipcRenderer.invoke("voice:speak", text, agentId),
+  },
+  providers: {
+    testConnection: (provider) => ipcRenderer.invoke("providers:testConnection", provider),
+  },
+};
+
+contextBridge.exposeInMainWorld("kx3", api);

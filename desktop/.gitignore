@@ -1,0 +1,10 @@
+node_modules/
+dist-electron/
+dist-renderer/
+release/
+.cache/
+userdata/
+*.log
+resources/python/
+resources/bin/
+resources/models/

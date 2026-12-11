@@ -1,0 +1,47 @@
+appId: com.kendoxion.kx3ag.desktop
+productName: InvokerKX3
+copyright: Copyright © 2026 kendoxion (GPL-3.0)
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist-electron/**/*
+  - dist-renderer/**/*
+  - package.json
+extraResources:
+  - from: resources
+    to: resources
+    filter:
+      - "**/*"
+protocols:
+  - name: InvokerKX3 Setup Link
+    schemes:
+      - kx3
+asarUnpack:
+  - "**/node_modules/@lydell/node-pty*/**/*"
+  - "**/node_modules/@vscode/ripgrep/**/*"
+  - "**/node_modules/onnxruntime-node/**/*"
+  - "**/node_modules/sharp/**/*"
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+  icon: public/assets/invoker-icon.png
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: InvokerKX3
+mac:
+  category: public.app-category.developer-tools
+  target:
+    - dmg
+linux:
+  category: Development
+  target:
+    - AppImage

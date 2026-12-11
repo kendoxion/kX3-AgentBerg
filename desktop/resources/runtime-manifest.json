@@ -1,0 +1,13 @@
+{
+  "generatedAt": "2026-12-10T16:49:02.503Z",
+  "platform": "win32",
+  "arch": "x64",
+  "node": "v24.19.0",
+  "python": "Python 3.14.7",
+  "git": "git version 2.56.1.windows.2",
+  "offlineModels": {
+    "embeddings": "Xenova/all-MiniLM-L6-v2",
+    "whisper": "Xenova/whisper-tiny",
+    "cacheDir": "resources/models"
+  }
+}

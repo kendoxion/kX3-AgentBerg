@@ -1,0 +1,236 @@
+import React, { useEffect, useMemo, useRef } from "react";
+import { Ban, CheckCircle2, FileDiff, RotateCcw, Sparkles, Wrench } from "lucide-react";
+import type { MessageEntity } from "@shared/types/entities";
+import { useWorkstationStore } from "@/store/useWorkstationStore";
+import { ChatLanding } from "./ChatLanding";
+import { Composer } from "./Composer";
+import { MessageItem } from "./MessageItem";
+import { ApprovalBanner, AskUserCard } from "./RichOutputs";
+
+export const ChatView: React.FC = () => {
+  const settings = useWorkstationStore((s) => s.settings);
+  const activeChatId = useWorkstationStore((s) => s.activeChatId);
+  const chatFilter = useWorkstationStore((s) => s.chatFilter);
+  const messages = useWorkstationStore((s) => s.messages);
+  const revisions = useWorkstationStore((s) => s.revisions);
+  const streamingDraft = useWorkstationStore((s) => (s.activeChatId ? s.streamingDrafts[s.activeChatId] : undefined));
+  const completedInfo = useWorkstationStore((s) => (s.activeChatId ? s.completedChats[s.activeChatId] : undefined));
+  const allApprovals = useWorkstationStore((s) => s.pendingApprovals);
+  const allAsks = useWorkstationStore((s) => s.pendingAsks);
+  const startNewChat = useWorkstationStore((s) => s.startNewChat);
+  const setWorkbenchTab = useWorkstationStore((s) => s.setWorkbenchTab);
+  const cancelActiveAction = useWorkstationStore((s) => s.cancelActiveAction);
+  const runUndoAction = useWorkstationStore((s) => s.runUndoAction);
+
+  const pendingApprovals = useMemo(
+    () => allApprovals.filter((r) => !activeChatId || r.chatId === activeChatId),
+    [allApprovals, activeChatId],
+  );
+  const pendingAsks = useMemo(
+    () => allAsks.filter((r) => !activeChatId || r.chatId === activeChatId),
+    [allAsks, activeChatId],
+  );
+
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const rafScrollRef = useRef<number | null>(null);
+  const locale = settings?.ui.locale ?? "ru";
+  const hasUnrolledRevisions = useMemo(() => revisions.some((r) => !r.rolledBack), [revisions]);
+
+  // Smooth zero-jank rAF auto-scroll (only pins bottom when user is already near bottom)
+  useEffect(() => {
+    const el = scrollContainerRef.current;
+    if (!el) return;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    if (distanceFromBottom > 180 && streamingDraft) return;
+    if (rafScrollRef.current !== null) return;
+    rafScrollRef.current = requestAnimationFrame(() => {
+      rafScrollRef.current = null;
+      if (scrollContainerRef.current) {
+        scrollContainerRef.current.scrollTop = scrollContainerRef.current.scrollHeight;
+      }
+    });
+  }, [messages.length, streamingDraft?.content.length, streamingDraft?.reasoning.length, streamingDraft]);
+
+  useEffect(() => () => {
+    if (rafScrollRef.current !== null) cancelAnimationFrame(rafScrollRef.current);
+  }, []);
+
+  const sendQuick = async (text: string) => {
+    let target = activeChatId;
+    if (!target) {
+      const c = await startNewChat();
+      target = c.id;
+    }
+    await window.kx3.chats.sendMessage({
+      chatId: target,
+      text,
+      attachments: [],
+      incognito: chatFilter === "incognito",
+    });
+  };
+
+  // Fix Bug #2: if streamingDraft arrived before messages list refreshed, synthesize live message immediately
+  const syntheticLiveMessage: MessageEntity | null = useMemo(() => {
+    if (!streamingDraft) return null;
+    if (messages.some((m) => m.id === streamingDraft.messageId)) return null;
+    return {
+      id: streamingDraft.messageId,
+      chatId: streamingDraft.chatId,
+      role: "ASSISTANT",
+      content: streamingDraft.content,
+      reasoning: streamingDraft.reasoning || null,
+      status: "STREAMING",
+      errorText: null,
+      createdAt: Date.now(),
+      modelId: settings?.activeSelection?.modelId ?? null,
+      toolCallsJson: null,
+      toolCallId: null,
+      attachmentsJson: null,
+      finishedAt: null,
+      promptTokens: null,
+      completionTokens: null,
+      cachedTokens: null,
+      contextNote: null,
+      reasoningTraceJson: null,
+      parentId: null,
+      costUsd: null,
+    };
+  }, [streamingDraft, messages, settings?.activeSelection?.modelId]);
+
+  const isEmpty = messages.length === 0 && !streamingDraft;
+  const isBusy = Boolean(streamingDraft) || pendingApprovals.length > 0 || pendingAsks.length > 0;
+
+  return (
+    <section
+      className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+      style={{ background: "var(--kx-canvas)" }}
+    >
+      {/* Live Execution / Cancel Ribbon */}
+      {isBusy && (
+        <div className="flex items-center justify-between border-b border-[var(--kx-hairline)] bg-white/[0.025] px-5 py-1.5 text-xs">
+          <div className="flex items-center gap-2 text-[var(--kx-text)]">
+            {streamingDraft?.activeToolName ? (
+              <>
+                <Wrench size={13} className="animate-spin text-[var(--kx-tertiary)]" />
+                <span>
+                  {locale === "en" ? "Running tool:" : "Выполняется:"}{" "}
+                  <strong className="font-mono text-[var(--kx-tertiary)]">{streamingDraft.activeToolName}</strong>
+                </span>
+              </>
+            ) : streamingDraft?.reasoning && !streamingDraft.content ? (
+              <>
+                <Sparkles size={13} className="animate-pulse text-[var(--kx-secondary)]" />
+                <span>{locale === "en" ? "Model is thinking…" : "Модель размышляет…"}</span>
+              </>
+            ) : (
+              <>
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--kx-primary)]" />
+                <span>{locale === "en" ? "Generating response…" : "Генерация ответа…"}</span>
+              </>
+            )}
+          </div>
+          <button
+            onClick={() => void cancelActiveAction()}
+            className="flex items-center gap-1.5 rounded-md border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-[11.5px] font-medium text-red-200 transition hover:bg-red-500/25"
+            title="Отменить текущее действие (Esc)"
+          >
+            <Ban size={12} />
+            <span>{locale === "en" ? "Cancel action (Esc)" : "Отменить действие (Esc)"}</span>
+          </button>
+        </div>
+      )}
+
+      {/* Completed Session Green Banner */}
+      {!isBusy && completedInfo && messages.length > 0 && (
+        <div className="flex items-center justify-between border-b border-emerald-500/25 bg-emerald-500/[0.08] px-5 py-1.5 text-xs text-emerald-200">
+          <div className="flex items-center gap-2">
+            <CheckCircle2 size={13} className="text-emerald-400" />
+            <span className="font-medium">{locale === "en" ? "Task completed" : "Агент завершил работу"}</span>
+          </div>
+          <span className="rounded-full border border-emerald-400/45 bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-300">
+            {locale === "en" ? "Ready" : "Готово"}
+          </span>
+        </div>
+      )}
+
+      {/* Revisions & 1-Click Undo Ribbon */}
+      {revisions.length > 0 && (
+        <div className="flex items-center justify-between border-b border-[var(--kx-hairline)] bg-white/[0.015] px-5 py-1.5 text-xs">
+          <span className="text-[var(--kx-text-muted)]">
+            <strong className="font-mono text-[var(--kx-primary)]">{revisions.length}</strong>{" "}
+            {locale === "en" ? "file revision(s) in this session" : "правок файлов в этой сессии"}
+          </span>
+          <div className="flex items-center gap-1.5">
+            {hasUnrolledRevisions && (
+              <button
+                onClick={() => void runUndoAction()}
+                className="flex items-center gap-1.5 rounded-md border border-[var(--kx-primary)]/40 bg-[var(--kx-primary-container)]/40 px-2.5 py-1 text-[11.5px] font-medium text-[var(--kx-primary)] transition hover:bg-[var(--kx-primary-container)]/70"
+                title="Откатить последнюю правку файла (Ctrl+Z)"
+              >
+                <RotateCcw size={12} />
+                <span>{locale === "en" ? "Undo last edit" : "Отменить правку"}</span>
+              </button>
+            )}
+            <button
+              onClick={() => setWorkbenchTab("editor_diff")}
+              className="flex items-center gap-1.5 rounded-md border border-[var(--kx-hairline)] bg-white/[0.04] px-2.5 py-1 text-[11.5px] text-[var(--kx-text)] transition hover:bg-white/[0.08]"
+            >
+              <FileDiff size={12} className="text-[var(--kx-primary)]" />
+              <span>{locale === "en" ? "Review Diff" : "Смотреть Diff"}</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Main Fluid Content Area */}
+      <div ref={scrollContainerRef} className="flex-1 overflow-y-auto px-6 py-4">
+        {isEmpty ? (
+          <ChatLanding onSendQuick={(prompt) => void sendQuick(prompt)} />
+        ) : (
+          <div className="w-full max-w-[1120px]">
+            {messages.map((m) => {
+              const isLive = streamingDraft?.messageId === m.id;
+              return (
+                <MessageItem
+                  key={m.id}
+                  message={m}
+                  isStreaming={isLive}
+                  streamContent={isLive ? streamingDraft.content : undefined}
+                  streamReasoning={isLive ? streamingDraft.reasoning : undefined}
+                  streamReasoningDurationMs={isLive ? streamingDraft.reasoningDurationMs : undefined}
+                  streamToolCalls={isLive ? streamingDraft.toolCalls : undefined}
+                  activeToolName={isLive ? streamingDraft.activeToolName : undefined}
+                  onQuickSend={(txt) => void sendQuick(txt)}
+                />
+              );
+            })}
+
+            {syntheticLiveMessage && streamingDraft && (
+              <MessageItem
+                key={syntheticLiveMessage.id}
+                message={syntheticLiveMessage}
+                isStreaming
+                streamContent={streamingDraft.content}
+                streamReasoning={streamingDraft.reasoning}
+                streamReasoningDurationMs={streamingDraft.reasoningDurationMs}
+                streamToolCalls={streamingDraft.toolCalls}
+                activeToolName={streamingDraft.activeToolName}
+                onQuickSend={(txt) => void sendQuick(txt)}
+              />
+            )}
+
+            {pendingApprovals.map((req) => (
+              <ApprovalBanner key={req.id} req={req} />
+            ))}
+            {pendingAsks.map((req) => (
+              <AskUserCard key={req.id} req={req} />
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Floating Composer */}
+      <Composer />
+    </section>
+  );
+};
