@@ -10,13 +10,13 @@ import { ShortcutsModal, UsageModal } from "./components/layout/ShortcutsAndUsag
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { DotaProfileModal } from "./components/views/DotaProfileModal";
-import { FilesView } from "./components/views/FilesView";
-import { HooksView } from "./components/views/HooksView";
-import { MemoryRemindersView } from "./components/views/MemoryRemindersView";
-import { ScheduledTasksView } from "./components/views/ScheduledTasksView";
-import { SettingsView } from "./components/views/SettingsView";
-import { SkillsMcpView } from "./components/views/SkillsMcpView";
-import { RightWorkbench } from "./components/workbench/RightWorkbench";
+const FilesView = React.lazy(() => import("./components/views/FilesView").then((m) => ({ default: m.FilesView })));
+const HooksView = React.lazy(() => import("./components/views/HooksView").then((m) => ({ default: m.HooksView })));
+const MemoryRemindersView = React.lazy(() => import("./components/views/MemoryRemindersView").then((m) => ({ default: m.MemoryRemindersView })));
+const ScheduledTasksView = React.lazy(() => import("./components/views/ScheduledTasksView").then((m) => ({ default: m.ScheduledTasksView })));
+const SettingsView = React.lazy(() => import("./components/views/SettingsView").then((m) => ({ default: m.SettingsView })));
+const SkillsMcpView = React.lazy(() => import("./components/views/SkillsMcpView").then((m) => ({ default: m.SkillsMcpView })));
+const RightWorkbench = React.lazy(() => import("./components/workbench/RightWorkbench").then((m) => ({ default: m.RightWorkbench })));
 import { useWorkstationStore } from "./store/useWorkstationStore";
 
 const FONT_STACKS: Record<UiFontPreset, string> = {
@@ -188,6 +188,7 @@ export const App: React.FC = () => {
         {sidebarOpen && <Sidebar />}
 
         <main className="flex min-w-0 flex-1 overflow-hidden">
+          <React.Suspense fallback={<div className="flex-1" />}>
           {activeView === "chat" && <ChatView />}
           {activeView === "scheduled" && <ScheduledTasksView />}
           {activeView === "hooks" && <HooksView />}
@@ -195,10 +196,10 @@ export const App: React.FC = () => {
           {activeView === "files" && <FilesView />}
           {activeView === "skills_mcp" && <SkillsMcpView />}
           {activeView === "memory" && <MemoryRemindersView />}
-          {activeView === "settings" && <SettingsView />}
+          {activeView === "settings" && <SettingsView />}`n          </React.Suspense>
         </main>
 
-        <RightWorkbench />
+        <React.Suspense fallback={null}><RightWorkbench /></React.Suspense>
       </div>
 
       {/* Overlays & Modals */}

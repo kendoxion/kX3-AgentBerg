@@ -2,11 +2,11 @@ import React from "react";
 import { FileDiff, FolderTree, Globe, Shield, Terminal, X } from "lucide-react";
 import { t } from "@/i18n/dict";
 import { useWorkstationStore, type WorkbenchTabId } from "@/store/useWorkstationStore";
-import { BrowserArtifactsTab } from "./BrowserArtifactsTab";
-import { EditorDiffTab } from "./EditorDiffTab";
-import { HeroTelemetryTab } from "./HeroTelemetryTab";
-import { ProjectPlanTab } from "./ProjectPlanTab";
-import { TerminalTab } from "./TerminalTab";
+const BrowserArtifactsTab = React.lazy(() => import("./BrowserArtifactsTab").then((m) => ({ default: m.BrowserArtifactsTab })));
+const EditorDiffTab = React.lazy(() => import("./EditorDiffTab").then((m) => ({ default: m.EditorDiffTab })));
+const HeroTelemetryTab = React.lazy(() => import("./HeroTelemetryTab").then((m) => ({ default: m.HeroTelemetryTab })));
+const ProjectPlanTab = React.lazy(() => import("./ProjectPlanTab").then((m) => ({ default: m.ProjectPlanTab })));
+const TerminalTab = React.lazy(() => import("./TerminalTab").then((m) => ({ default: m.TerminalTab })));
 
 export const RightWorkbench: React.FC = () => {
   const workbenchOpen = useWorkstationStore((s) => s.workbenchOpen);
@@ -87,11 +87,12 @@ export const RightWorkbench: React.FC = () => {
 
       {/* Active Workbench Body */}
       <div className="flex-1 overflow-hidden">
+        <React.Suspense fallback={null}>
         {workbenchTab === "editor_diff" && <EditorDiffTab />}
         {workbenchTab === "browser_artifacts" && <BrowserArtifactsTab />}
         {workbenchTab === "terminal" && <TerminalTab />}
         {workbenchTab === "project_plan" && <ProjectPlanTab />}
-        {workbenchTab === "hero_hud" && <HeroTelemetryTab />}
+        {workbenchTab === "hero_hud" && <HeroTelemetryTab />}`n        </React.Suspense>
       </div>
     </aside>
   );
