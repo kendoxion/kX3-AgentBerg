@@ -14,11 +14,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         if: hashFiles('backend/package.json') != ''
         with:
-          node-version: '22'
+          node-version: '24'
+          package-manager-cache: false
       - name: Install, typecheck, and test backend
         if: hashFiles('backend/package.json') != ''
         working-directory: backend
@@ -26,6 +27,71 @@ jobs:
           npm ci || npm install
           npm run typecheck
           npm test
+
+  desktop-win-build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: desktop/package-lock.json
+
+      - name: Read desktop version
+        shell: pwsh
+        run: |
+          $v = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).version
+          "DESKTOP_VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Install desktop dependencies
+        working-directory: desktop
+        shell: pwsh
+        run: npm ci
+
+      - name: Typecheck & unit tests (53 tests)
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Build native Rust accelerator (kx3-core.exe)
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          cargo --version
+          npm run build:rust
+          Get-Item resources/bin/kx3-core.exe | Select-Object Name, Length
+
+      - name: Build & package Windows x64 Desktop (.exe Setup + Portable)
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          npm run dist:win
+          Get-ChildItem release/*.exe | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,1)}}
+
+      - name: Upload Windows Desktop artifacts
+        uses: actions/upload-artifact@v6
+        with:
+          name: InvokerKX3-Desktop-Win64-v${{ env.DESKTOP_VERSION }}
+          path: |
+            desktop/release/*.exe
+            desktop/resources/bin/kx3-core.exe
+          retention-days: 30
+
+      - name: Attach Windows Desktop binaries to GitHub Release on tag
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (gh release view "$env:GITHUB_REF_NAME" 2>$null) {
+            gh release upload "$env:GITHUB_REF_NAME" desktop/release/*.exe --clobber
+          } else {
+            gh release create "$env:GITHUB_REF_NAME" desktop/release/*.exe --title "InvokerKX3 $env:GITHUB_REF_NAME" --notes "InvokerKX3 Desktop Windows x64 + native Rust kx3-core" --verify-tag
+          }
 
   android-build:
     runs-on: ubuntu-24.04
@@ -36,11 +102,11 @@ jobs:
     env:
       GRADLE_OPTS: "-Djava.net.preferIPv4Stack=true -Dorg.gradle.mirror.maven.settings=false"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -147,7 +213,7 @@ jobs:
           ls -lh dist/
 
       - name: Upload InvokerKX3 release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: InvokerKX3-${{ env.APP_VERSION }}
           path: dist/
