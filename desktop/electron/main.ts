@@ -46,7 +46,7 @@ import { buildFirecrawlMcpConfig, McpManager } from "./mcp/mcpManager";
 import { SkillManager } from "./mcp/skillManager";
 import { VpnManager } from "./network/vpnManager";
 import { SshManager } from "./ssh/sshManager";
-import { createSecretVault } from "./security/secretVault";
+import { createSecretVaultAsync } from "./security/secretVault";
 import { looksLikeSetupLink } from "./security/setupDeepLink";
 
 let mainWindow: BrowserWindow | null = null;
@@ -160,7 +160,7 @@ if (!gotLock) {
     app.setAsDefaultProtocolClient("kx3");
   }
 
-  app.whenReady().then(() => {
+  app.whenReady().then(async () => {
     const userData = app.getPath("userData");
     const uploads = path.join(userData, "uploads");
     const workspace = path.join(userData, "workspace");
@@ -172,8 +172,9 @@ if (!gotLock) {
       fs.mkdirSync(d, { recursive: true });
     }
 
-    const vault = createSecretVault(safeStorage);
-    const settings = new SettingsStore(path.join(userData, "settings.json"), vault);
+    const settingsPath = path.join(userData, "settings.json");
+    const vault = await createSecretVaultAsync(safeStorage, userData, settingsPath);
+    const settings = new SettingsStore(settingsPath, vault);
     const http = new HttpPool();
     http.updateSettings(settings.get().network);
 
@@ -416,17 +417,24 @@ if (!gotLock) {
     // System Tray
     const iconFile = resolveAppIcon();
     if (iconFile) {
-      tray = new Tray(nativeImage.createFromPath(iconFile).resize({ width: 16, height: 16 }));
-      tray.setToolTip("InvokerKX3 Workstation");
-      tray.setContextMenu(
-        Menu.buildFromTemplate([
-          { label: "Open InvokerKX3", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
-          { label: "Quick Summon", click: () => { mainWindow?.show(); sendToRenderer("app:quickSummon"); } },
-          { type: "separator" },
-          { label: "Quit", click: () => app.quit() },
-        ]),
-      );
-      tray.on("click", () => { mainWindow?.show(); mainWindow?.focus(); });
+      try {
+        const trayImg = nativeImage.createFromPath(iconFile);
+        if (!trayImg.isEmpty()) {
+          tray = new Tray(trayImg.resize({ width: 16, height: 16 }));
+          tray.setToolTip("InvokerKX3 Workstation");
+          tray.setContextMenu(
+            Menu.buildFromTemplate([
+              { label: "Open InvokerKX3", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
+              { label: "Quick Summon", click: () => { mainWindow?.show(); sendToRenderer("app:quickSummon"); } },
+              { type: "separator" },
+              { label: "Quit", click: () => app.quit() },
+            ]),
+          );
+          tray.on("click", () => { mainWindow?.show(); mainWindow?.focus(); });
+        }
+      } catch {
+        // ignore tray creation failure in restricted environments
+      }
     }
 
     // Reminder notification ticker (every 15s)
@@ -461,6 +469,8 @@ if (!gotLock) {
       mainDb.close();
       incognitoDb.close();
     });
+  }).catch((err) => {
+    console.error("[InvokerKX3] Fatal startup error:", err);
   });
 
   app.on("window-all-closed", () => {

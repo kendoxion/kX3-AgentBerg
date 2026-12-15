@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { openKx3Database } from "../electron/db/database";
 import { ChatStore } from "../electron/db/chatStore";
 import { NativeCoreBridge } from "../electron/harness/nativeCoreBridge";
+import { createSecretVaultAsync } from "../electron/security/secretVault";
 import { t } from "../src/i18n/dict";
 
 const tmpDirs: string[] = [];
@@ -112,5 +113,39 @@ describe("Part 6 — Rust NativeCoreBridge, Compression Packaging, Bundle Splitt
     expect(t("ru", "servers")).toBe("Серверы (SSH)");
     expect(t("en", "mediaStudio")).toBe("Media Studio");
     expect(t("uk", "ultraCodex")).toBe("Ультра Кодекс");
+  });
+
+  it("initializes Electron 45 async DPAPI vault with zero deprecated sync safeStorage calls", async () => {
+    const dir = makeTmpDir();
+    const settingsFile = path.join(dir, "settings.json");
+    const legacyEnc = "dpapi:" + Buffer.from("legacy-secret-key", "utf8").toString("base64");
+    fs.writeFileSync(settingsFile, JSON.stringify({ apiKey: legacyEnc }), "utf8");
+
+    const mockAsyncStorage = {
+      isEncryptionAvailable: () => {
+        throw new Error("deprecated sync API should not be called");
+      },
+      encryptString: () => {
+        throw new Error("deprecated sync API should not be called");
+      },
+      decryptString: () => {
+        throw new Error("deprecated sync API should not be called");
+      },
+      isAsyncEncryptionAvailable: async () => true,
+      encryptStringAsync: async (s: string) => Buffer.from(s, "utf8"),
+      decryptStringAsync: async (b: Buffer) => ({ result: b.toString("utf8"), shouldReencrypt: false }),
+    };
+
+    const vault = await createSecretVaultAsync(mockAsyncStorage, dir, settingsFile);
+    expect(vault.backend).toBe("dpapi");
+    expect(vault.decrypt(legacyEnc)).toBe("legacy-secret-key");
+
+    const freshEnc = vault.encrypt("new-v4-secret");
+    expect(freshEnc.startsWith("dpapi-aes:")).toBe(true);
+    expect(vault.decrypt(freshEnc)).toBe("new-v4-secret");
+
+    // Re-open from persisted vault.dpapi.key
+    const vault2 = await createSecretVaultAsync(mockAsyncStorage, dir, settingsFile);
+    expect(vault2.decrypt(freshEnc)).toBe("new-v4-secret");
   });
 });

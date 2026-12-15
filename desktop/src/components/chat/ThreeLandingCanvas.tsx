@@ -169,11 +169,16 @@ export const ThreeLandingCanvas: React.FC<Props> = ({ preset, primaryHex, second
     io.observe(host);
 
     let raf = 0;
-    const clock = new THREE.Clock();
+    let lastTs = performance.now();
     const tick = () => {
       raf = requestAnimationFrame(tick);
-      if (!visible || document.hidden) return;
-      const dt = Math.min(0.05, clock.getDelta());
+      if (!visible || document.hidden) {
+        lastTs = performance.now();
+        return;
+      }
+      const now = performance.now();
+      const dt = Math.min(0.05, Math.max(0, (now - lastTs) / 1000));
+      lastTs = now;
       const speed = reducedMotion ? 0.08 : 0.32;
       rootGroup.rotation.y += dt * speed;
       rootGroup.rotation.x += (targetRotX - rootGroup.rotation.x) * 0.06;

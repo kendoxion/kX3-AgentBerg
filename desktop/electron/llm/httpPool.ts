@@ -20,9 +20,9 @@ try {
 }
 
 function getElectronModule(): {
-  app?: { isReady: () => boolean; configureHostResolver?: (opts: Record<string, unknown>) => Promise<void> };
+  app?: { isReady: () => boolean; configureHostResolver?: (opts: Record<string, unknown>) => Promise<void> | void };
   net?: { fetch: typeof fetch };
-  session?: { defaultSession?: { setProxy: (cfg: Record<string, unknown>) => Promise<void> } };
+  session?: { defaultSession?: { setProxy: (cfg: Record<string, unknown>) => Promise<void> | void } };
 } | null {
   if (!process.versions?.electron) return null;
   try {
@@ -138,29 +138,32 @@ export class HttpPool {
     const bypass = LOCAL_BYPASS_RULES.join(";");
 
     if (el.session?.defaultSession?.setProxy) {
-      if (effectiveProxy) {
-        void el.session.defaultSession
-          .setProxy({
-            mode: "fixed_servers",
-            proxyRules: effectiveProxy,
-            proxyBypassRules: bypass,
-          })
-          .catch(() => undefined);
-      } else {
-        void el.session.defaultSession.setProxy({ mode: "system" }).catch(() => undefined);
+      try {
+        const res = effectiveProxy
+          ? el.session.defaultSession.setProxy({
+              mode: "fixed_servers",
+              proxyRules: effectiveProxy,
+              proxyBypassRules: bypass,
+            })
+          : el.session.defaultSession.setProxy({ mode: "system" });
+        void Promise.resolve(res).catch(() => undefined);
+      } catch {
+        // ignore proxy configuration failures
       }
     }
 
     if (typeof el.app.configureHostResolver === "function") {
-      if (this.config.dohEnabled && this.config.dohUrl.trim()) {
-        void el.app
-          .configureHostResolver({
-            secureDnsMode: "secure",
-            secureDnsServers: [this.config.dohUrl.trim()],
-          })
-          .catch(() => undefined);
-      } else {
-        void el.app.configureHostResolver({ secureDnsMode: "automatic" }).catch(() => undefined);
+      try {
+        const res =
+          this.config.dohEnabled && this.config.dohUrl.trim()
+            ? el.app.configureHostResolver({
+                secureDnsMode: "secure",
+                secureDnsServers: [this.config.dohUrl.trim()],
+              })
+            : el.app.configureHostResolver({ secureDnsMode: "automatic" });
+        void Promise.resolve(res).catch(() => undefined);
+      } catch {
+        // ignore host resolver configuration failures
       }
     }
   }
