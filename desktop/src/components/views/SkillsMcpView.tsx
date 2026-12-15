@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Download, FileArchive, Flame, FolderInput, Github, Layers, Plug, Plus, RefreshCw, Search, Terminal, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Download, FileArchive, Flame, FolderInput, GitBranch, Layers, Plug, Plus, RefreshCw, Search, Terminal, Trash2 } from "lucide-react";
 import {
   catalogEntryToServerConfig,
   filterMcpCatalog,
@@ -439,7 +439,7 @@ export const SkillsMcpView: React.FC = () => {
                 <span>Импорт .ZIP</span>
               </button>
               <div className="flex min-w-[260px] flex-1 items-center gap-1.5">
-                <Github size={14} className="shrink-0 text-[var(--kx-text-muted)]" />
+                <GitBranch size={14} className="shrink-0 text-[var(--kx-text-muted)]" />
                 <input
                   value={ghUrl}
                   onChange={(e) => setGhUrl(e.target.value)}

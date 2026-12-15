@@ -93,7 +93,7 @@ export function buildOpenAiImageRequest(
   const cleanBase = baseUrl.replace(/\/+$/, "");
   const url = cleanBase.endsWith("/v1") ? `${cleanBase}/images/generations` : `${cleanBase}/v1/images/generations`;
   const dims = aspectRatioToDimensions(req.aspectRatio);
-  const model = req.model || "gpt-image-1";
+  const model = req.model || "gpt-image-2.6";
   const body: Record<string, unknown> = {
     model,
     prompt: req.stylePreset ? `${req.prompt}\nStyle: ${req.stylePreset}` : req.prompt,

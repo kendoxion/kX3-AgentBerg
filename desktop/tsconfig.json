@@ -13,10 +13,9 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "baseUrl": ".",
     "paths": {
-      "@shared/*": ["shared/*"],
-      "@/*": ["src/*"]
+      "@shared/*": ["./shared/*"],
+      "@/*": ["./src/*"]
     }
   },
   "include": ["src", "shared", "tests", "vite.config.ts"]

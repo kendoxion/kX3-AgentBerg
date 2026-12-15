@@ -79,13 +79,27 @@ export function inferTaskStrengths(modelId: string, traits: Partial<ModelDescrip
   const lower = modelId.toLowerCase();
   const out = new Set<ModelTaskStrength>();
 
-  if (traits.reasoning || /(reasoner|r1|o1|o3|o4|thinking|opus|sonnet-4|gemini-2\.5-pro|gemini-3|qwq|kimi-k2)/.test(lower)) {
+  if (
+    traits.reasoning ||
+    /(reasoner|r1|o1|o3|o4|thinking|opus|sonnet-4|sonnet-5|fable|mythos|gpt-6|astra|sol|deepseek-v4|deepseek-flash|gemini-2\.5-pro|gemini-3|gemini-4|carbon|neon|qwq|kimi-k2)/.test(
+      lower,
+    )
+  ) {
     out.add("reasoning");
   }
-  if (/(coder|codex|sonnet|opus|deepseek|gpt-4\.1|gpt-5|qwen.*coder|devstral|codestral|gemini-2\.5-pro|gemini-3|o3|o4)/.test(lower)) {
+  if (
+    /(coder|codex|sonnet|opus|fable|deepseek|gpt-4\.1|gpt-5|gpt-6|astra|sol|terra|qwen.*coder|devstral|codestral|gemini-2\.5-pro|gemini-3|gemini-4|carbon|neon|hydrogen|o3|o4)/.test(
+      lower,
+    )
+  ) {
     out.add("coding");
   }
-  if (traits.vision || /(vision|vl|gpt-4o|gpt-5|claude-3|claude-4|gemini|sonar|pixtral)/.test(lower)) {
+  if (
+    traits.vision ||
+    /(vision|vl|gpt-4o|gpt-5|gpt-6|claude-3|claude-4|claude-5|opus-5|sonnet-5|haiku-5|fable|deepseek-v4|deepseek-flash|gemini|sonar|pixtral)/.test(
+      lower,
+    )
+  ) {
     out.add("vision");
   }
   if (traits.imageOutput || /(dall-e|gpt-image|imagen|flux|sdxl|stable-diffusion|midjourney|image-gen)/.test(lower)) {
@@ -94,13 +108,16 @@ export function inferTaskStrengths(modelId: string, traits: Partial<ModelDescrip
   if (/(veo|sora|kling|runway|luma|video|wan2|hunyuan-video|cogvideo)/.test(lower)) {
     out.add("video");
   }
-  if (/(flash|mini|haiku|nano|instant|turbo|8b|7b|3b|deepseek-chat|grok-3-mini|llama-3\.3)/.test(lower)) {
+  if (/(flash|mini|haiku|nano|luna|hydrogen|instant|turbo|8b|7b|3b|deepseek-chat|grok-3-mini|llama-3\.3)/.test(lower)) {
     out.add("fast");
   }
-  if ((traits.contextWindow ?? 0) >= 128_000 || /(gemini|claude|gpt-4\.1|gpt-5|deepseek|kimi|qwen3)/.test(lower)) {
+  if (
+    (traits.contextWindow ?? 0) >= 128_000 ||
+    /(gemini|claude|gpt-4\.1|gpt-5|gpt-6|deepseek|kimi|qwen3)/.test(lower)
+  ) {
     out.add("long_context");
   }
-  if (UNCENSORED_PATTERN.test(lower) || /(creative|roleplay|story|opus|sonnet|gpt-4\.5|grok|mistral-large)/.test(lower)) {
+  if (UNCENSORED_PATTERN.test(lower) || /(creative|roleplay|story|opus|sonnet|fable|gpt-4\.5|gpt-6|grok|mistral-large)/.test(lower)) {
     out.add("creative");
   }
   return Array.from(out);
