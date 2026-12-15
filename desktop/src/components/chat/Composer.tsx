@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Ban, Brain, Camera, ChevronDown, FolderGit2, Mic, MicOff, Paperclip, ShieldAlert, ShieldCheck, Sparkles, Star, X } from "lucide-react";
+import { ArrowUp, Ban, Camera, ChevronDown, FolderGit2, Mic, MicOff, Paperclip, ShieldAlert, ShieldCheck, Sparkles, Star, X, Zap } from "lucide-react";
 import { PERMISSION_MODES, type PermissionMode } from "@shared/types/claudeCode";
 import type { HarnessMode, ReasoningEffort } from "@shared/types/entities";
 import type { EngineMode } from "@shared/types/settings";
@@ -7,6 +7,7 @@ import { specialKindOf } from "@shared/types/agents";
 import { HERO_VISUALS } from "@shared/domain/dotaHeroStats";
 import { effectiveEngineMode } from "@shared/domain/engineModeSwitcher";
 import { BUILTIN_SLASH_COMMANDS, projectNameFromSlash } from "@shared/domain/slashCommands";
+import { inferVendorKey, pickBestModelForPrompt } from "@shared/domain/taskModelRouter";
 import { t } from "@/i18n/dict";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 import {
@@ -16,15 +17,16 @@ import {
   PermissionModePopover,
   ProjectFolderPopover,
   SlashPopup,
-  THINKING_LEVELS,
-  ThinkingPopover,
 } from "./ComposerPopups";
+import { NEBULA_EFFORT_STOPS, NebulaEffortPopover } from "./NebulaEffortPopover";
 
 const HARNESS_MODES: Array<{ id: HarnessMode; label: string }> = [
   { id: "chat", label: "Chat" },
   { id: "plan", label: "Plan" },
-  { id: "build", label: "Harness" },
+  { id: "build", label: "Build" },
+  { id: "ultra_codex", label: "Ultra Codex" },
   { id: "debug", label: "Debug" },
+  { id: "design_3d", label: "3D/UI" },
   { id: "creator", label: "Creator" },
 ];
 
@@ -107,9 +109,32 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
 
   const thinkingLabel = useMemo(() => {
     const cur = activeSelection?.reasoningEffort ?? "";
-    const meta = THINKING_LEVELS.find((l) => l.value === cur) ?? THINKING_LEVELS[0];
-    return locale === "en" ? meta.labelEn : meta.labelRu;
-  }, [activeSelection?.reasoningEffort, locale]);
+    const meta = NEBULA_EFFORT_STOPS.find((l) => l.value === cur) ?? NEBULA_EFFORT_STOPS[1];
+    return meta.tierWord;
+  }, [activeSelection?.reasoningEffort]);
+
+  const activeVendorKey = useMemo(() => {
+    const prov = settings?.providers.find((p) => p.id === activeSelection?.providerId);
+    return inferVendorKey(activeSelection?.modelId ?? "", prov?.name ?? "", prov?.format ?? "");
+  }, [settings?.providers, activeSelection?.providerId, activeSelection?.modelId]);
+
+  const skillTriggerMatches = useMemo(() => {
+    const m = /(?:^|\s)\$([a-zA-Z0-9_-]*)$/.exec(text);
+    if (!m) return [];
+    const q = m[1].toLowerCase();
+    return skills
+      .filter((s) => s.enabled && s.name.toLowerCase().includes(q))
+      .slice(0, 7)
+      .map((s) => ({ name: s.name, desc: s.description }));
+  }, [text, skills]);
+
+  const autoRoutePreview = useMemo(() => {
+    if (!settings?.chat.autoTaskRouting || !text.trim()) return null;
+    return pickBestModelForPrompt(text, settings, modelsByProvider, {
+      harnessMode,
+      hasImages: draftAttachments.some((a) => Boolean(a.previewDataUrl)),
+    });
+  }, [settings, text, modelsByProvider, harnessMode, draftAttachments]);
 
   const permissionMode: PermissionMode = settings?.tools.permissionMode ?? "acceptEdits";
   const permMeta = PERMISSION_MODES.find((p) => p.id === permissionMode) ?? PERMISSION_MODES[1];
@@ -183,6 +208,21 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
       const created = await startNewChat();
       targetChatId = created.id;
     }
+
+    // Automatic Task-Based Model Router when enabled
+    if (settings?.chat.autoTaskRouting && autoRoutePreview?.pick) {
+      const pick = autoRoutePreview.pick;
+      await window.kx3.chats.updateChat(
+        targetChatId,
+        {
+          providerId: pick.providerId,
+          modelId: pick.model.id,
+          reasoningEffort: activeSelection?.reasoningEffort ?? null,
+        },
+        chatFilter === "incognito",
+      );
+    }
+
     const atts = [...draftAttachments];
     setText("");
     clearDraftAttachments();
@@ -346,16 +386,37 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   return (
     <div className="relative px-6 pb-4 pt-2">
       <SlashPopup matches={slashMatches} activeIndex={popupIndex % Math.max(1, slashMatches.length)} onPick={(name) => setText(`/${name} `)} />
+      {skillTriggerMatches.length > 0 && (
+        <div
+          className="absolute bottom-full left-6 right-6 z-30 mb-2 max-w-[540px] overflow-hidden rounded-xl border border-[var(--kx-hairline)] p-1.5 shadow-2xl"
+          style={{ background: "var(--kx-surface-high)" }}
+        >
+          <div className="px-3 py-1 text-[10.5px] font-medium text-[var(--kx-text-muted)]">$ Skills</div>
+          {skillTriggerMatches.map((entry) => (
+            <button
+              key={entry.name}
+              onClick={() => setText((prev) => prev.replace(/\$[a-zA-Z0-9_-]*$/, `$${entry.name} `))}
+              className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-xs transition hover:bg-white/[0.08]"
+            >
+              <span className="font-mono font-semibold text-[var(--kx-secondary)]">${entry.name}</span>
+              <span className="truncate text-[var(--kx-text-muted)]">{entry.desc}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <MentionPopup
         query={mentionQuery}
         activeIndex={popupIndex % Math.max(1, mentionMatches.length)}
         onPick={(token) => setText((prev) => prev.replace(/@[a-zA-Z]*$/, token))}
       />
       {thinkingPickerOpen && (
-        <ThinkingPopover
+        <NebulaEffortPopover
           effort={activeSelection?.reasoningEffort ?? null}
+          modelName={activeSelection?.modelId ?? "Astra"}
           locale={locale}
+          soundEffects={settings?.ui.soundEffects !== false}
           onChangeEffort={(val) => void setReasoningEffort(val)}
+          onOpenModelPicker={() => setModelPickerOpen(true)}
           onClose={() => setThinkingPickerOpen(false)}
         />
       )}
@@ -390,6 +451,20 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           onLoadProvider={(id) => void loadModelsForProvider(id)}
           onSelectModel={(pid, mid) => void selectModel(pid, mid)}
           onToggleFavorite={(pid, mid) => void toggleFavoriteModel(pid, mid)}
+          onToggleAutoRoute={(enabled) => {
+            void saveSettings({ ...settings, chat: { ...settings.chat, autoTaskRouting: enabled } });
+            showToast(enabled ? "Smart Task Auto-Router ON" : "Smart Task Auto-Router OFF");
+          }}
+          onRepairModel={async (pid, mid) => {
+            showToast(`Diagnosing ${mid}…`);
+            const rep = await window.kx3.providers.diagnoseAndRepairModel(pid, mid);
+            await loadModelsForProvider(pid);
+            showToast(
+              rep.ok
+                ? `${mid} OK (${rep.ttftMs ?? "?"}ms${rep.repairsApplied.length ? ` · ${rep.repairsApplied[0]}` : ""})`
+                : `Repair failed: ${rep.error}`,
+            );
+          }}
           onClose={() => setModelPickerOpen(false)}
         />
       )}
@@ -517,9 +592,18 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           }}
           onKeyDown={handleKeyDown}
           rows={2}
-          placeholder={t(locale, "composerPlaceholder")}
+          placeholder={locale === "en" ? "Ask anything. @ files, $ skills, / commands" : "Спросите что угодно. @ файлы, $ скиллы, / команды"}
           className="max-h-48 w-full resize-none bg-transparent px-4 py-2.5 text-[14.5px] leading-relaxed text-[var(--kx-text)] outline-none placeholder:text-[var(--kx-text-muted)]/55"
         />
+        {autoRoutePreview?.pick && (
+          <div className="flex items-center gap-1.5 px-4 pb-1 text-[10.5px] text-[var(--kx-secondary)]">
+            <Sparkles size={10} />
+            <span>
+              Auto-Route [{locale === "en" ? autoRoutePreview.classification.labelEn : autoRoutePreview.classification.labelRu}] →{" "}
+              <strong className="font-mono">{autoRoutePreview.pick.model.id}</strong>
+            </span>
+          </div>
+        )}
 
         {/* Bottom Controls Row: Attach + Permission Mode + Model + Star + Thinking + Usage + Cancel/Send */}
         <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5">
@@ -571,8 +655,11 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
                 }}
                 className="flex h-7 items-center gap-1.5 px-2.5 text-[12px] text-[var(--kx-text)] transition hover:bg-white/[0.06]"
               >
+                <img src={`./assets/vendors/ic_vendor_${activeVendorKey}.svg`} alt="" className="h-3.5 w-3.5 shrink-0 object-contain" />
                 <span className="max-w-[190px] truncate font-mono text-[11.5px]">
-                  {activeSelection?.modelId ?? (locale === "en" ? "Select model" : "Выбрать модель")}
+                  {settings?.chat.autoTaskRouting
+                    ? `Auto · ${activeSelection?.modelId ?? "Smart"}`
+                    : activeSelection?.modelId ?? (locale === "en" ? "Select model" : "Выбрать модель")}
                 </span>
                 <ChevronDown size={12} className="opacity-60" />
               </button>
@@ -589,23 +676,23 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
               )}
             </div>
 
-            {/* First-Class Model Thinking / Reasoning Pill */}
+            {/* Cosmic Nebula Effort / Reasoning Pill (Astra Ultra Blueprint) */}
             <button
               onClick={() => {
                 setModelPickerOpen(false);
                 setPermPickerOpen(false);
                 setThinkingPickerOpen(!thinkingPickerOpen);
               }}
-              className={`ml-0.5 flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11.5px] font-medium transition ${
+              className={`ml-0.5 flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition ${
                 activeSelection?.reasoningEffort && activeSelection.reasoningEffort !== "none"
-                  ? "border-[var(--kx-secondary)]/45 bg-[var(--kx-secondary)]/12 text-[var(--kx-secondary)]"
-                  : "border-[var(--kx-hairline)] bg-white/[0.025] text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
+                  ? "border-[#A78BFA]/55 bg-[#A78BFA]/15 text-[#C4B5FD]"
+                  : "border-[var(--kx-hairline)] bg-white/[0.03] text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
               }`}
-              title="Настройка размышлений модели (Thinking / Reasoning)"
+              title="Cosmic Effort Slider"
             >
-              <Brain size={12} />
-              <span>{locale === "en" ? "Thinking:" : "Мысли:"}</span>
+              <Zap size={11} className="fill-current text-[#A78BFA]" />
               <span>{thinkingLabel}</span>
+              <ChevronDown size={11} className="opacity-65" />
             </button>
           </div>
 

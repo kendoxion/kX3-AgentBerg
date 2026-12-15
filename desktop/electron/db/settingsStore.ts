@@ -162,11 +162,17 @@ export function createDefaultSettings(): AppSettings {
       speechOutput: "SYSTEM",
     },
     ui: {
-      themePreset: "CLAUDE_CODE",
+      themePreset: "T3_OBSIDIAN",
       darkTheme: true,
       locale: "ru",
       uiScale: 1.0,
       fontFamily: "onest",
+      codeFontFamily: "JetBrains Mono",
+      uiFontSizePx: 14,
+      lineHeight: 1.62,
+      motionLevel: "full",
+      landing3dPreset: "astra_core",
+      customFonts: [],
       groupSidebarByProject: true,
       showBackendStatus: true,
       showLobbyHero: true,
@@ -328,6 +334,14 @@ export class SettingsStore {
     }));
     clone.voice.recognitionProviders = clone.voice.recognitionProviders.map((v) => ({ ...v, apiKey: fn(v.apiKey) }));
     clone.voice.speechProviders = clone.voice.speechProviders.map((v) => ({ ...v, apiKey: fn(v.apiKey) }));
+    if (clone.network.sshServers) {
+      clone.network.sshServers = clone.network.sshServers.map((srv) => ({
+        ...srv,
+        password: srv.password ? fn(srv.password) : srv.password,
+        passphrase: srv.passphrase ? fn(srv.passphrase) : srv.passphrase,
+        privateKeyPem: srv.privateKeyPem ? fn(srv.privateKeyPem) : srv.privateKeyPem,
+      }));
+    }
     return clone;
   }
 

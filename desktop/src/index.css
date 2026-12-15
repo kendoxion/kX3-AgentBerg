@@ -179,8 +179,8 @@ pre,
 
 /* Markdown prose inside fluid chat (65-75ch readable measure) */
 .kx-prose {
-  font-size: 14.5px;
-  line-height: 1.68;
+  font-size: var(--kx-prose-size, 14px);
+  line-height: var(--kx-prose-lh, 1.62);
   color: var(--kx-text);
   word-break: break-word;
   max-width: 76ch;

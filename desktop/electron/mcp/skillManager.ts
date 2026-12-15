@@ -88,6 +88,49 @@ export class SkillManager {
     this.loadDisabled();
   }
 
+  seedBuiltinSkills(): void {
+    const slug = "design-clone-architect";
+    const targetDir = path.join(this.skillsDir, slug);
+    const skillPath = path.join(targetDir, "SKILL.md");
+    if (fs.existsSync(skillPath)) return;
+    try {
+      fs.mkdirSync(targetDir, { recursive: true });
+      const content = `---
+name: design-clone-architect
+description: "High-precision UI & Design DNA cloning workflow: extract real CSS tokens, local SVG/image assets, and layout geometry from the built-in Dev Browser and rebuild clean, responsive, non-slop production UI."
+---
+
+# Design Clone Architect (Opus 5.5 / Antigravity Precision Workflow)
+
+When asked to clone, recreate, or refine a web UI or landing page captured from the Dev Browser:
+
+1. **Inspect Captured Evidence First**:
+   - Call \`browser_extract_design\` and \`list_captured_assets\` to read \`design-tokens.json\`, \`layout-blueprint.json\`, and \`assets-manifest.json\` from \`.kx3-design-capture/<slug>/\`.
+   - Never guess colors, spacing, typography, or icons when captured tokens exist.
+
+2. **Token-First CSS Architecture**:
+   - Define exact extracted surfaces, inks, hairline borders, accents, radii, shadows, and font stacks as \`:root\` CSS custom properties before writing components.
+   - Preserve restrained contrast (dark obsidian/carbon planes with subtle luminance steps, crisp 1px hairlines, soft off-white body copy). Reject generic purple-pink AI-slop gradients and neon border clutter.
+
+3. **Real Local Assets Only**:
+   - Import or inline the sanitized SVGs and local image assets from \`.kx3-design-capture/<slug>/assets/\`.
+   - Never replace crisp brand icons or UI glyphs with Unicode emojis.
+
+4. **Semantic Responsive Reconstruction & Interactive Craft**:
+   - Translate \`layout-blueprint.json\` into semantic HTML5 (\`header\`, \`nav\`, \`main\`, \`section\`, \`aside\`) with clean CSS Grid/Flex proportions.
+   - Wire real interactive states (hover, active, keyboard focus, drawers, tabs, transitions using \`cubic-bezier(0.22, 1, 0.36, 1)\`).
+   - For 3D scenes, use Three.js with local module imports (\`import * as THREE from "three"\`) and clean disposal on unmount.
+
+5. **Visual & Runtime Verification Loop**:
+   - Preview the rebuilt result in the built-in Live Browser or Artifact Sandbox.
+   - Call \`browser_console_errors\` to verify zero runtime/CSS/network errors, and inspect spacing/contrast drift until pixel-tight.
+`;
+      fs.writeFileSync(skillPath, content, "utf8");
+    } catch {
+      // ignore read-only directory errors
+    }
+  }
+
   private loadDisabled(): void {
     if (!fs.existsSync(this.stateFile)) return;
     try {

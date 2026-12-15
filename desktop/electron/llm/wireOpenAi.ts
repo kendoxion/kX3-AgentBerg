@@ -5,23 +5,53 @@ import { PerplexityCitationsCollector } from "./wirePerplexity";
 const COST_KEYS = ["cost", "total_cost", "cost_usd", "estimated_cost"];
 
 export function buildOpenAiChatBody(opts: WireRequestOptions, isDeepSeek = false): Record<string, unknown> {
-  const messages = opts.turns.map((turn) => formatOpenAiMessage(turn, Boolean(opts.explicitCaching && turn.cacheBreakpoint), isDeepSeek));
+  // Per DeepSeek & OpenAI-compatible reasoning specs, replay `reasoning_content` ONLY on
+  // assistant tool-call turns that belong to the CURRENT user turn (after the last user message).
+  let lastUserIdx = -1;
+  for (let i = opts.turns.length - 1; i >= 0; i--) {
+    if (opts.turns[i].role === "user") {
+      lastUserIdx = i;
+      break;
+    }
+  }
+
+  const messages = opts.turns.map((turn, idx) =>
+    formatOpenAiMessage(
+      turn,
+      Boolean(opts.explicitCaching && turn.cacheBreakpoint),
+      idx > lastUserIdx,
+      isDeepSeek,
+    ),
+  );
+
   const body: Record<string, unknown> = {
     model: opts.model,
-    stream: true,
-    stream_options: { include_usage: true },
+    stream: opts.disableStreaming ? false : true,
     messages,
   };
 
-  if (opts.reasoningEffort && opts.reasoningEffort !== "none" && !isDeepSeek) {
+  if (!opts.disableStreaming && !opts.omitStreamOptions) {
+    body.stream_options = { include_usage: true };
+  }
+
+  if (opts.reasoningEffort && opts.reasoningEffort !== "none" && !isDeepSeek && !opts.omitReasoningEffort) {
     body.reasoning_effort = opts.reasoningEffort;
   }
 
-  if (opts.imageOutput) {
+  if (opts.imageOutput && !opts.omitModalities) {
     body.modalities = ["image", "text"];
   }
 
-  if (opts.tools.length > 0) {
+  if (opts.sampling) {
+    if (typeof opts.sampling.temperature === "number") body.temperature = opts.sampling.temperature;
+    if (typeof opts.sampling.topP === "number") body.top_p = opts.sampling.topP;
+    if (typeof opts.sampling.minP === "number") body.min_p = opts.sampling.minP;
+    if (typeof opts.sampling.repetitionPenalty === "number") body.repetition_penalty = opts.sampling.repetitionPenalty;
+    if (typeof opts.sampling.maxTokens === "number" && opts.sampling.maxTokens > 0) body.max_tokens = opts.sampling.maxTokens;
+    if (Array.isArray(opts.sampling.stop) && opts.sampling.stop.length > 0) body.stop = opts.sampling.stop;
+  }
+
+  if (opts.tools.length > 0 && !opts.omitTools) {
     body.tools = opts.tools.map((t) => ({
       type: "function",
       function: {
@@ -35,7 +65,12 @@ export function buildOpenAiChatBody(opts: WireRequestOptions, isDeepSeek = false
   return body;
 }
 
-function formatOpenAiMessage(turn: ChatTurn, markCache: boolean, isDeepSeek: boolean): Record<string, unknown> {
+function formatOpenAiMessage(
+  turn: ChatTurn,
+  markCache: boolean,
+  inActiveUserTurn: boolean,
+  isDeepSeek: boolean,
+): Record<string, unknown> {
   const msg: Record<string, unknown> = { role: turn.role };
 
   if (turn.role === "tool") {
@@ -68,8 +103,10 @@ function formatOpenAiMessage(turn: ChatTurn, markCache: boolean, isDeepSeek: boo
       type: "function",
       function: { name: c.name, arguments: c.arguments },
     }));
-    // DeepSeek reasoner requires replaying reasoning_content during tool-call loops
-    if (isDeepSeek && turn.reasoning) {
+    // Replay reasoning_content for ALL reasoning models (DeepSeek R1/V3-Reasoner, QwQ,
+    // Kimi Thinking, GLM-Z1 via DeepSeek direct, OpenRouter, vLLM, SiliconFlow, Ollama)
+    // during active tool-call loops, while omitting it on earlier user turns.
+    if (turn.reasoning && (inActiveUserTurn || isDeepSeek)) {
       msg.reasoning_content = turn.reasoning;
     }
   }

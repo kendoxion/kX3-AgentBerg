@@ -11,6 +11,7 @@ import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
 import { DotaProfileModal } from "./components/views/DotaProfileModal";
 const FilesView = React.lazy(() => import("./components/views/FilesView").then((m) => ({ default: m.FilesView })));
+const ServersView = React.lazy(() => import("./components/views/ServersView").then((m) => ({ default: m.ServersView })));
 const HooksView = React.lazy(() => import("./components/views/HooksView").then((m) => ({ default: m.HooksView })));
 const MemoryRemindersView = React.lazy(() => import("./components/views/MemoryRemindersView").then((m) => ({ default: m.MemoryRemindersView })));
 const ScheduledTasksView = React.lazy(() => import("./components/views/ScheduledTasksView").then((m) => ({ default: m.ScheduledTasksView })));
@@ -19,13 +20,22 @@ const SkillsMcpView = React.lazy(() => import("./components/views/SkillsMcpView"
 const RightWorkbench = React.lazy(() => import("./components/workbench/RightWorkbench").then((m) => ({ default: m.RightWorkbench })));
 import { useWorkstationStore } from "./store/useWorkstationStore";
 
-const FONT_STACKS: Record<UiFontPreset, string> = {
+export const FONT_STACKS: Record<UiFontPreset, string> = {
   onest: '"Onest", "Golos Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   golos: '"Golos Text", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   manrope: '"Manrope", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   plex: '"IBM Plex Sans", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
   exo2: '"Exo 2", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+  custom: '"Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
 };
+
+export function resolveUiFontStack(preset: UiFontPreset | undefined, customName?: string): string {
+  if (preset === "custom" && customName?.trim()) {
+    const safe = customName.replace(/["\\]/g, "");
+    return `"${safe}", "Onest", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+  }
+  return FONT_STACKS[preset ?? "onest"] ?? FONT_STACKS.onest;
+}
 
 export const App: React.FC = () => {
   const ready = useWorkstationStore((s) => s.ready);
@@ -80,9 +90,33 @@ export const App: React.FC = () => {
     root.setProperty("--kx-outline", pal.outline);
     root.setProperty("--kx-hairline", pal.hairline);
     root.setProperty("--kx-error", pal.error);
-    root.setProperty("--font-sans", FONT_STACKS[settings.ui.fontFamily ?? "onest"] ?? FONT_STACKS.onest);
+    root.setProperty("--font-sans", resolveUiFontStack(settings.ui.fontFamily, settings.ui.customUiFontName));
+    const codeFont = (settings.ui.codeFontFamily ?? "JetBrains Mono").replace(/["\\]/g, "");
+    root.setProperty("--font-mono", `"${codeFont}", "JetBrains Mono", Consolas, monospace`);
+    root.setProperty("--kx-prose-size", `${Math.max(12, Math.min(18, settings.ui.uiFontSizePx ?? 14))}px`);
+    root.setProperty("--kx-prose-lh", String(Math.max(1.35, Math.min(1.9, settings.ui.lineHeight ?? 1.62))));
     window.kx3?.window.setZoomFactor(settings.ui.uiScale ?? 1.0);
-  }, [settings?.ui.themePreset, settings?.ui.darkTheme, settings?.ui.fontFamily, settings?.ui.uiScale]);
+
+    // Register user-imported custom fonts dynamically via FontFace API
+    for (const cf of settings.ui.customFonts ?? []) {
+      if (!cf.dataUrl || typeof FontFace === "undefined") continue;
+      const alreadyLoaded = Array.from(document.fonts).some((f) => f.family.replace(/^"|"$/g, "") === cf.name);
+      if (!alreadyLoaded) {
+        const ff = new FontFace(cf.name, `url(${cf.dataUrl})`);
+        void ff.load().then((loaded) => document.fonts.add(loaded)).catch(() => undefined);
+      }
+    }
+  }, [
+    settings?.ui.themePreset,
+    settings?.ui.darkTheme,
+    settings?.ui.fontFamily,
+    settings?.ui.customUiFontName,
+    settings?.ui.codeFontFamily,
+    settings?.ui.customFonts,
+    settings?.ui.uiFontSizePx,
+    settings?.ui.lineHeight,
+    settings?.ui.uiScale,
+  ]);
 
   // Keyboard-first shortcuts (Zoom, Undo, Cancel, Navigation)
   useEffect(() => {
@@ -193,10 +227,12 @@ export const App: React.FC = () => {
           {activeView === "scheduled" && <ScheduledTasksView />}
           {activeView === "hooks" && <HooksView />}
           {activeView === "heroes" && <HeroesView />}
+          {activeView === "servers" && <ServersView />}
           {activeView === "files" && <FilesView />}
           {activeView === "skills_mcp" && <SkillsMcpView />}
           {activeView === "memory" && <MemoryRemindersView />}
-          {activeView === "settings" && <SettingsView />}`n          </React.Suspense>
+          {activeView === "settings" && <SettingsView />}
+          </React.Suspense>
         </main>
 
         <React.Suspense fallback={null}><RightWorkbench /></React.Suspense>

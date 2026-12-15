@@ -38,6 +38,12 @@ const DICT = {
     voice: "Голос",
     chatSettings: "Чат",
     about: "О системе",
+    servers: "Серверы (SSH)",
+    mediaStudio: "Медиа-студия",
+    lineage: "Субагенты и Ветки",
+    vpn: "Встроенный VPN",
+    cloneDesign: "Клон дизайна",
+    ultraCodex: "Ультра Кодекс",
   },
   uk: {
     newConversation: "Новий чат",
@@ -76,6 +82,12 @@ const DICT = {
     voice: "Голос",
     chatSettings: "Чат",
     about: "Про систему",
+    servers: "Сервери (SSH)",
+    mediaStudio: "Медіа-студія",
+    lineage: "Субагенти й Гілки",
+    vpn: "Вбудований VPN",
+    cloneDesign: "Клон дизайну",
+    ultraCodex: "Ультра Кодекс",
   },
   en: {
     newConversation: "New Conversation",
@@ -114,6 +126,12 @@ const DICT = {
     voice: "Voice",
     chatSettings: "Chat",
     about: "About & Runtimes",
+    servers: "Servers (SSH)",
+    mediaStudio: "Media Studio",
+    lineage: "Lineage & Worktrees",
+    vpn: "Built-in VPN",
+    cloneDesign: "Clone Design",
+    ultraCodex: "Ultra Codex",
   },
 } as const;
 

@@ -18,18 +18,22 @@ import type { AppSettings, ProviderProfile } from "../../shared/types/settings";
 import { resolveHybridFallback } from "../../shared/domain/engineModeSwitcher";
 import { evaluateProfile } from "../../shared/domain/profileProgress";
 import { expandSlashPrompt } from "../../shared/domain/slashCommands";
-import { renderSystemPrompt } from "../../shared/domain/systemPrompt";
+import { renderSystemPromptParts } from "../../shared/domain/systemPrompt";
+import { classifyTaskPrompt } from "../../shared/domain/taskModelRouter";
 import type { ChatStore } from "../db/chatStore";
 import type { MemoryStore } from "../db/memoryStore";
 import type { SettingsStore } from "../db/settingsStore";
+import type { SubagentStore } from "../db/subagentStore";
 import type { CompletionClient } from "../llm/completionClient";
 import type { ChatTurn } from "../llm/sseClient";
 import type { SkillManager } from "../mcp/skillManager";
-import { createGitWorktree, getGitBranch } from "./gitManager";
+import { getGitBranch, runGit } from "./gitManager";
 import { HookEngine } from "./hookEngine";
+import type { LearningEngine } from "./learningEngine";
+import { SubagentOrchestrator } from "./subagentOrchestrator";
 import { classifyToolRisk, type ToolRegistry } from "./toolRegistry";
 
-const EDIT_TOOLS = new Set(["write_file", "edit_file", "create_skill", "progress_tracker", "todo_write"]);
+const EDIT_TOOLS = new Set(["write_file", "edit_file", "hash_patch_file", "multi_edit_files", "create_skill", "progress_tracker", "todo_write"]);
 const AUTO_SAFE_TOOLS = new Set([
   ...EDIT_TOOLS,
   "run_command",
@@ -40,6 +44,11 @@ const AUTO_SAFE_TOOLS = new Set([
   "auto_debug",
   "read_file",
   "list_files",
+  "lsp_diagnostics",
+  "lsp_definition",
+  "lsp_references",
+  "lsp_hover",
+  "lsp_symbols",
   "use_skill",
   "web_search",
   "read_webpage",
@@ -76,6 +85,7 @@ export class ConversationRunner {
   private readonly queues = new Map<string, Array<{ text: string; attachments: Attachment[]; harnessMode?: HarnessMode }>>();
   private readonly pendingApprovals = new Map<string, PendingApproval>();
   private readonly pendingAsks = new Map<string, PendingAsk>();
+  public readonly subagents: SubagentOrchestrator;
 
   constructor(
     private readonly chats: ChatStore,
@@ -88,8 +98,36 @@ export class ConversationRunner {
     private readonly defaultWorkspaceDir: string,
     private readonly callbacks: RunnerCallbacks,
     private readonly hooks: HookEngine = new HookEngine(),
+    subagentStore: SubagentStore | null = null,
+    private readonly learning: LearningEngine | null = null,
   ) {
     fs.mkdirSync(defaultWorkspaceDir, { recursive: true });
+    this.subagents = new SubagentOrchestrator(
+      this.settings,
+      this.completions,
+      this.tools,
+      subagentStore,
+      (run) => this.callbacks.onSubagentUpdate(run),
+    );
+  }
+
+  listSubagents(parentChatId: string): SubagentRun[] {
+    return this.subagents.listForChat(parentChatId);
+  }
+
+  listRecentSubagents(): SubagentRun[] {
+    return this.subagents.listRecent();
+  }
+
+  stopSubagent(runId: string): boolean {
+    return this.subagents.cancelById(runId);
+  }
+
+  async sendSubagentFollowUp(runId: string, instruction: string): Promise<SubagentRun | null> {
+    const curSettings = this.settings.get();
+    const fallback = this.resolveDefaultModel(curSettings);
+    if (!fallback) return null;
+    return this.subagents.followUp(runId, instruction, fallback);
   }
 
   getHookLogs() {
@@ -169,6 +207,7 @@ export class ConversationRunner {
 
   cancel(chatId: string): void {
     this.queues.delete(chatId);
+    this.subagents.cancelByParentChat(chatId);
     for (const [reqId, pending] of Array.from(this.pendingApprovals.entries())) {
       if (pending.chatId === chatId) {
         this.pendingApprovals.delete(reqId);
@@ -186,6 +225,13 @@ export class ConversationRunner {
       ctrl.abort();
       this.activeControllers.delete(chatId);
     }
+  }
+
+  cancelAll(): void {
+    for (const chatId of Array.from(this.activeControllers.keys())) {
+      this.cancel(chatId);
+    }
+    this.queues.clear();
   }
 
   async send(input: {
@@ -222,8 +268,8 @@ export class ConversationRunner {
     }
 
     let expanded = expandSlashPrompt(input.text);
-    // Auto-invoke installed skill when user types /<skill-name> ...
-    const skillMatch = input.text.trim().match(/^\/([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/);
+    // Auto-invoke installed skill when user types /<skill-name> or $<skill-name>
+    const skillMatch = input.text.trim().match(/^[/\$]([a-zA-Z0-9_-]+)(?:\s+([\s\S]*))?$/);
     if (skillMatch && expanded === input.text) {
       const matchedSkill = this.skills.find(skillMatch[1]);
       if (matchedSkill && matchedSkill.enabled) {
@@ -365,72 +411,109 @@ export class ConversationRunner {
   async runSubagent(input: {
     parentChatId: string;
     agentId: string;
+    role?: import("../../shared/types/harness").SubagentRole;
     task: string;
     useWorktree: boolean;
+    modelOverride?: string | null;
   }): Promise<string> {
     const curSettings = this.settings.get();
-    const agent = curSettings.agents.agents.find((a) => a.id === input.agentId) ?? curSettings.agents.agents[0];
     const resolved = this.resolveModel(input.parentChatId, curSettings, false);
     if (!resolved) return "Subagent failed: no model configured.";
+    const baseWorkspace = this.resolveWorkspaceForChat(input.parentChatId, false);
+    const parentSignal = this.activeControllers.get(input.parentChatId)?.signal;
 
-    let workspace = this.resolveWorkspaceForChat(input.parentChatId, false);
-    let wtPath: string | null = null;
-    if (input.useWorktree) {
-      const wt = await createGitWorktree(workspace, `sub-${agent.id.replace("special_", "")}-${Date.now().toString(36)}`);
-      if (wt.ok && wt.path) {
-        workspace = wt.path;
-        wtPath = wt.path;
-      }
-    }
+    const run = await this.subagents.runSingle(
+      {
+        parentChatId: input.parentChatId,
+        agentId: input.agentId,
+        role: input.role ?? "coder",
+        task: input.task,
+        useWorktree: input.useWorktree,
+        modelOverride: input.modelOverride,
+        baseWorkspace,
+        fallbackSelection: resolved,
+      },
+      parentSignal,
+    );
+    const diffTag = run.worktreePath ? ` @ ${run.worktreePath} (+${run.addedLines ?? 0}/-${run.removedLines ?? 0})` : "";
+    return `[Subagent ${run.agentName} (${run.role ?? "coder"} · ${run.modelId ?? "default"})${diffTag} — ${run.status}, ${run.toolSteps ?? 0} tool step(s)]\n${run.summary}`;
+  }
 
-    const run: SubagentRun = {
-      id: crypto.randomUUID().slice(0, 8),
-      parentChatId: input.parentChatId,
-      agentId: agent.id,
-      agentName: agent.name,
-      task: input.task,
-      worktreePath: wtPath,
-      status: "running",
-      summary: "",
-      startedAt: Date.now(),
-      finishedAt: null,
-    };
-    this.callbacks.onSubagentUpdate({ ...run });
+  async runParallelSubagents(input: {
+    parentChatId: string;
+    tasks: Array<{
+      agentId?: string;
+      role?: import("../../shared/types/harness").SubagentRole;
+      task: string;
+      useWorktree?: boolean;
+      modelOverride?: string | null;
+    }>;
+  }): Promise<string> {
+    const curSettings = this.settings.get();
+    const resolved = this.resolveModel(input.parentChatId, curSettings, false);
+    if (!resolved) return "Parallel subagents failed: no model configured.";
+    const baseWorkspace = this.resolveWorkspaceForChat(input.parentChatId, false);
+    const parentSignal = this.activeControllers.get(input.parentChatId)?.signal;
 
+    const runs = await this.subagents.runParallel(
+      input.tasks.map((t) => ({
+        parentChatId: input.parentChatId,
+        agentId: t.agentId ?? "special_tinker",
+        role: t.role ?? "coder",
+        task: t.task,
+        useWorktree: Boolean(t.useWorktree),
+        modelOverride: t.modelOverride ?? null,
+        baseWorkspace,
+        fallbackSelection: resolved,
+      })),
+      parentSignal,
+    );
+
+    return runs
+      .map((r, i) => {
+        const diffTag = r.worktreePath ? ` @ ${r.worktreePath} (+${r.addedLines ?? 0}/-${r.removedLines ?? 0})` : "";
+        return `### Subagent ${i + 1}: ${r.agentName} (${r.role ?? "coder"} · ${r.modelId ?? "default"}${diffTag}) [${r.status}]\n${r.summary}`;
+      })
+      .join("\n\n");
+  }
+
+  private async runAdvisorDiffReview(
+    curSettings: AppSettings,
+    workspaceDir: string,
+    signal: AbortSignal,
+  ): Promise<string | null> {
+    const adv = curSettings.agents.advisorModel;
+    if (!adv || !adv.providerId || !adv.modelId) return null;
+    const provider = curSettings.providers.find((p) => p.id === adv.providerId);
+    if (!provider) return null;
+    const diffRes = await runGit(workspaceDir, ["diff", "--stat", "-p"], 8_000);
+    if (!diffRes.ok || !diffRes.stdout.trim()) return null;
+    const diffSnippet = diffRes.stdout.slice(0, 14_000);
+    let review = "";
     try {
-      const level = evaluateProfile(curSettings.profile.totalRequests, curSettings.profile.totalXp).level;
-      const sysPrompt = renderSystemPrompt({
-        agent,
-        profileLevel: level,
-        osLabel: `${os.platform()} ${os.release()}`,
-        deviceName: os.hostname(),
-        locale: curSettings.ui.locale,
-        projectPath: workspace,
-        gitBranch: await getGitBranch(workspace),
-        harnessMode: "build",
-      });
-      let text = "";
-      for await (const ev of this.completions.stream(resolved.provider, {
-        model: resolved.modelId,
-        turns: [
-          { role: "system", content: sysPrompt },
-          { role: "user", content: input.task },
-        ],
-        tools: [],
-      })) {
-        if (ev.type === "content") text += ev.text;
+      for await (const ev of this.completions.stream(
+        provider,
+        {
+          model: adv.modelId,
+          turns: [
+            {
+              role: "system",
+              content:
+                "You are a concise senior Advisor code reviewer. Inspect the git diff below for bugs, race conditions, broken types, or missing cleanup. " +
+                "If everything looks solid, reply exactly: LGTM. Otherwise list concrete issues with file:line in at most 6 bullets.",
+            },
+            { role: "user", content: `Git diff for ${workspaceDir}:\n\`\`\`diff\n${diffSnippet}\n\`\`\`` },
+          ],
+          tools: [],
+          reasoningEffort: adv.reasoningEffort,
+        },
+        signal,
+      )) {
+        if (ev.type === "content") review += ev.text;
       }
-      run.status = "done";
-      run.summary = text.trim() || "(no response)";
-      run.finishedAt = Date.now();
-      this.callbacks.onSubagentUpdate({ ...run });
-      return `[Subagent ${agent.name}${wtPath ? ` @ ${wtPath}` : ""}]\n${run.summary}`;
-    } catch (err) {
-      run.status = "error";
-      run.summary = err instanceof Error ? err.message : String(err);
-      run.finishedAt = Date.now();
-      this.callbacks.onSubagentUpdate({ ...run });
-      return `Subagent ${agent.name} error: ${run.summary}`;
+      return review.trim() || null;
+    } catch {
+      return null;
     }
   }
 
@@ -589,7 +672,17 @@ export class ConversationRunner {
       }
 
       let usedHybridFallback = false;
-      const MAX_TOOL_ROUNDS = 24;
+      let advisorChecked = false;
+      const recentErrorSigs: string[] = [];
+      const executedToolNames: string[] = [];
+      let stuckRecoveryNote: string | null = null;
+      const MAX_TOOL_ROUNDS = 28;
+      const initialHistory = this.effectiveHistory(store.getActiveBranch(chatId));
+      const latestUserPrompt = [...initialHistory].reverse().find((m) => m.role === "USER")?.content ?? "";
+      const fewShotHints =
+        this.learning && latestUserPrompt
+          ? await this.learning.retrieveFewShotHints(latestUserPrompt, 2).catch(() => [])
+          : [];
 
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         if (controller.signal.aborted) break;
@@ -604,7 +697,16 @@ export class ConversationRunner {
         const harnessMode: HarnessMode = chat?.harnessMode ?? "chat";
         const level = evaluateProfile(freshSettings.profile.totalRequests, freshSettings.profile.totalXp).level;
 
-        const systemContent = renderSystemPrompt({
+        const runtimeNotes: string[] = [];
+        if (fewShotHints.length > 0 && round === 0) {
+          runtimeNotes.push("DISTILLED PAST LESSONS (RELEVANT PATTERNS):\n" + fewShotHints.map((h) => `- ${h}`).join("\n"));
+        }
+        if (stuckRecoveryNote) {
+          runtimeNotes.push(stuckRecoveryNote);
+          stuckRecoveryNote = null;
+        }
+
+        const promptParts = renderSystemPromptParts({
           agent,
           profileLevel: level,
           osLabel: `${os.platform()} ${os.release()}`,
@@ -621,10 +723,16 @@ export class ConversationRunner {
             `ACTIVE PROJECT DIRECTORY: ${workspaceDir}`,
             `File scope: ${freshSettings.tools.access.fileScope}`,
           ],
+          runtimeContextNotes: runtimeNotes.length > 0 ? runtimeNotes : undefined,
+          promptProfile: freshSettings.chat.promptProfile ?? "standard",
         });
 
         const history = this.effectiveHistory(store.getActiveBranch(chatId));
-        const turns: ChatTurn[] = [{ role: "system", content: systemContent }, ...this.messagesToTurns(history)];
+        const turns: ChatTurn[] = [
+          { role: "system", content: promptParts.stablePrefix, cacheBreakpoint: true },
+          ...(promptParts.volatileTail ? [{ role: "system" as const, content: promptParts.volatileTail }] : []),
+          ...this.messagesToTurns(history),
+        ];
         const toolSpecs = this.tools.listAvailableSpecs(freshSettings, agent.toolPermissions, harnessMode);
 
         const assistantMsg = store.appendMessage({
@@ -717,6 +825,7 @@ export class ConversationRunner {
               tools: toolSpecs,
               reasoningEffort: resolved.reasoningEffort,
               explicitCaching: resolved.provider.format === "ANTHROPIC" || resolved.modelId.includes("claude"),
+              sampling: freshSettings.chat.sampling,
             },
             controller.signal,
           )) {
@@ -729,6 +838,9 @@ export class ConversationRunner {
             } else if (ev.type === "reasoning") {
               if (!reasoningStartedAt) reasoningStartedAt = Date.now();
               reasoning += ev.text;
+              emitDraft("streaming");
+            } else if (ev.type === "diagnostic") {
+              reasoning += (reasoning ? "\n" : "") + `[${ev.text}]\n`;
               emitDraft("streaming");
             } else if (ev.type === "reasoning_block") {
               reasoningBlocks.push(ev.block);
@@ -792,12 +904,64 @@ export class ConversationRunner {
         this.callbacks.onChatChanged(chatId);
 
         if (toolCalls.length === 0 || controller.signal.aborted) {
+          // Ultra Codex Advisor/Critic gate: run secondary diff review once before stopping
+          if (
+            !controller.signal.aborted &&
+            harnessMode === "ultra_codex" &&
+            !advisorChecked &&
+            freshSettings.agents.advisorModel?.modelId &&
+            round < MAX_TOOL_ROUNDS - 2
+          ) {
+            advisorChecked = true;
+            const advReview = await this.runAdvisorDiffReview(freshSettings, workspaceDir, controller.signal);
+            if (advReview && !/^LGTM\b/i.test(advReview)) {
+              store.appendMessage({
+                chatId,
+                role: "USER",
+                content: `[Advisor Review Feedback]\n${advReview}\n\nAddress any verified issues above, re-run verification, then summarize.`,
+                reasoning: null,
+                status: "COMPLETE",
+                errorText: null,
+                modelId: freshSettings.agents.advisorModel.modelId,
+                toolCallsJson: null,
+                toolCallId: null,
+                attachmentsJson: null,
+                finishedAt: Date.now(),
+                promptTokens: null,
+                completionTokens: null,
+                cachedTokens: null,
+                contextNote: "advisor_review",
+                reasoningTraceJson: null,
+                costUsd: null,
+              });
+              this.callbacks.onChatChanged(chatId);
+              continue;
+            }
+          }
           if (!controller.signal.aborted && (freshSettings.tools.hooks?.length ?? 0) > 0) {
             void this.hooks.runEvent(freshSettings.tools.hooks, {
               event: "Stop",
               chatId,
               workspaceRoot: workspaceDir,
               output: content.slice(0, 1000),
+            });
+          }
+          if (!controller.signal.aborted && !incognito && this.learning && latestUserPrompt && content.trim()) {
+            const cls = classifyTaskPrompt(latestUserPrompt, { harnessMode });
+            this.learning.recordTrajectory({
+              chatId,
+              taskCategory: cls.category,
+              prompt: latestUserPrompt,
+              modelId: resolved.modelId,
+              providerId: resolved.provider.id,
+              toolSequence: executedToolNames,
+              outcome: executedToolNames.length > 0 ? "verified_pass" : "completed",
+              userRating: 0,
+              chosenResponse: content.trim(),
+              lessonDistilled:
+                executedToolNames.length >= 2
+                  ? `Tools [${executedToolNames.slice(0, 8).join(" -> ")}] resolved ${cls.category}: ${content.trim().slice(0, 240)}`
+                  : null,
             });
           }
           emitDraft("done", undefined, true);
@@ -852,6 +1016,7 @@ export class ConversationRunner {
             : { blocked: false, logs: [] };
 
           emitDraft("running_tools", { activeToolName: call.name, awaitingApprovalId: null }, true);
+          executedToolNames.push(call.name);
           const outcome = preHook.blocked
             ? { output: `Blocked by PreToolUse hook: ${preHook.reason ?? "denied"}`, isError: true }
             : allowed
@@ -904,6 +1069,22 @@ export class ConversationRunner {
             costUsd: null,
           });
           this.callbacks.onChatChanged(chatId);
+
+          // Stuck-loop detection: 3 identical consecutive failing calls trigger a recovery directive
+          if (outcome.isError) {
+            const sig = `${call.name}::${call.arguments.slice(0, 160)}`;
+            recentErrorSigs.push(sig);
+            if (recentErrorSigs.length > 3) recentErrorSigs.shift();
+            if (recentErrorSigs.length === 3 && recentErrorSigs.every((s) => s === sig)) {
+              stuckRecoveryNote =
+                `STUCK-LOOP GUARD: Tool "${call.name}" failed 3 times consecutively with identical arguments. ` +
+                "STOP repeating the same call. Re-read the file/error carefully, inspect with lsp_diagnostics or grep_files, and try a genuinely different strategy.";
+              recentErrorSigs.length = 0;
+            }
+          } else {
+            recentErrorSigs.length = 0;
+          }
+
           if (this.tools.endsTurn(call.name)) endedTurn = true;
         }
 

@@ -1,6 +1,31 @@
 import React, { useEffect, useState } from "react";
-import { CalendarClock, Camera, Folder, Gauge, Keyboard, MessageSquare, MessageSquareDashed, Search, Send, ShieldCheck, Star, Swords, Terminal, X } from "lucide-react";
-import type { SearchHit } from "@shared/types/entities";
+import {
+  Box,
+  CalendarClock,
+  Camera,
+  ExternalLink,
+  Film,
+  Folder,
+  Gauge,
+  Globe,
+  Keyboard,
+  Layers,
+  MessageSquare,
+  MessageSquareDashed,
+  Palette,
+  Search,
+  Send,
+  Server,
+  Shield,
+  ShieldCheck,
+  Sparkles,
+  Star,
+  Swords,
+  Terminal,
+  X,
+} from "lucide-react";
+import type { ReasoningEffort, SearchHit } from "@shared/types/entities";
+import type { AppThemePreset, Landing3dPreset } from "@shared/types/settings";
 import { t } from "@/i18n/dict";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
@@ -48,6 +73,178 @@ export const CommandPalette: React.FC = () => {
     (f) => !q || f.modelId.toLowerCase().includes(q),
   );
 
+  const activeFolderPath =
+    folders.find((f) => f.id === useWorkstationStore.getState().activeFolderId)?.workspacePath ?? undefined;
+
+  const quickActions: Array<{
+    id: string;
+    label: string;
+    keywords: string;
+    shortcut?: string;
+    icon: React.ReactNode;
+    run: () => void;
+  }> = [
+    {
+      id: "open-folder",
+      label: t(locale, "openFolder"),
+      keywords: "folder workspace project open папка проект",
+      icon: <Folder size={14} className="text-[var(--kx-primary)]" />,
+      run: () => void openProjectDirectory(),
+    },
+    {
+      id: "servers-ssh",
+      label: locale === "en" ? "Servers (SSH / SFTP / Remote Agent)" : "Серверы (SSH / SFTP / Удаленный агент)",
+      keywords: "ssh sftp server remote linux сервер удаленный",
+      icon: <Server size={14} className="text-sky-400" />,
+      run: () => void navigate("servers"),
+    },
+    {
+      id: "toggle-vpn",
+      label: locale === "en" ? "Toggle Built-in VPN / Split-Tunnel" : "Переключить встроенный VPN",
+      keywords: "vpn proxy tunnel network впн прокси сеть",
+      icon: <Shield size={14} className="text-emerald-400" />,
+      run: () => {
+        void (async () => {
+          const st = await window.kx3.vpn.getStatus();
+          if (st.connected) {
+            await window.kx3.vpn.disconnect();
+            showToast(locale === "en" ? "VPN disconnected" : "VPN отключен");
+          } else {
+            const res = await window.kx3.vpn.connect();
+            showToast(res.connected ? `VPN: ${res.activeNodeName ?? "Connected"}` : res.lastError ?? "Add a VPN node in Settings → Network");
+          }
+        })();
+      },
+    },
+    {
+      id: "browser-design",
+      label: locale === "en" ? "Dev Browser & 1-Click Design Cloner" : "Dev-браузер и Клон дизайна",
+      keywords: "browser web clone design assets svg браузер дизайн клон",
+      icon: <Globe size={14} className="text-[var(--kx-primary)]" />,
+      run: () => useWorkstationStore.getState().setWorkbenchOpen(true, "browser_artifacts"),
+    },
+    {
+      id: "media-studio",
+      label: locale === "en" ? "Media Studio (Image & Video Generation)" : "Медиа-студия (Генерация фото и видео)",
+      keywords: "image video generate flux comfyui veo media фото видео медиа",
+      icon: <Film size={14} className="text-violet-400" />,
+      run: () => useWorkstationStore.getState().setWorkbenchOpen(true, "media_studio"),
+    },
+    {
+      id: "lineage",
+      label: locale === "en" ? "Lineage, Git Worktrees & Parallel Subagents" : "Субагенты, Lineage и Git Worktrees",
+      keywords: "lineage subagents worktree git parallel субагенты ветки",
+      icon: <Layers size={14} className="text-indigo-400" />,
+      run: () => useWorkstationStore.getState().setWorkbenchOpen(true, "lineage_overview"),
+    },
+    {
+      id: "pty-terminal",
+      label: locale === "en" ? "Open Persistent PTY Terminal (`kx3` TUI)" : "Открыть PTY-терминал (`kx3` TUI)",
+      keywords: "terminal pty shell kx3 tui терминал",
+      icon: <Terminal size={14} className="text-[var(--kx-tertiary)]" />,
+      run: () => useWorkstationStore.getState().setWorkbenchOpen(true, "terminal"),
+    },
+    {
+      id: "popout-terminal",
+      label: locale === "en" ? "Pop-out External Terminal (Windows Terminal)" : "Открыть внешний терминал (Windows Terminal)",
+      keywords: "external terminal wt popout powershell внешний терминал",
+      icon: <ExternalLink size={14} className="text-[var(--kx-text-muted)]" />,
+      run: () => void window.kx3.pty.openExternalTerminal(activeFolderPath ?? "."),
+    },
+    {
+      id: "cycle-effort",
+      label: locale === "en" ? "Cycle Reasoning Effort (Off → Low → Medium → High → XHigh)" : "Переключить усилие мышления (Effort)",
+      keywords: "effort reasoning ultra astra thinking усилие",
+      icon: <Sparkles size={14} className="text-violet-400" />,
+      run: () => {
+        if (!settings?.activeSelection) return;
+        const order: Array<ReasoningEffort | null> = [null, "low", "medium", "high", "xhigh"];
+        const cur = settings.activeSelection.reasoningEffort ?? null;
+        const next = order[(order.indexOf(cur) + 1) % order.length];
+        void saveSettings({
+          ...settings,
+          activeSelection: { ...settings.activeSelection, reasoningEffort: next },
+        });
+        showToast(`Effort: ${next ?? "Off"}`);
+      },
+    },
+    {
+      id: "cycle-3d",
+      label: locale === "en" ? "Cycle 3D Landing Stage (Astra / Nebula / Grid / Off)" : "Сменить 3D-сцену (Astra / Nebula / Grid / Выкл)",
+      keywords: "3d threejs landing animation stage 3д сцена анимация",
+      icon: <Box size={14} className="text-indigo-300" />,
+      run: () => {
+        if (!settings) return;
+        const presets: Landing3dPreset[] = ["astra_core", "nebula_field", "kinetic_grid", "off"];
+        const cur = settings.ui.landing3dPreset ?? "astra_core";
+        const next = presets[(presets.indexOf(cur) + 1) % presets.length];
+        void saveSettings({ ...settings, ui: { ...settings.ui, landing3dPreset: next } });
+        showToast(`3D Stage: ${next}`);
+      },
+    },
+    {
+      id: "cycle-theme",
+      label: locale === "en" ? "Cycle Theme (T3 Obsidian / Claude Code / Invoker)" : "Сменить тему (T3 Obsidian / Claude Code / Invoker)",
+      keywords: "theme dark obsidian palette color font тема шрифт",
+      icon: <Palette size={14} className="text-amber-300" />,
+      run: () => {
+        if (!settings) return;
+        const cycle: AppThemePreset[] = ["T3_OBSIDIAN", "CLAUDE_CODE", "INVOKER_OBSIDIAN", "AMOLED_MONO"];
+        const next = cycle[(cycle.indexOf(settings.ui.themePreset) + 1) % cycle.length];
+        void saveSettings({ ...settings, ui: { ...settings.ui, themePreset: next } });
+        showToast(`Theme: ${next}`);
+      },
+    },
+    {
+      id: "scheduled",
+      label: locale === "en" ? "Scheduled tasks (Automations)" : "Задачи по расписанию (Automations)",
+      keywords: "schedule cron automation расписание задачи",
+      icon: <CalendarClock size={14} className="text-[var(--kx-primary)]" />,
+      run: () => void navigate("scheduled"),
+    },
+    {
+      id: "hooks",
+      label: locale === "en" ? "Hooks & permission modes" : "Хуки и режимы разрешений",
+      keywords: "hooks permissions security хуки разрешения",
+      icon: <ShieldCheck size={14} className="text-[var(--kx-primary)]" />,
+      run: () => void navigate("hooks"),
+    },
+    {
+      id: "side-chat",
+      label: locale === "en" ? "Toggle Side Chat" : "Открыть Side Chat в контексте сессии",
+      keywords: "side chat panel быстрый чат",
+      shortcut: "Ctrl+;",
+      icon: <MessageSquareDashed size={14} className="text-[var(--kx-tertiary)]" />,
+      run: () => setSideChatOpen(true),
+    },
+    {
+      id: "usage",
+      label: locale === "en" ? "Context window & session usage" : "Контекстное окно и расход токенов",
+      keywords: "usage tokens context cost токены контекст",
+      icon: <Gauge size={14} className="text-[var(--kx-secondary)]" />,
+      run: () => setUsageModalOpen(true),
+    },
+    {
+      id: "shortcuts",
+      label: locale === "en" ? "Keyboard shortcuts" : "Справка горячих клавиш",
+      keywords: "shortcuts keys hotkeys клавиши",
+      shortcut: "Ctrl+/",
+      icon: <Keyboard size={14} className="text-[var(--kx-text-muted)]" />,
+      run: () => setShortcutsModalOpen(true),
+    },
+    {
+      id: "heroes",
+      label: "Dota 2 Heroes HUD",
+      keywords: "heroes dota invoker tier rank герои дота тир",
+      icon: <Swords size={14} className="text-[var(--kx-secondary)]" />,
+      run: () => void navigate("heroes"),
+    },
+  ];
+
+  const matchingActions = quickActions.filter(
+    (a) => !q || a.label.toLowerCase().includes(q) || a.keywords.toLowerCase().includes(q),
+  );
+
   return (
     <div
       className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 pt-[12vh] backdrop-blur-xs"
@@ -76,74 +273,28 @@ export const CommandPalette: React.FC = () => {
         </div>
 
         <div className="max-h-[55vh] overflow-y-auto p-2 text-xs">
-          {/* Quick Actions */}
-          {!q && (
+          {/* Quick Actions (searchable) */}
+          {matchingActions.length > 0 && (
             <div className="mb-2 space-y-0.5">
               <div className="px-2 py-1 text-[11px] font-medium text-[var(--kx-text-muted)]">
                 {locale === "en" ? "Quick actions" : "Быстрые действия"}
               </div>
-              <button
-                onClick={() => { setOpen(false); void openProjectDirectory(); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <Folder size={14} className="text-[var(--kx-primary)]" />
-                <span>{t(locale, "openFolder")}</span>
-              </button>
-              <button
-                onClick={() => { setOpen(false); void navigate("scheduled"); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <CalendarClock size={14} className="text-[var(--kx-primary)]" />
-                <span>{locale === "en" ? "Scheduled tasks (Automations)" : "Задачи по расписанию (Automations)"}</span>
-              </button>
-              <button
-                onClick={() => { setOpen(false); void navigate("hooks"); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <ShieldCheck size={14} className="text-[var(--kx-primary)]" />
-                <span>{locale === "en" ? "Hooks & permission modes" : "Хуки и режимы разрешений"}</span>
-              </button>
-              <button
-                onClick={() => { setOpen(false); setSideChatOpen(true); }}
-                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <span className="flex items-center gap-2">
-                  <MessageSquareDashed size={14} className="text-[var(--kx-tertiary)]" />
-                  <span>{locale === "en" ? "Toggle Side Chat" : "Открыть Side Chat в контексте сессии"}</span>
-                </span>
-                <kbd className="font-mono text-[10px] text-[var(--kx-text-muted)]">Ctrl+;</kbd>
-              </button>
-              <button
-                onClick={() => { setOpen(false); setUsageModalOpen(true); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <Gauge size={14} className="text-[var(--kx-secondary)]" />
-                <span>{locale === "en" ? "Context window & session usage" : "Контекстное окно и расход токенов"}</span>
-              </button>
-              <button
-                onClick={() => { setOpen(false); setShortcutsModalOpen(true); }}
-                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <span className="flex items-center gap-2">
-                  <Keyboard size={14} className="text-[var(--kx-text-muted)]" />
-                  <span>{locale === "en" ? "Keyboard shortcuts" : "Справка горячих клавиш"}</span>
-                </span>
-                <kbd className="font-mono text-[10px] text-[var(--kx-text-muted)]">Ctrl+/</kbd>
-              </button>
-              <button
-                onClick={() => { setOpen(false); void navigate("heroes"); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <Swords size={14} className="text-[var(--kx-secondary)]" />
-                <span>Dota 2 Heroes HUD</span>
-              </button>
-              <button
-                onClick={() => { setOpen(false); setWorkbenchTab("terminal"); }}
-                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
-              >
-                <Terminal size={14} className="text-[var(--kx-tertiary)]" />
-                <span>{locale === "en" ? "Open PTY Terminal" : "Открыть PTY-терминал"}</span>
-              </button>
+              {matchingActions.map((act) => (
+                <button
+                  key={act.id}
+                  onClick={() => {
+                    setOpen(false);
+                    act.run();
+                  }}
+                  className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left hover:bg-white/[0.06]"
+                >
+                  <span className="flex items-center gap-2">
+                    {act.icon}
+                    <span>{act.label}</span>
+                  </span>
+                  {act.shortcut && <kbd className="font-mono text-[10px] text-[var(--kx-text-muted)]">{act.shortcut}</kbd>}
+                </button>
+              ))}
             </div>
           )}
 

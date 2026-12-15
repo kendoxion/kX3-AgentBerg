@@ -11,6 +11,15 @@ export interface ChatTurn {
   cacheBreakpoint?: boolean;
 }
 
+export interface WireSamplingOptions {
+  temperature?: number | null;
+  topP?: number | null;
+  minP?: number | null;
+  repetitionPenalty?: number | null;
+  maxTokens?: number | null;
+  stop?: string[] | null;
+}
+
 export interface WireRequestOptions {
   model: string;
   turns: ChatTurn[];
@@ -18,6 +27,12 @@ export interface WireRequestOptions {
   reasoningEffort?: string | null;
   imageOutput?: boolean;
   explicitCaching?: boolean;
+  omitStreamOptions?: boolean;
+  omitReasoningEffort?: boolean;
+  omitModalities?: boolean;
+  omitTools?: boolean;
+  disableStreaming?: boolean;
+  sampling?: WireSamplingOptions;
 }
 
 export interface ChatWireStreamParser {

@@ -1,12 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
-import * as echarts from "echarts";
-import mermaid from "mermaid";
 import { Check, Copy, ExternalLink, ShieldAlert, X } from "lucide-react";
 import type { ApprovalDecision, ApprovalRequest, AskUserRequest, AskUserResponse } from "@shared/types/harness";
 import { t } from "@/i18n/dict";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
-mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose" });
+let mermaidInitialized = false;
 
 export const ChartCard: React.FC<{ rawArgs: string }> = ({ rawArgs }) => {
   const ref = useRef<HTMLDivElement>(null);
@@ -25,49 +23,58 @@ export const ChartCard: React.FC<{ rawArgs: string }> = ({ rawArgs }) => {
     } catch {
       return;
     }
-    const chart = echarts.init(ref.current, undefined, { renderer: "canvas" });
-    const labels = spec.labels ?? [];
-    const series = spec.series ?? [];
-    const option: echarts.EChartsOption =
-      spec.type === "pie"
-        ? {
-            backgroundColor: "transparent",
-            title: spec.title ? { text: spec.title, textStyle: { color: "#F4EFE6", fontSize: 13 } } : undefined,
-            tooltip: { trigger: "item" },
-            series: [
-              {
-                type: "pie",
-                radius: ["35%", "70%"],
-                data: labels.map((name, i) => ({ name, value: series[0]?.values[i] ?? 0 })),
-                label: { color: "#C8C2D6" },
+
+    let cancelled = false;
+    let chart: { setOption: (opt: unknown) => void; resize: () => void; dispose: () => void } | null = null;
+    const onResize = () => chart?.resize();
+
+    void import("echarts").then((echarts) => {
+      if (cancelled || !ref.current) return;
+      chart = echarts.init(ref.current, undefined, { renderer: "canvas" });
+      const labels = spec.labels ?? [];
+      const series = spec.series ?? [];
+      const option =
+        spec.type === "pie"
+          ? {
+              backgroundColor: "transparent",
+              title: spec.title ? { text: spec.title, textStyle: { color: "#F4EFE6", fontSize: 13 } } : undefined,
+              tooltip: { trigger: "item" },
+              series: [
+                {
+                  type: "pie",
+                  radius: ["35%", "70%"],
+                  data: labels.map((name, i) => ({ name, value: series[0]?.values[i] ?? 0 })),
+                  label: { color: "#C8C2D6" },
+                },
+              ],
+            }
+          : {
+              backgroundColor: "transparent",
+              title: spec.title ? { text: spec.title, textStyle: { color: "#F4EFE6", fontSize: 13 } } : undefined,
+              tooltip: { trigger: "axis" },
+              legend: { bottom: 0, textStyle: { color: "#B8B1C7", fontSize: 11 } },
+              grid: { left: 44, right: 18, top: spec.title ? 40 : 18, bottom: 34 },
+              xAxis: { type: "category", data: labels, axisLabel: { color: "#B8B1C7" } },
+              yAxis: {
+                type: "value",
+                axisLabel: { color: "#B8B1C7", formatter: spec.unit ? `{value}${spec.unit}` : "{value}" },
+                splitLine: { lineStyle: { color: "rgba(255,255,255,0.06)" } },
               },
-            ],
-          }
-        : {
-            backgroundColor: "transparent",
-            title: spec.title ? { text: spec.title, textStyle: { color: "#F4EFE6", fontSize: 13 } } : undefined,
-            tooltip: { trigger: "axis" },
-            legend: { bottom: 0, textStyle: { color: "#B8B1C7", fontSize: 11 } },
-            grid: { left: 44, right: 18, top: spec.title ? 40 : 18, bottom: 34 },
-            xAxis: { type: "category", data: labels, axisLabel: { color: "#B8B1C7" } },
-            yAxis: {
-              type: "value",
-              axisLabel: { color: "#B8B1C7", formatter: spec.unit ? `{value}${spec.unit}` : "{value}" },
-              splitLine: { lineStyle: { color: "rgba(255,255,255,0.06)" } },
-            },
-            series: series.map((s) => ({
-              name: s.name || "Value",
-              type: spec.type === "bar" ? "bar" : "line",
-              smooth: true,
-              data: s.values,
-            })),
-          };
-    chart.setOption(option);
-    const onResize = () => chart.resize();
-    window.addEventListener("resize", onResize);
+              series: series.map((s) => ({
+                name: s.name || "Value",
+                type: spec.type === "bar" ? "bar" : "line",
+                smooth: true,
+                data: s.values,
+              })),
+            };
+      chart.setOption(option);
+      window.addEventListener("resize", onResize);
+    });
+
     return () => {
+      cancelled = true;
       window.removeEventListener("resize", onResize);
-      chart.dispose();
+      chart?.dispose();
     };
   }, [rawArgs]);
 
@@ -83,6 +90,7 @@ export const DiagramCard: React.FC<{ rawArgs: string }> = ({ rawArgs }) => {
   const [title, setTitle] = useState<string>("");
 
   useEffect(() => {
+    let cancelled = false;
     try {
       const spec = JSON.parse(rawArgs) as {
         title?: string;
@@ -98,10 +106,26 @@ export const DiagramCard: React.FC<{ rawArgs: string }> = ({ rawArgs }) => {
         ...(spec.edges ?? []).map((e) => (e.label ? `  ${e.from} -->|${e.label}| ${e.to}` : `  ${e.from} --> ${e.to}`)),
       ].join("\n");
       const id = `kx3_diag_${Math.random().toString(36).slice(2, 9)}`;
-      void mermaid.render(id, code).then((r) => setSvg(r.svg)).catch(() => setSvg(""));
+      void import("mermaid")
+        .then(({ default: mermaid }) => {
+          if (!mermaidInitialized) {
+            mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "loose" });
+            mermaidInitialized = true;
+          }
+          return mermaid.render(id, code);
+        })
+        .then((r) => {
+          if (!cancelled) setSvg(r.svg);
+        })
+        .catch(() => {
+          if (!cancelled) setSvg("");
+        });
     } catch {
       setSvg("");
     }
+    return () => {
+      cancelled = true;
+    };
   }, [rawArgs]);
 
   if (!svg) return null;

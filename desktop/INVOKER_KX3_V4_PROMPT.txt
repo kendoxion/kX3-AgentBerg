@@ -1,0 +1,869 @@
+================================================================================
+INVOKER KX3 DESKTOP v4.0 — MASTER ENGINEERING PROMPT (6 SEQUENTIAL PARTS)
+================================================================================
+Target Workspace : e:\agentkx3\desktop (invokerkx3-desktop v3.0.0 -> v4.0.0)
+Stack Baseline   : Electron 45, React 19, TypeScript 5.8, Vite 6, Tailwind v4,
+                   Node 22+ built-in node:sqlite, @lydell/node-pty, @xterm/xterm,
+                   Monaco Editor, Shiki, KaTeX, Mermaid, ECharts, MCP SDK,
+                   @huggingface/transformers, @vscode/ripgrep, Vitest 3.
+Inspirations     : T3 Code (layout, worktrees, parallel subagent lineage),
+                   Oh My Pi (hash-anchored edits, LSP/AST, advisor model, ultra modes),
+                   Charmbracelet Crush (mid-session switching, terminal handover, TUI),
+                   Herdr (persistent PTY multiplexer daemon, split panes, SSH),
+                   Orca (live browser preview + design inspector + worktree landing),
+                   OpenCode (local headless RPC server, auto-LSP, permission rules),
+                   Antigravity & Flagship Opus 5.5 / Astra tactile dark UX.
+
+HOW TO EXECUTE (ANTI-SLOP WORKFLOW):
+  1. Do NOT paste all 6 parts into a single agent run. Execute ONE PART per
+     focused session (Part 1 -> verify -> commit -> Part 2 -> verify -> commit ...).
+  2. Always paste the [GLOBAL CONTEXT & NON-NEGOTIABLE RULES] block below
+     together with the current PART block so every session shares the exact
+     design language, architectural invariants, and verification gates.
+  3. Never skip the Verification Gate at the end of a part. Every part must pass
+     `npm run typecheck`, `npm test`, and `npm run build` inside `e:\agentkx3\desktop`
+     before advancing to the next part.
+================================================================================
+
+
+################################################################################
+[GLOBAL CONTEXT & NON-NEGOTIABLE RULES — INCLUDE WITH EVERY PART]
+################################################################################
+
+You are a Staff Systems & UI Engineer upgrading `InvokerKX3 Desktop` inside
+`e:\agentkx3\desktop`.
+
+CURRENT REPOSITORY FACTS (ALREADY VERIFIED — DO NOT GUESS):
+- Main process entry: `desktop/electron/main.ts`, `desktop/electron/preload.ts`,
+  `desktop/electron/ipc/registerHandlers.ts`.
+- SQLite storage (`node:sqlite` DatabaseSync): `desktop/electron/db/{database,chatStore,settingsStore,memoryStore,revisionStore,memoryBackup}.ts`.
+- Agent harness: `desktop/electron/harness/{conversationRunner,toolRegistry,toolsFiles,toolsHarness,toolsInteractive,toolsSystem,toolsWeb,gitManager,ptyManager,hookEngine,schedulerService,documentExtractor,offlineEmbeddings}.ts`.
+- LLM wire layer: `desktop/electron/llm/{completionClient,gatewayClient,httpPool,modelCatalog,sseClient,voiceClient,wireOpenAi,wireOpenAiResponses,wireAnthropic,wireGemini,wirePerplexity}.ts`.
+- MCP & Skills: `desktop/electron/mcp/{mcpManager,skillManager}.ts`.
+- Security: `desktop/electron/security/{secretVault,setupDeepLink}.ts`.
+- Renderer UI: `desktop/src/App.tsx`, `desktop/src/index.css`, `desktop/src/store/useWorkstationStore.ts`,
+  `desktop/src/components/{layout,chat,workbench,views,heroes}/*`.
+- Shared contracts & domain: `desktop/shared/types/*`, `desktop/shared/domain/*`.
+- Existing bundled assets in `desktop/public/assets/`:
+  - 19 vendor SVGs in `public/assets/vendors/ic_vendor_*.svg` (anthropic, deepseek, gemini, openai, xai, qwen, meta, mistral, moonshot, nvidia, perplexity, etc.)
+  - 7 bundled variable fonts in `public/assets/fonts/`
+  - 6 Dota tier icons in `public/assets/heroes/tier_{bronze,silver,gold,platinum,master,grandmaster}.{webp,png}`
+  - 5 Dota hero cutouts/portraits/abilities/items in `public/assets/heroes/`
+  - Tactile UI sounds in `public/assets/sounds/{click_mouse,tap_soft_a,tap_soft_b}.mp3`
+- Baseline verification: `cd desktop && npm run typecheck && npm test` (8 files, 29 tests currently passing).
+
+NON-NEGOTIABLE ENGINEERING & DESIGN INVARIANTS:
+1. ZERO AI SLOP:
+   - Never generate generic purple-pink SaaS gradients, glowing neon borders around
+     every card, oversized rounded rainbow buttons, fake placeholder mock data, or
+     stubbed `// TODO` handlers.
+   - Every visual surface must follow disciplined obsidian/carbon precision:
+     true deep dark planes (`#09090B`, `#0D0D10`, `#131317`, `#18181D`), crisp
+     1px hairlines (`rgba(255,255,255,0.07)`), subtle luminance elevation, sharp
+     tabular typography, and restrained, purposeful motion (`cubic-bezier(0.22, 1, 0.36, 1)`).
+   - Reuse the real vendor SVGs in `public/assets/vendors/` and real tier icons in
+     `public/assets/heroes/` — never fall back to Unicode emojis or generic letters.
+2. PRESERVE WHAT WORKS:
+   - KEEP the full Dota Tier & XP progression system (`shared/domain/profileProgress.ts`,
+     `DOTA_TIERS`, `DotaProfileModal.tsx`, XP gain per request, tier icons).
+   - REMOVE the `Heroes` tab from `TopBar.tsx` (`modeTabs`), while KEEPING `Heroes`
+     accessible in the left `Sidebar.tsx` navigation panel and preserving `HeroesView`.
+   - Preserve Windows DPAPI `secretVault`, `kx3://setup` signed deep links,
+     Cloudflare 3-mode engine (`GRANDMASTER` / `HYBRID` / `GOD_MODE`), SQLite FTS5
+     history, and existing passing tests (update tests cleanly when schemas expand).
+3. ZERO-LATENCY FEEL:
+   - First streamed token must render with 0ms artificial delay; coalesce rapid SSE
+     chunks on `requestAnimationFrame` (~16ms) with immediate trailing flush.
+   - Never block the Electron main thread with synchronous file scans or child_process
+     calls during streaming; prefer async I/O, worker threads, or native Rust sidecar.
+   - Keep bundle lean: lazy-load heavy panels (Three.js, Monaco, ECharts, Mermaid,
+     XTerm WebGL) and maintain strict clean disposal on unmount.
+4. COMPLETE IMPLEMENTATION ONLY:
+   - Every UI control must be wired end-to-end (Renderer -> Preload -> IPC -> Main -> SQLite/FS -> Event push back to Renderer).
+   - Follow existing TypeScript strict mode (`tsconfig.json` & `tsconfig.electron.json`).
+   - Run `npm run typecheck`, `npm test`, and `npm run build` at the end of EVERY part,
+     and report exact pass/fail output plus changed files.
+
+
+################################################################################
+=== PART 1 OF 6: CRITICAL BUGFIXES, OH-MY-PI / OPENCODE / T3-CODE HARNESS CORE ===
+################################################################################
+
+OBJECTIVE:
+Fix all verified bugs in the current desktop codebase and upgrade the built-in
+agent harness into a world-class coding engine combining the best mechanics from
+Oh My Pi (hash-anchored edits, LSP intelligence, advisor review, ultra modes),
+T3 Code (real parallel tool-loop subagents + Git worktree lifecycle + lineage),
+and OpenCode (local headless RPC server + auto-LSP + strict prompt cache stability).
+
+TASKS:
+
+1.1. FIX EXISTING VERIFIED BUGS IMMEDIATELY
+- Fix literal `` `n `` JSX text artifacts rendering into the DOM:
+  - `desktop/src/App.tsx` around line 199 (`{activeView === "settings" && <SettingsView />}` followed by stray `` `n ``).
+  - `desktop/src/components/workbench/RightWorkbench.tsx` around line 95 (`{workbenchTab === "hero_hud" && <HeroTelemetryTab />}` followed by stray `` `n ``).
+  - Audit all `desktop/src/**/*.tsx` for any other stray escape sequences or unclosed JSX artifacts.
+- Fix Prompt Cache Busting in `desktop/shared/domain/systemPrompt.ts`:
+  - Currently `timeStr = now.toTimeString().slice(0, 5)` is injected into `{time}`
+    inside the static prefix of `basePrompt`, invalidating DeepSeek, Anthropic,
+    and OpenAI prompt caches every 60 seconds!
+  - Refactor `renderSystemPrompt` into a 2-segment structure:
+    1) **Stable Cacheable Prefix** (agent core instructions, harness mode spec,
+       talents, workspace `AGENTS.md`/`CLAUDE.md`, display notes, installed skills
+       index, MCP server catalog — zero per-minute timestamps). Mark this prefix
+       with `cacheBreakpoint: true`.
+    2) **Volatile Runtime Context Tail** (current date/timezone, active git branch,
+       active directory, live instant memories, optional open editor/browser state)
+       appended at the end so prefix cache hits stay >90% across multi-turn loops.
+- Fix `desktop/electron/llm/wireOpenAi.ts` reasoning & DeepSeek replay bug:
+  - Replay `reasoning_content` on assistant tool-call turns for ALL reasoning
+    models that emitted reasoning (DeepSeek R1/V3-Reasoner, QwQ, Kimi Thinking,
+    GLM-Z1, etc.) regardless of whether `provider.format` is `DEEPSEEK` or
+    `OPENAI` (e.g., via OpenRouter, Fireworks, SiliconFlow, Ollama, vLLM), while
+    stripping it cleanly when a new user turn begins (per DeepSeek API spec).
+
+1.2. HASH-ANCHORED FILE EDITING & AST-AWARE PATCHING (OH MY PI PATTERN)
+- Upgrade `desktop/electron/harness/toolsFiles.ts`:
+  - Enhance `read_file` to return compact 4-char blake2/xxhash/sha1 line hashes
+    alongside line numbers: `  42#a9f1 | const x = ...` (toggleable via `hashes: boolean`, default `true`).
+  - Add a new `hash_patch_file` tool (and upgrade `edit_file` to support both
+    exact substring AND hash-anchored ranges):
+    - Accepts `path` and an array of `edits`: `{ start_line, start_hash, end_line, end_hash, new_text }`.
+    - Verifies hashes before applying; if file drifted slightly, attempts unique
+      fuzzy context relocation within +/-15 lines and reports exact mismatch with
+      fresh line hashes if ambiguous.
+    - Always creates an atomic `RevisionStore` snapshot so `/undo` and `Ctrl+Z`
+      revert cleanly.
+  - Add `multi_edit_files` tool to apply atomic multi-file changes with automatic
+    rollback of the entire transaction if any file check fails.
+
+1.3. AUTOMATIC LSP INTELLIGENCE ENGINE (OPENCODE + OH MY PI PATTERN)
+- Create `desktop/electron/harness/lspManager.ts`:
+  - Auto-detects installed language servers for the bound workspace (without
+    crashing if absent): `typescript-language-server`, `rust-analyzer`, `pyright-langserver`,
+    `gopls`, `clangd`, `lua-language-server`.
+  - Implements a lightweight JSON-RPC 2.0 over stdio LSP client with lazy startup,
+    idle shutdown, document sync (`didOpen`/`didChange`/`didSave`), and live
+    diagnostics cache.
+  - Expose new read-only agent tools in `desktop/electron/harness/toolsLsp.ts`:
+    - `lsp_diagnostics` (file or workspace compiler/type errors)
+    - `lsp_definition` (go to definition at file:line:col)
+    - `lsp_references` (find all references)
+    - `lsp_hover` (exact inferred type signature & docs)
+    - `lsp_symbols` (document or workspace symbol search)
+  - In `build` and `ultra_codex` modes, after `write_file` / `edit_file` / `hash_patch_file`,
+    automatically attach any newly introduced LSP error diagnostics for the edited
+    file directly into the tool result so the model fixes type errors on the very
+    next turn without wasting tool calls!
+
+1.4. REAL PARALLEL SUBAGENT LINEAGE & GIT WORKTREE ORCHESTRATION (T3 CODE + ORCA)
+- Replace the stubbed single-shot `runSubagent()` in `desktop/electron/harness/conversationRunner.ts`
+  (lines 365-435 currently pass `tools: []` and cannot execute tools!):
+  - Implement a real `SubagentOrchestrator` (`desktop/electron/harness/subagentOrchestrator.ts`):
+    - Spawns concurrent subagents (configurable max concurrency, default 4), each
+      running a **full multi-turn tool loop** (up to 20 rounds) with its own
+      `AbortController`, elapsed timer, token counter, and streamed activity log.
+    - Supports per-subagent **model override** (e.g., `@opus`, `@deepseek`,
+      `@gemini`, or explicit `providerId/modelId`) and **role** (`coder`, `researcher`,
+      `reviewer`, `tester`, `designer`).
+    - When `use_worktree: true`, creates an isolated Git worktree via `gitManager.ts`
+      under `<repo>-wt-<slug>` (or `~/.kx3/worktrees/<repo>/<slug>`), optionally
+      executes a workspace setup hook (e.g., `.kx3/worktree-setup.ps1` / `.sh`),
+      runs the subagent inside that isolated directory, and computes real `+added -removed`
+      diff stats on completion.
+    - Expose `spawn_parallel_subagents` tool so the coordinator agent can launch
+      N subagents simultaneously (like T3 Code's "4 subagents: docs, tests, API, UI")
+      and await all results.
+    - Extend `gitManager.ts` with `getWorktreeDiffStats`, `commitWorktree`,
+      `mergeWorktreeToBranch` ("Land worktree"), and `cleanupWorktree`.
+    - Persist `SubagentRun` lineage records (id, parentChatId, parentMessageId,
+      role, modelId, providerId, worktreePath, branch, status, startedAt, finishedAt,
+      addedLines, removedLines, transcriptJson, summary) in SQLite table `subagent_runs`
+      so lineage survives app restart and users can click any subagent to inspect
+      its full transcript or send it a follow-up!
+
+1.5. ULTRA CODING MODES & ADVISOR/CRITIC PATTERN
+- Expand `HarnessMode` in `desktop/shared/types/entities.ts`:
+  `"chat" | "plan" | "build" | "ultra_codex" | "debug" | "design_3d" | "creator"`
+- Define `ultra_codex` mode behavior in `systemPrompt.ts` + `conversationRunner.ts`:
+  - Enforces a disciplined loop: Index/LSP Survey -> Structured Plan -> Parallel
+    Worktree Execution (when task spans 2+ independent modules) -> Live LSP
+    Diagnostic Gate -> Automated Test/Build Verification -> Optional **Advisor Model**
+    diff review (a configurable secondary model in `settings.agents.advisorModel`
+    that reviews `git diff` and flags bugs, race conditions, or regressions before
+    the primary agent marks the task done).
+  - Detects stuck loops (3 identical failing tool calls in a row) and injects a
+    recovery hint or escalates to the Advisor model automatically.
+
+1.6. LOCAL HEADLESS RPC SERVER (OPENCODE / T3 CODE CLIENT-SERVER SPLIT)
+- Create `desktop/electron/rpc/localServer.ts`:
+  - Binds strictly to `127.0.0.1` on a dynamic or configurable port (default `41731`)
+    authenticated by a per-install random bearer token stored in `userData/rpc-token`
+    (mode `0600`).
+  - Exposes REST + SSE/WebSocket endpoints over the exact same `ChatStore`,
+    `SettingsStore`, `ConversationRunner`, `ModelCatalogService`, and `PtyManager`
+    used by Electron IPC:
+    - `GET /v1/health`, `GET /v1/models`, `GET /v1/chats`, `POST /v1/chats`,
+      `POST /v1/chats/:id/send`, `GET /v1/chats/:id/stream` (SSE),
+      `POST /v1/chats/:id/cancel`, `POST /v1/chats/:id/model`, `GET /v1/subagents`.
+  - This local server will power the standalone `kx3` Terminal TUI in Part 4 so
+    the desktop GUI and terminal CLI stay 100% live-synced on the same sessions!
+
+VERIFICATION GATE (PART 1):
+- Add unit tests in `desktop/tests/part1HarnessUpgrade.test.ts` covering:
+  1) Prompt cache prefix stability across different timestamps,
+  2) `hash_patch_file` exact match, drift relocation, and rollback via `RevisionStore`,
+  3) Parallel `SubagentOrchestrator` execution with mocked tool-calling stream and abort,
+  4) Local RPC server auth rejection (401 without token) and authenticated `/v1/health` + `/v1/chats`.
+- Run: `cd desktop && npm run typecheck && npm test && npm run build`
+- Confirm ZERO TypeScript errors, all existing + new tests pass, and zero stray `` `n `` in `src/`.
+=== END PART 1 ===
+
+
+################################################################################
+=== PART 2 OF 6: SELF-HEALING LLM WIRE, UNCENSORED MODELS, AUTO-ROUTER, BUILT-IN VPN & LEARNING ENGINE ===
+################################################################################
+
+OBJECTIVE:
+Make EVERY provider and model — including uncensored/open-weight/local endpoints
+— work reliably out of the box with minimum latency. Eliminate broken models via
+an automatic Self-Healing Wire Adapter, add smart Provider + Policy (`All` /
+`Uncensored` / `Censored` / `Local`) + Task filters with Auto-Task Model Routing,
+implement a REAL Built-in VPN / Proxy / DoH engine, and add a continuous
+trajectory-learning & fine-tuning dataset system.
+
+TASKS:
+
+2.1. SELF-HEALING WIRE ADAPTER ("IF A MODEL FAILS, MAKE IT WORK")
+- Create `desktop/electron/llm/modelQuirksStore.ts` backed by SQLite table `model_quirks`
+  (keyed by `providerId + "::" + modelId`), storing verified runtime compatibility
+  flags:
+  - `supportsStreamOptions: boolean`
+  - `supportsReasoningEffort: boolean`
+  - `supportsNativeTools: boolean`
+  - `supportsSystemRole: boolean`
+  - `supportsCacheControl: boolean`
+  - `supportsStreaming: boolean`
+  - `preferredEndpoint: "chat_completions" | "responses" | "anthropic" | "gemini"`
+  - `lastError: string | null`, `lastHealthyAt: number | null`, `avgTtftMs: number | null`
+- Upgrade `desktop/electron/llm/completionClient.ts` with an automatic multi-stage
+  Self-Healing Retry Engine (transparent to the user, emitting a subtle diagnostic
+  status badge like `Auto-repaired: stripped stream_options`):
+  1) **HTTP 400 / 422 Parameter Repair**: Parse upstream error JSON/text for
+     unsupported parameters (`stream_options`, `reasoning_effort`, `modalities`,
+     `cache_control`, `developer`, `tools`, `temperature`, `top_p`). Immediately
+     persist the quirk in `model_quirks`, strip/adapt the offending field, and
+     retry seamlessly within the same turn.
+  2) **Endpoint Fallback**: If `OPENAI_RESPONSES` returns 404/405/501 on a proxy
+     or compatible host, automatically fall back to `/v1/chat/completions` and
+     remember it.
+  3) **Non-SSE Fallback**: If an endpoint returns `application/json` instead of
+     `text/event-stream` (common on misconfigured local servers/proxies), parse
+     the JSON completion response directly into `CompletionEvent`s instead of failing.
+  4) **Universal Tool-Calling Emulation Bridge (Critical for Uncensored & Local Models)**:
+     - When a model rejects `tools` (`supportsNativeTools = false`) OR fails to
+       emit valid structured tool calls, automatically switch to **XML/Fenced
+       Tool Emulation**: inject concise `<tool_call>{"name":"...","arguments":{...}}</tool_call>`
+       instructions into the system/user prompt and parse tool invocations out of
+       the text stream in real time (with a lenient JSON repair parser fixing
+       trailing commas, unescaped newlines, and single-quoted keys).
+     - Result: Even raw uncensored GGUF/Ollama/Venice/Featherless models gain
+       full agentic coding, terminal, web, and file-editing capabilities!
+  5) **Transient Rate-Limit / Upstream Failover**: On HTTP 429 / 502 / 503 / 524,
+     execute jittered exponential backoff (max 2 fast retries), then consult
+     configured fallback models/mirrors or Hybrid Gateway fallback.
+  6) **1-Click "Fix / Diagnose Model" Action**: Add an IPC command
+     `providers:diagnoseAndRepairModel(providerId, modelId)` that runs a fast
+     micro-probe (1-token test with tools + streaming), detects exact capabilities
+     and quirks, saves the working profile to `model_quirks`, and reports latency +
+     repaired parameters to the UI.
+
+2.2. FIRST-CLASS UNCENSORED / OPEN-WEIGHT SUPPORT & SAMPLING CONTROLS
+- Add per-provider & per-model presets and metadata in `shared/types/settings.ts`
+  and `electron/llm/modelCatalog.ts`:
+  - Extend `ModelDescriptor` with:
+    - `policy: "uncensored" | "censored" | "local"` (inferred cleanly via model ID /
+      provider heuristics: e.g., `dolphin`, `venice`, `uncensored`, `abliterated`,
+      `hermes`, `mythomax`, `midnight`, `l3-euryale`, `rogue`, `unfiltered`,
+      `darkidol`, `wizardlm-uncensored`, local `127.0.0.1`/`localhost` Ollama/LM Studio/
+      llama.cpp/vLLM/KoboldCpp/TabbyAPI, plus user-overridable tags persisted in settings).
+    - `taskStrengths: Array<"coding" | "reasoning" | "creative" | "vision" | "image" | "video" | "fast" | "long_context">`
+    - `vendorKey: string` (maps directly to `public/assets/vendors/ic_vendor_<key>.svg`).
+    - `ttftMs?: number`, `status?: "working" | "repaired" | "degraded" | "unknown"`.
+  - Add quick provider presets in `SettingsModelsTab.tsx`: OpenRouter, Venice AI,
+    Featherless, Together, DeepInfra, Fireworks, Groq, xAI, DeepSeek, Anthropic,
+    OpenAI, Google Gemini, Ollama, LM Studio, llama.cpp, vLLM, KoboldCpp.
+  - Add **Clean / Direct Prompt Profile (`promptProfile: "standard" | "direct_unrestricted" | "raw"`)**
+    and full sampling controls per chat or default (`temperature`, `top_p`, `min_p`,
+    `repetition_penalty`, `max_tokens`, `stop_sequences`, custom system prompt override)
+    so open-weight and uncensored models run cleanly without unwanted persona bloat
+    or sampling artifacts.
+
+2.3. ADVANCED MODEL PICKER FILTERS & AUTOMATIC TASK ROUTER
+- Upgrade `ModelPickerPopover` (`desktop/src/components/chat/ComposerPopups.tsx`)
+  and `SettingsModelsTab.tsx`:
+  - **Row 1 — Policy Segmented Filter**: `All` | `Uncensored` | `Censored` | `Local` | `Favorites ★`.
+  - **Row 2 — Provider Filter Strip**: Horizontal icon chips with real SVGs from
+    `public/assets/vendors/` (`All Providers`, `DeepSeek`, `Anthropic`, `OpenAI`,
+    `Gemini`, `OpenRouter`, `xAI`, `Local`, etc.).
+  - **Row 3 — Task / Capability Chips**: `Auto-Route`, `Coding`, `Reasoning`,
+    `Vision`, `Image Gen`, `Video Gen`, `Fast`.
+  - Show live model status dot (green = verified, amber = auto-repaired quirk,
+    red = failing with inline **"Auto-Fix"** wrench button right inside the picker!),
+    context length (`128K`, `200K`, `1M`), and measured TTFT ms.
+- Build **Automatic Task-Based Model Router (`desktop/shared/domain/taskModelRouter.ts`)**:
+  - When user selects **"Auto (Smart Task Router)"** or clicks "Sort by Task",
+    classify the prompt in <2ms (deterministic heuristic + keyword/code/attachment/
+    mode signals — zero extra LLM latency!) into one of:
+    `ultra_coding`, `architecture_reasoning`, `debug_trace`, `frontend_3d_ui`,
+    `uncensored_creative`, `vision_analysis`, `image_generation`, `video_generation`,
+    `fast_qa`.
+  - Rank all configured healthy models by task fit, policy preference, latency,
+    and user favorites; show a clean clickable pill in the composer (`Auto -> deepseek-reasoner [Coding]`)
+    so the user always sees and can override the pick.
+
+2.4. BUILT-IN VPN, PROXY, SPLIT-TUNNEL & LOW-LATENCY NETWORK ENGINE
+- Fix `desktop/electron/llm/httpPool.ts` (currently ignores `proxyUrl` and `dohUrl`!):
+  - Apply active proxy/VPN rules consistently to:
+    1) Electron Chromium `session.defaultSession.setProxy(...)` (covers `electron.net.fetch`
+       AND the built-in `<webview>` Live Browser!),
+    2) Node `undici` fallback via `ProxyAgent` (covers MCP HTTP servers, SSH proxy jumps,
+       and unit tests),
+    3) DNS-over-HTTPS (DoH) via Electron `app.configureHostResolver({ secureDnsMode: "secure", secureDnsServers: [dohUrl] })`.
+  - Add HTTP/2 connection pre-warming on startup & provider switch (`HEAD`/lightweight
+    warmup on active provider origin) to slash TTFT latency.
+- Create `desktop/electron/network/vpnManager.ts`:
+  - Built-in **User-Space VPN & Proxy Tunnel Manager** (requires ZERO Windows UAC
+    elevation for app-level routing; optional system/TUN mode when user opts in):
+    - Supports adding/importing nodes via URI or config paste:
+      `vless://`, `vmess://`, `trojan://`, `ss://`, `hy2://`, WireGuard `.conf`,
+      subscription URLs (base64/clash/sing-box JSON), and direct `socks5://` / `http://` proxies.
+    - Manages a bundled or auto-fetched **`sing-box`** binary in `userData/bin/sing-box.exe`
+      (exposed in `scripts/fetch-runtimes.mjs` + 1-click download in Settings if missing),
+      generating clean `sing-box` JSON configs bound to a local loopback SOCKS5/HTTP
+      port (`127.0.0.1:10808`).
+    - **Split-Tunnel Routing Modes**:
+      - `AI_AND_BROWSER` (default): Route AI APIs + Built-in Browser through VPN,
+        ALWAYS bypass `127.0.0.1`, `localhost`, LAN RFC1918 subnets (so local Ollama/
+        LM Studio/dev servers stay 0ms direct!).
+      - `ALL_APP`: Route all app traffic except loopback.
+      - `BYPASS_ONLY` / `OFF`.
+    - Live node ping tester (parallel TCP/TLS handshake latency to each node),
+      **Auto-Fastest Node** selector, kill-switch on tunnel drop (optional),
+      and clean child-process shutdown on app quit (`before-quit`).
+  - Expose full VPN controls in `SettingsNetworkTab.tsx` AND a compact live VPN
+    status pill in `TopBar.tsx` (Country/Node name, live ms ping, 1-click On/Off).
+
+2.5. CONTINUOUS MODEL LEARNING, TRAJECTORY DISTILLATION & DATASET STUDIO
+- Create `desktop/electron/harness/learningEngine.ts`:
+  - Records high-signal agent trajectories in SQLite (`trajectories` table):
+    task category, prompt, tool sequence, LSP/test pass outcome, user thumbs-up/
+    corrections, and model used.
+  - **Automatic Few-Shot & Skill Distillation ("Train/Improve Models Automatically")**:
+    - On completed verified coding runs (where tests/build passed after edits),
+      distill a compact reusable lesson or `SKILL.md` pattern and index it in
+      `MemoryStore` via local ONNX embeddings (`offlineEmbeddings.ts`).
+    - Automatically retrieve top-K matching solved patterns as lightweight
+      few-shot guidance when a similar task runs later — making even smaller or
+      uncensored local models noticeably smarter over time on the user's codebase!
+  - **Fine-Tuning Dataset Exporter** (accessible in `Settings -> Agents` and `Memory`):
+    - Export curated verified trajectories as **OpenAI JSONL**, **ShareGPT JSON**,
+      or **DPO Chosen/Rejected pairs** (from regenerated/edited replies), plus
+      1-click generation of an **Ollama `Modelfile`** or **Unsloth LoRA training script**
+      for the user's local/open-weight models.
+
+VERIFICATION GATE (PART 2):
+- Add unit tests in `desktop/tests/part2WireVpnRouter.test.ts` covering:
+  1) Self-healing wire adapter stripping rejected `stream_options` / `reasoning_effort`
+     and caching quirks in SQLite,
+  2) XML/JSON-Fence tool-emulation parser handling malformed JSON from uncensored models,
+  3) `taskModelRouter` routing coding/vision/uncensored/image/video prompts accurately
+     and respecting `All / Uncensored / Censored / Local` filters,
+  4) `vpnManager` URI parser (`vless://`, `ss://`, `socks5://`) generating valid
+     split-tunnel config that bypasses `127.0.0.1` / `localhost`,
+  5) `learningEngine` trajectory recording and ShareGPT / OpenAI JSONL export.
+- Run: `cd desktop && npm run typecheck && npm test && npm run build`.
+=== END PART 2 ===
+
+
+################################################################################
+=== PART 3 OF 6: FLAGSHIP VISUAL OVERHAUL (T3 CODE x ANTIGRAVITY x ASTRA), 3D THREE.JS LANDING & CUSTOM FONTS ===
+################################################################################
+
+OBJECTIVE:
+Transform the visual and tactile feel of InvokerKX3 Desktop so opening the app
+feels unmistakably like a flagship next-gen workstation (T3 Code obsidian
+clarity + Antigravity command craft + Opus 5.5 / Astra tactile micro-interactions
++ interactive Three.js 3D hero stage) with ZERO AI slop, eye-comfort typography
+with custom font loading, smooth 60fps virtualized streaming, Heroes moved out
+of TopBar (kept in Sidebar), and the Dota Tier progression preserved.
+
+VISUAL REFERENCE SPECIFICATION:
+- **Layout Architecture (T3 Code Obsidian Blueprint)**:
+  - True ultra-dark obsidian surfaces as default theme preset `T3_OBSIDIAN`
+    (added alongside existing themes and set as the new flagship default for new
+    installs, with 1-click switching back to any existing preset):
+    - App frame / chrome: `#09090B`
+    - Sidebar / Inspector rail: `#0C0C0F`
+    - Center conversation canvas: `#08080A`
+    - Elevated composer / cards: `#131317` with `1px solid rgba(255,255,255,0.08)`
+    - Subtle hover plane: `rgba(255,255,255,0.045)`
+    - Primary text: `#F4F4F6` (high-comfort soft white, never harsh `#FFFFFF` glare)
+    - Muted metadata: `#8E8E9A` (meets >= 4.5:1 WCAG AA contrast on `#0C0C0F`)
+- **Cosmic Nebula Effort Slider Popover (Astra Ultra Blueprint)**:
+  - Floating rounded dark popover (`rounded-2xl`, `#16161A`, `1px solid rgba(255,255,255,0.10)`,
+    deep ambient drop shadow) anchored directly above the composer's effort pill:
+    - Top header row: vibrant violet/indigo lightning glyph (`⚡`) + crisp title
+      showing active tier/model & level (e.g. `DeepSeek R1 Ultra >` or `6 Astra Ultra >`
+      with the effort tier word highlighted in crisp periwinkle-violet `#A78BFA`).
+    - Interactive tactile pill track (`h-10 rounded-full`) rendered with a rich
+      deep sky-to-indigo-to-violet cosmic gradient (`#7BA7FF -> #7C6FF6 -> #6842C2`)
+      overlaid with a lightweight `<canvas>` or GPU-composited drifting starfield
+      of crisp micro-stars (`1px-2.5px` gentle twinkle) and a large tactile pure
+      white circular drag thumb (`h-10 w-10 shadow-lg`) that smoothly scrubs or
+      snaps across effort stops (`Off`, `Low`, `Medium`, `High`, `XHigh`, `Ultra Max`),
+      playing subtle tactile clicks from `public/assets/sounds/tap_soft_a.mp3` when
+      soundEffects is enabled!
+
+TASKS:
+
+3.1. TOPBAR CLEANUP & HEROES PLACEMENT
+- Edit `desktop/src/components/layout/TopBar.tsx`:
+  - **REMOVE `heroes` from `modeTabs` at the top!** (Keep `heroes` ONLY in
+    `Sidebar.tsx` navigation and optional right-workbench HUD).
+  - Redesign `TopBar.tsx` into a sleek 38px obsidian command strip:
+    - Left: App mark, Sidebar toggle, Back/Forward, clean breadcrumb
+      `project-name / Active Thread Title` (clicking project opens worktree/folder
+      switcher; inline editable thread title).
+    - Right: Compact status pills ONLY — **VPN pill** (live flag/node + ms),
+      **Engine/Gateway dot**, **Quick Terminal toggle**, **Right Inspector toggle**,
+      and crisp native-style Windows window controls (minimize/maximize/close).
+    - Move cluttered secondary TopBar buttons (Zoom +/-, View Density, Shortcuts)
+      into Command Palette (`Ctrl+K`) and Sidebar bottom utility rail so TopBar
+      breathes cleanly!
+
+3.2. SIDEBAR REDESIGN (T3 CODE WORKING / SETTLED + KEEP HEROES & TIERS)
+- Redesign `desktop/src/components/layout/Sidebar.tsx`:
+  - Header: Clean `InvokerKX3` wordmark + compact `Search` input + inline icon
+    actions (Filter, Add Project Folder, New Thread).
+  - Compact collapsible Workspace Navigation strip keeping:
+    - `Heroes` (`Swords` icon — stays in panel!),
+    - `Servers (SSH)` (wired in Part 4),
+    - `Skills & MCP`, `Tasks`, `Hooks`, `Memory`, `Files`.
+  - Project-grouped Thread List (T3 Code rhythm):
+    - Each item shows crisp 2-line hierarchy: Project badge + timestamp (`7m`, `1h`),
+      thread title, and subtle mono git branch sub-line (`t3/feature-x`, `main`)
+      with live status badge (`Done` emerald pill, or pulsing spinner).
+  - **Sticky Bottom Activity Dock**:
+    - **`Working (N)`**: Highlights currently streaming/running agent sessions
+      with live elapsed clock (`Waiting 18s`) and active model vendor SVG.
+    - **`Settled (N)`**: Collapsible counter of completed threads.
+    - **Dota Tier Badge Pill (PRESERVED!)**: Compact sleek rank bar displaying
+      the user's current `DOTA_TIERS` emblem (`tier_*.webp/png`), Level `Lv.X`,
+      tier accent glow, and XP progress bar — clicking opens `DotaProfileModal`.
+    - Bottom utility icon row: Settings, Theme/Dark toggle, Usage/Cost modal,
+      Shortcuts (`Ctrl+/`), New Session (`+`).
+
+3.3. CENTER CONVERSATION CANVAS, LINEAGE CARDS & NEBULA EFFORT COMPOSER
+- Upgrade `desktop/src/components/chat/ChatView.tsx` & `MessageItem.tsx`:
+  - Virtualize long threads using `@tanstack/react-virtual` (already installed in
+    `package.json`!) with smooth sticky-bottom auto-scroll that immediately yields
+    when the user scrolls up.
+  - Style user messages as crisp right-aligned rounded obsidian pills (T3 Code
+    rhythm) and assistant turns as full-clarity, distraction-free prose with:
+    - Collapsible `Worked for Xs >` reasoning & tool-activity timeline,
+    - Compact **Multi-Agent Swarm Summary Card** (overlapping real vendor SVGs
+      from `public/assets/vendors/`, `N subagents · M working · 25s`, live task
+      ticker, and red `Stop` control),
+    - Rich syntax-highlighted code blocks (Shiki) with 1-click Copy, Apply to
+      File, Run in Terminal, and Open in Monaco Diff actions.
+- Upgrade `desktop/src/components/chat/Composer.tsx` & `ComposerPopups.tsx`:
+  - Sleek floating rounded composer dock (`rounded-2xl border bg-[#131317]`):
+    - Placeholder: `Ask anything. @ files, $ skills, / commands` (supports live
+      `$skill` autocomplete popup in addition to `@` mentions and `/` commands!).
+    - Bottom bar inside composer: Attach clip, Screenshot, Voice mic, Harness Mode
+      selector (`Chat / Plan / Build / Ultra Codex / Debug / 3D Studio`),
+      **Cosmic Nebula Effort Trigger Pill** (opens the new `NebulaEffortPopover`
+      modeled on Screenshot 1!), **Model Picker pill** (with vendor SVG + health
+      dot + Auto-Router badge), and tactile circular Send/Stop button.
+  - Create `desktop/src/components/chat/NebulaEffortPopover.tsx`:
+    - Implements the starry cosmic gradient slider with smooth mouse/keyboard
+      scrubbing, animated micro-stars, live glow synced to effort level, and quick
+      click on header to open the Model Picker.
+
+3.4. RIGHT INSPECTOR RAIL (T3 CODE WORKSPACE + GIT + LINEAGE + WORKBENCH TABS)
+- Upgrade `desktop/src/components/workbench/RightWorkbench.tsx` and create
+  `desktop/src/components/workbench/LineageOverviewTab.tsx`:
+  - Add a new default **`Overview / Lineage`** rail view alongside `Code/Diff`,
+    `Browser`, `Terminal`, `Files`, `Media`, and `Hero HUD`:
+    - **Workspace Card**: Active folder name, `Open in VS Code / Cursor / Explorer`,
+      `Setup Worktree` (1-click isolated branch + worktree creation).
+    - **Git Card**: Branch selector dropdown, `Commit` quick modal (with AI-generated
+      commit message button), `Changes +A -D` (clicking jumps straight to `EditorDiffTab`),
+      and `Land Worktree` button when inside a worktree.
+    - **Lineage · N running Card**: Live list of spawned subagents for the current
+      thread with real vendor SVG icon, task title, live ticking duration (`19s`, `21s`),
+      and click-to-open subagent inspector drawer!
+
+3.5. INTERACTIVE THREE.JS 3D LANDING STAGE & PLAYFUL MICRO-MOTION
+- Install `three` and `@types/three` in `desktop/package.json`.
+- Create lazy-loaded `desktop/src/components/chat/ThreeLandingCanvas.tsx`:
+  - Renders a tasteful, high-craft interactive WebGL/Three.js 3D scene behind or
+    within the empty-chat welcome canvas (`ChatLanding.tsx`):
+    - **3 Selectable Live 3D Presets** (plus `Off` for ultra-low-power mode):
+      1) `Astra Core` (default): Faceted obsidian crystal icosahedron with subtle
+         volumetric rim shader, orbiting luminous data particles, and silky mouse
+         parallax tilt.
+      2) `Nebula Field`: Depth-layered drifting cosmic particles & subtle ribbon
+         waves matching the Nebula Effort slider aesthetic.
+      3) `Kinetic Grid`: Clean architectural wireframe terrain responding gently
+         to cursor velocity.
+    - Strict GPU discipline: `requestAnimationFrame` automatically pauses via
+      `IntersectionObserver` + `document.visibilityState` and unmounts/disposes
+      all Three.js geometries, materials, and WebGL renderer cleanly as soon as
+      a conversation begins (0% idle GPU usage during coding!).
+- Redesign `desktop/src/components/chat/ChatLanding.tsx`:
+  - Clean, joyful, uncluttered command stage over the subtle Three.js canvas:
+    - Editorial greeting + active workspace/branch pill + quick workflow launch
+      chips (`Ultra Codex`, `3D & UI Studio`, `Clone Web Design`, `SSH Server`,
+      `Plan Repo`) + pinned Favorite Models strip with vendor SVGs + recent threads.
+    - Remove the noisy inline 5-Hero top switcher from `ChatLanding` (keep hero
+      customization inside the `Heroes` sidebar view so the main coding stage
+      looks razor-sharp and flagship!).
+
+3.6. EYE-COMFORT TYPOGRAPHY & CUSTOM FONT ENGINE
+- Upgrade `desktop/shared/types/settings.ts`, `desktop/electron/ipc/registerHandlers.ts`,
+  `desktop/src/App.tsx`, and `desktop/src/components/views/SettingsView.tsx`:
+  - Add `customFonts: Array<{ id: string; name: string; filePath: string; kind: "ui" | "mono" }>`,
+    `codeFontFamily: string`, `uiFontSizePx: number` (12-18, default 14),
+    `lineHeight: number` (1.4-1.85, default 1.62), and `motionLevel: "full" | "reduced" | "none"`.
+  - Add IPC handler `settings:importCustomFont` that opens a native file picker
+    for `.ttf` / `.otf` / `.woff2` / `.woff`, copies the font into `userData/fonts/`,
+    and exposes a safe custom Electron protocol `kx3-font://` (or base64 FontFace
+    loader) so the user's custom font loads immediately across the entire app
+    (UI, chat prose, Monaco editor, and XTerm terminal!).
+  - Also support picking any installed Windows system font via `queryLocalFonts()`
+    (with manual font-name input fallback) and include live Cyrillic + English +
+    Code preview card inside `Settings -> Appearance`.
+
+VERIFICATION GATE (PART 3):
+- Add unit tests in `desktop/tests/part3UiAndFonts.test.ts` verifying:
+  1) `T3_OBSIDIAN` palette contrast & valid hex/rgba tokens,
+  2) `TopBar` does not include `heroes` in `modeTabs` while `Sidebar` preserves `heroes` and `DOTA_TIERS` profile evaluation,
+  3) Custom font persistence and safe `FONT_STACKS` fallback resolution.
+- Run: `cd desktop && npm run typecheck && npm test && npm run build`.
+- Launch Electron briefly (`npm run build && ...`) or inspect rendered DOM/CSS to verify zero runtime console errors and clean 3D WebGL disposal.
+=== END PART 3 ===
+
+
+################################################################################
+=== PART 4 OF 6: HERDR/CRUSH TERMINAL MULTIPLEXER, `kx3` TERMINAL TUI & REMOTE SSH SERVERS TAB ===
+################################################################################
+
+OBJECTIVE:
+Turn the built-in terminal into a Herdr/Crush-class GPU-accelerated multiplexer
+with interactive agent handover AND a native `kx3` Terminal TUI (with live model
+switching right inside the terminal!), plus add a dedicated `Servers` tab for
+full SSH/SFTP remote file editing, remote shells, and remote agent execution.
+
+TASKS:
+
+4.1. PERSISTENT PTY DAEMON, SPLIT PANES & INTERACTIVE HANDOVER (HERDR + CRUSH)
+- Fix `desktop/src/components/workbench/TerminalTab.tsx` critical lifecycle bugs:
+  - Previously, switching tabs in `RightWorkbench.tsx` unmounted `TerminalTab`,
+    orphaning PTY sessions and spawning a fresh shell on every return!
+  - Fix by:
+    1) Keeping active PTY session metadata & scrollback ring-buffer (last 100 KB
+       per session) inside `PtyManager` (`desktop/electron/harness/ptyManager.ts`),
+       with `pty:list` and `pty:attach(id)` returning buffered replay bytes so
+       terminals survive tab switches and UI reloads cleanly!
+    2) Enabling `@xterm/addon-webgl` (with automatic Canvas fallback if WebGL
+       context drops) and `@xterm/addon-web-links` (both already in `package.json`),
+       plus custom link provider that turns `path/to/file.ts:42:10` output into
+       1-click jump-to-line in `EditorDiffTab`!
+    3) Syncing XTerm font family & size dynamically with the user's custom code
+       font from Part 3 and active theme palette.
+    4) Adding **Split Panes** (horizontal/vertical split inside `TerminalTab`,
+       Herdr style) + shell profile picker (`PowerShell 7`, `Git Bash`, `CMD`,
+       `WSL`, `SSH: <saved server>`), plus a 1-click **"Pop-out Own Terminal"**
+       button (launches either a dedicated detached Electron terminal window or
+       opens the active workspace in Windows Terminal `wt.exe` / system shell).
+- Implement **Crush-Style Interactive Terminal Handover**:
+  - Add a `run_in_pty` agent tool (`desktop/electron/harness/toolsSystem.ts`) that
+    runs long/interactive commands inside a visible `TerminalTab` session instead
+    of a hidden buffered subprocess.
+  - Detect interactive prompts (password prompt, `y/N`, MFA, TUI menu, idle wait
+    with trailing prompt) -> emit a `"Take Control"` banner in Chat & TerminalTab
+    so the user types directly into the live PTY, then clicks **"Hand Back to Agent"**
+    to resume the harness loop with the captured terminal output!
+
+4.2. BUILT-IN `kx3` TERMINAL TUI WITH MODEL PICKER (CRUSH / OPENCODE STYLE)
+- Create `desktop/cli/kx3-tui.mjs` (or compiled `desktop/electron/cli/kx3Tui.ts` ->
+  `dist-electron/cli/kx3.js` with a `.cmd`/shell shim automatically injected onto
+  `PATH` inside `PtyManager` so typing `kx3` in ANY built-in terminal immediately
+  launches it!):
+  - Connects to the Part 1 Local Headless RPC Server (`http://127.0.0.1:41731`
+    using `userData/rpc-token`).
+  - Features a rich ANSI truecolor TUI right inside the terminal:
+    - **Interactive Model Switcher in Terminal** (`/model` or `Ctrl+M`): live
+      searchable list with policy filter (`All / Uncensored / Censored / Local`),
+      provider grouping, effort level selector (`Ctrl+E`), and instant mid-session
+      model hot-swap (synced live with the Desktop GUI!).
+    - Live streamed responses with ANSI syntax-highlighted code blocks,
+      collapsible thinking summary, inline tool approval prompts (`[y] Allow / [a] Always / [n] Deny`),
+      and full slash commands (`/plan`, `/ultra`, `/diff`, `/undo`, `/compact`, `/ssh`, `/quit`).
+    - Also supports headless scripting: `kx3 run "fix failing tests" --model deepseek-reasoner --mode ultra_codex`.
+
+4.3. DEDICATED `SERVERS` TAB & FULL SSH / SFTP ENGINE
+- Install `ssh2` and `@types/ssh2` in `desktop/package.json` (ensure `electron-builder.yml`
+  packs/unpacks cleanly on Windows x64 without requiring C++ build tools — `ssh2`
+  works purely in JS with Node's native OpenSSL crypto when optional native
+  `cpu-features` is skipped).
+- Create `desktop/electron/ssh/sshManager.ts`:
+  - Persists SSH server profiles in `settings.json` (passwords and private key
+    passphrases encrypted via existing `secretVault` DPAPI!).
+  - Supports:
+    - Host, port, username, auth method (`privateKey` file path, pasted PEM/OpenSSH
+      key, password, or `ssh-agent` pipe `\\.\pipe\openssh-ssh-agent`),
+    - Optional `ProxyJump` bastion and routing through the Part 2 Built-in VPN
+      SOCKS5 tunnel,
+    - **1-Click `~/.ssh/config` Auto-Import** so existing developer servers appear
+      instantly,
+    - Connection pooling with keepalive, clean reconnect, and live server health
+      telemetry (OS, uptime, CPU load, RAM used/total, disk usage, optional `nvidia-smi` GPU stats).
+  - Full **SFTP File Operations**:
+    - `sftpListDir(serverId, remotePath)`
+    - `sftpReadFile(serverId, remotePath)` (with line hashes!)
+    - `sftpWriteFile(serverId, remotePath, content)` (records backup copy before overwrite)
+    - `sftpDelete` / `sftpRename` / `sftpMkdir` / `sftpUploadLocal` / `sftpDownloadToLocal`
+  - **Remote SSH PTY**:
+    - `sshOpenShell(serverId, cols, rows)` bridging SSH shell channels directly
+      into `TerminalTab` xterm panes seamlessly!
+  - **Transparent Remote Agent Workspace Binding**:
+    - Allow binding any chat thread or project folder to `ssh://<serverId>/<remotePath>`.
+    - When a thread is bound to an SSH workspace, agent tools (`list_files`,
+      `read_file`, `write_file`, `edit_file`, `hash_patch_file`, `grep_files`,
+      `run_command`, `git_diff`) transparently execute over SFTP / SSH exec on
+      the remote Linux/macOS/Windows server with the exact same permission checks
+      and diff visibility!
+- Build `desktop/src/components/views/ServersView.tsx` (wired into `App.tsx`,
+  `useWorkstationStore.ts`, and `Sidebar.tsx` nav as **`Servers`**):
+  - 3-column workstation view:
+    - Left: Saved server list with live online/offline latency dots, `+ Add Server`,
+      `Import ~/.ssh/config`, quick Connect/Disconnect.
+    - Center: Remote SFTP File Explorer (tree + breadcrumb + drag-drop upload/download +
+      remote search) & tabbed **Monaco Remote Code Editor** (save straight back via SFTP
+      with Ctrl+S!).
+    - Bottom/Right split: Embedded live **SSH Terminal (XTerm WebGL)** + server
+      CPU/RAM/Disk/GPU telemetry strip + **"Start AI Agent Session on This Server"** button!
+
+VERIFICATION GATE (PART 4):
+- Add unit tests in `desktop/tests/part4TerminalSsh.test.ts` covering:
+  1) `PtyManager` scrollback ring-buffer retention and re-attach replay,
+  2) `sshManager` `~/.ssh/config` parser (Host, HostName, User, Port, IdentityFile, ProxyJump),
+  3) Secret Vault encryption of SSH passwords/passphrases (never stored plaintext),
+  4) `kx3` TUI CLI argument parser & RPC client connection/model-switch payload formatting.
+- Run: `cd desktop && npm run typecheck && npm test && npm run build`.
+=== END PART 4 ===
+
+
+################################################################################
+=== PART 5 OF 6: PRO DEV BROWSER, DESIGN & ASSET CLONER SKILL, IMAGE/VIDEO STUDIO & 3D SANDBOX ===
+################################################################################
+
+OBJECTIVE:
+Upgrade the built-in browser into an Orca/Antigravity-grade Dev Browser with a
+1-click **Design DNA & Asset Ripper** backed by a flagship `design-clone-architect`
+skill (so models recreate crisp, faithful UIs at Opus 5.5 / Antigravity quality
+without AI slop), add a complete **Image Generation & Video Generation Studio**,
+and elevate the Live Artifacts Sandbox with a real **Three.js / 3D & Motion Lab**.
+
+TASKS:
+
+5.1. PRO DEV BROWSER (MULTI-TAB, DEVTOOLS, CONSOLE FEED, REAL CAPTURE)
+- Upgrade `desktop/src/components/workbench/BrowserArtifactsTab.tsx` (split cleanly
+  into modular components under `desktop/src/components/workbench/browser/`):
+  - **Multi-Tab Browser Bar**: Open/close multiple live `<webview>` tabs (all
+    routed through the Part 2 VPN/Proxy session automatically!), back/forward/reload,
+    URL bar with quick localhost dev-server auto-detection (probes common ports
+    `3000, 4173, 4321, 5173, 8000, 8080` cleanly).
+  - **Responsive Viewport Presets**: `Fluid`, `Desktop 1440`, `Laptop 1280`,
+    `Tablet 768`, `Mobile 390` + zoom control.
+  - **Real Webview Capture** (fixing the current bug where `captureToChat` calls
+    full-desktop `captureScreen` instead of the webview!):
+    - Use `webview.capturePage()` (or Main-process `webContents.fromId(id).capturePage()`)
+      to snap the exact clean browser viewport without OS chrome.
+  - **Live DevTools + Console & Network Error Bridge**:
+    - 1-click DevTools toggle for the active `<webview>`.
+    - Subscribe to `console-message` and failed network requests inside the
+      webview and expose them to the agent via a `browser_console_errors` tool
+      so `build` / `debug` / `ultra_codex` agents can inspect and fix frontend
+      runtime errors autonomously!
+
+5.2. 1-CLICK DESIGN DNA & ASSET CLONER + FLAGSHIP `design-clone-architect` SKILL
+- Build `desktop/electron/harness/browserDesignExtractor.ts` + UI controls inside
+  the Browser toolbar (**"Inspect Element"** picker + **"Clone Design & Assets"** button):
+  - Clicking **"Inspect Element"** lets the user hover & click any section on a
+    live web page inside `<webview>` to highlight its bounding box, inspect its
+    exact computed styles, and send that component blueprint + cropped screenshot
+    straight to the Chat Composer.
+  - Clicking **"Clone Design & Assets"** runs a safe read-only extraction script
+    in the active `<webview>` and produces a structured **Design DNA Bundle** saved
+    into `<workspace>/.kx3-design-capture/<slug>/`:
+    - `screenshot.png` (high-DPI viewport capture),
+    - `design-tokens.json` (extracted dominant surface/text/accent color palette,
+      CSS custom properties, exact font families, font-size/weight scale, spacing,
+      border radii, box-shadows, CSS `@keyframes`),
+    - `layout-blueprint.json` (clean semantic DOM hierarchy, grid/flex structure,
+      section heights, text hierarchy — stripped of tracking scripts/bloat),
+    - `assets/` (all inline SVGs saved as clean `.svg` files + referenced icons/
+      images downloaded locally via `httpPool` with manifest `assets-manifest.json`).
+  - Bundle a built-in flagship skill **`design-clone-architect`** (`SKILL.md`
+    auto-seeded into `userData/skills/design-clone-architect/SKILL.md` by
+    `SkillManager` if absent) and expose tools `browser_extract_design` &
+    `list_captured_assets`:
+    - Instructs ANY model (DeepSeek, Claude, Gemini, GPT, open-weight) to
+      reconstruct the captured UI systematically: 1) map exact tokens into CSS
+      variables, 2) import extracted SVGs/assets locally, 3) rebuild layout with
+      semantic responsive grid/flex + real interactive states + purposeful motion,
+      4) open the built result in the Live Browser and compare screenshots visually
+      to eliminate spacing/contrast drift — ZERO generic template slop!
+  - Add an **Asset Drawer** inside the Browser/Artifacts workbench so users can
+    browse, preview, 1-click copy SVG/CSS tokens, or insert captured assets into
+    code or chat.
+
+5.3. IMAGE GENERATION & VIDEO GENERATION STUDIO
+- Create `desktop/electron/llm/mediaGenClient.ts` and register agent tools in
+  `desktop/electron/harness/toolsMedia.ts`:
+  - **`generate_image`** & **`edit_image`**:
+    - Supports multiple configurable backends in Settings -> Models / Media:
+      - OpenAI (`gpt-image-1`, `dall-e-3` via `/v1/images/generations` & `/edits`),
+      - Google Gemini / Imagen (`imagen-3` / Gemini native multimodal image output),
+      - OpenRouter image-capable models,
+      - Generic Flux / fal.ai / Replicate REST endpoints,
+      - **Local ComfyUI (`127.0.0.1:8188`) & Automatic1111 / Forge (`127.0.0.1:7860`)**
+        for fully local / uncensored image generation!
+    - Saves generated PNG/WebP files directly into `<workspace>/generated/images/`
+      (and `userData/media/`), renders crisp inline lightbox previews in chat,
+      and supports aspect ratio, resolution, seed, negative prompt, and style presets.
+  - **`generate_video`**:
+    - Supports async video generation pipelines with live progress polling:
+      - Google Veo / Gemini Video API,
+      - Runway / Kling / Luma / fal.ai / Replicate configurable REST adapter,
+      - Local ComfyUI video workflow bridge (Wan / CogVideoX / HunyuanVideo).
+    - Streams job progress (`queued -> rendering 45% -> done`), saves MP4/WebM
+      locally, renders an inline HTML5 video player with playback controls, loop,
+      frame-snapshot-to-chat, and "Open in Explorer".
+- Add a **`Media Studio`** tab in `RightWorkbench.tsx` (`MediaStudioTab.tsx`):
+  - Dedicated fast prompt bar for Image & Video generation (choose backend, model,
+    aspect ratio `16:9 / 9:16 / 1:1`, duration, seed, reference image drag-drop),
+    plus a masonry gallery of generated images/videos for the current workspace!
+
+5.4. LIVE 3D (THREE.JS) & INTERACTIVE ARTIFACT SANDBOX
+- Upgrade the `Artifacts` sub-tab in `BrowserArtifactsTab.tsx`:
+  - Support live hot-reloading previews of:
+    - Full **HTML/CSS/JS** interactive apps & landing pages,
+    - **Three.js / WebGL 3D scenes** (bundle local ES module shim / import map
+      pointing to the app's local `three` package so 3D scenes generated by the
+      agent work 100% OFFLINE with zero broken CDN links!),
+    - **SVG**, **Mermaid**, **React/JSX** (lightweight browser compilation or
+      workspace Vite dev-server auto-link).
+  - Add a compact Sandbox HUD toolbar: Live **FPS badge**, **Viewport switcher**
+    (Desktop / Mobile / Fullscreen Pop-out), **Console Drawer**, **Download HTML/Project**,
+    and **"Visual Critique"** button (snaps the rendered 3D scene / UI and asks
+    the vision model to refine lighting, spacing, and polish!).
+
+VERIFICATION GATE (PART 5):
+- Add unit tests in `desktop/tests/part5BrowserMedia3d.test.ts` covering:
+  1) `browserDesignExtractor` token/SVG sanitizer & manifest builder,
+  2) `design-clone-architect` skill auto-seeding & discoverability via `SkillManager`,
+  3) `mediaGenClient` request building for OpenAI Images, Local A1111/ComfyUI, and
+     async video job polling state machine (mocked HTTP),
+  4) Offline Three.js import-map injection in Artifact HTML builder.
+- Run: `cd desktop && npm run typecheck && npm test && npm run build`.
+=== END PART 5 ===
+
+
+################################################################################
+=== PART 6 OF 6: RUST NATIVE ACCELERATOR, PERFORMANCE AUDIT, MAXIMUM COMPRESSION PACKAGING & FINAL QA ===
+################################################################################
+
+OBJECTIVE:
+Push runtime speed to near-zero latency with an optional/bundled Rust native
+engine (`crates/kx3-core`), aggressively shrink & compress the packaged desktop
+distribution (`electron-builder` LZMA maximum + bundle pruning), sweep every
+panel for bugs/memory leaks, and execute a complete end-to-end QA verification.
+
+TASKS:
+
+6.1. RUST NATIVE PERFORMANCE CORE (`desktop/crates/kx3-core`) WITH GRACEFUL FALLBACK
+- Create a clean, lean Rust workspace `desktop/crates/kx3-core/` (compiled with
+  `opt-level = "z"`, `lto = true`, `codegen-units = 1`, `strip = true`, `panic = "abort"`
+  for tiny <3 MB release binary!):
+  - Implement a high-speed stdio JSON-RPC helper binary `kx3-core` (or `napi-rs`
+    native addon) providing:
+    1) **Blazing-Fast Workspace Indexer & Blake3 Line Hasher** (uses `ignore` +
+       `rayon` + `blake3` to index 50,000+ files in milliseconds, respecting
+       `.gitignore`, computing hash-anchored file signatures for Part 1).
+    2) **Fast Parallel Regex/Literal Search** (wrapping `grep-searcher` / ripgrep
+       library directly with structured JSON match streaming).
+    3) **Project AST Outline Extractor** (lightweight structural symbol extraction
+       for TS/JS, Rust, Python, C/C++, Go, Kotlin).
+- Create `desktop/electron/harness/nativeCoreBridge.ts`:
+  - Automatically loads `resources/bin/kx3-core.exe` (or `kx3-core` on Linux/macOS)
+    when present for ultra-low-latency operations.
+  - Transparently falls back to the pure TypeScript + `@vscode/ripgrep`
+    implementation if Rust/Cargo was not built on the dev machine — so `npm run dev`,
+    `npm test`, and CI NEVER break!
+- Add `"build:rust"` script in `desktop/package.json` (`cargo build --release --manifest-path crates/kx3-core/Cargo.toml` + copy to `resources/bin/`).
+
+6.2. BUNDLE SLIMMING, MAXIMUM COMPRESSION & STARTUP SPEED OPTIMIZATION
+- Optimize `desktop/vite.config.ts` and `desktop/electron-builder.yml`:
+  - Configure `electron-builder.yml`:
+    - `compression: "maximum"` (LZMA maximum compression for NSIS + portable builds),
+    - `asar: true` with strict minimal `asarUnpack` (ONLY native binaries:
+      `node-pty`, `ripgrep`, `onnxruntime-node`, `kx3-core`),
+    - Exclude maps (`!**/*.map`), tests, docs, `.d.ts`, unused locales (`electronLanguages: ["en-US", "ru", "uk"]`),
+      and unused platform prebuilds from the packaged app!
+  - Configure `desktop/vite.config.ts` `rollupOptions.output.manualChunks`:
+    - Split heavy lazy chunks cleanly: `chunk-three` (`three`), `chunk-monaco`,
+      `chunk-xterm`, `chunk-mermaid`, `chunk-echarts`, `chunk-shiki` (load only
+      used Shiki languages & dark/light themes lazily instead of bundling all 200+ grammars!).
+  - Audit cold-start latency in `desktop/electron/main.ts`:
+    - Show `BrowserWindow` on `ready-to-show` with zero blocking synchronous I/O
+      before first paint; defer `McpManager` auto-connect, local LLM discovery,
+      and VPN pre-warming to non-blocking background tasks after window paint.
+
+6.3. COMPREHENSIVE MEMORY, CONCURRENCY & UX BUG SWEEP
+- Perform a disciplined final audit across `desktop/electron/` and `desktop/src/`:
+  - **IPC listener leak check**: Every `window.kx3.*.on*` subscription returns and
+    invokes its unsubscribe cleanup in `useEffect`.
+  - **Stream cancellation & orphan cleanup**: Closing a chat, switching models
+    mid-stream, or quitting Electron cleanly aborts active LLM HTTP streams,
+    stops running subagents, terminates `sing-box` VPN subprocess, closes SSH
+    connections, shuts down LSP child processes, kills PTYs, and closes SQLite WAL.
+  - **Keyboard & Accessibility check**: `Ctrl+K` Command Palette covers every new
+    feature (Switch Model, Toggle VPN, Open SSH Server, Clone Browser Design,
+    Generate Image/Video, Pop-out Terminal, Toggle 3D Scene, Switch Theme/Font,
+    Cycle Effort, Spawn Worktree).
+  - **Bilingual parity (RU / EN)**: Verify every new label, filter, tooltip, and
+    error message has natural Russian and English copy in `desktop/src/i18n/dict.ts`
+    with zero untranslated placeholders or truncated buttons at 1024px–2560px widths.
+  - **Visual Cohesion Audit**: Verify `T3_OBSIDIAN` and all 9 existing themes
+    (both dark & light modes) have zero invisible borders, zero low-contrast text,
+    and zero layout overflow across Chat, Landing 3D, Servers, Heroes, Skills/MCP,
+    Media Studio, Browser, and Settings.
+
+6.4. FINAL ACCEPTANCE & RELEASE VERIFICATION GATE
+- Execute and verify ALL checks inside `e:\agentkx3\desktop`:
+  1) `npm run typecheck` -> 0 errors.
+  2) `npm test` -> ALL existing (29+) and new Part 1–6 test suites pass 100%.
+  3) `npm run build` -> clean `sync:assets`, `build:electron`, `build:renderer`
+     with bundle size report printed for each chunk.
+  4) If Cargo is installed: `npm run build:rust` -> verify `kx3-core.exe` binary
+     size and smoke-test `index` command on `e:\agentkx3\desktop`.
+  5) Electron headless/runtime smoke launch test verifying window creation, local
+     RPC health endpoint, SQLite migration integrity, and clean exit code 0.
+- Output a final structured Release Report separating:
+  `Written` / `Built` / `Tests Executed` / `Runtime Verified` / `Packaged Sizes` / `Remaining External Inputs (API keys, VPN nodes, SSH hosts)`.
+=== END PART 6 ===

@@ -16,8 +16,12 @@ import { openKx3Database } from "./db/database";
 import { MemoryStore } from "./db/memoryStore";
 import { RevisionStore } from "./db/revisionStore";
 import { SettingsStore } from "./db/settingsStore";
+import { SubagentStore } from "./db/subagentStore";
+import { BrowserBridgeState, createBrowserDesignTools } from "./harness/browserDesignExtractor";
 import { ConversationRunner } from "./harness/conversationRunner";
 import { HookEngine } from "./harness/hookEngine";
+import { LearningEngine } from "./harness/learningEngine";
+import { LspManager } from "./harness/lspManager";
 import { EmbeddingService } from "./harness/offlineEmbeddings";
 import { PtyManager } from "./harness/ptyManager";
 import { SchedulerService } from "./harness/schedulerService";
@@ -25,16 +29,23 @@ import { ToolRegistry } from "./harness/toolRegistry";
 import { createFileTools } from "./harness/toolsFiles";
 import { createHarnessTools } from "./harness/toolsHarness";
 import { createInteractiveTools } from "./harness/toolsInteractive";
+import { createLspTools } from "./harness/toolsLsp";
+import { createMediaTools } from "./harness/toolsMedia";
 import { createSystemTools } from "./harness/toolsSystem";
 import { createWebTools } from "./harness/toolsWeb";
 import { registerIpcHandlers } from "./ipc/registerHandlers";
+import { LocalRpcServer } from "./rpc/localServer";
 import { CompletionClient } from "./llm/completionClient";
 import { Kx3GatewayClient } from "./llm/gatewayClient";
 import { HttpPool } from "./llm/httpPool";
+import { MediaGenClient } from "./llm/mediaGenClient";
 import { ModelCatalogService } from "./llm/modelCatalog";
+import { ModelQuirksStore } from "./llm/modelQuirksStore";
 import { VoiceService } from "./llm/voiceClient";
 import { buildFirecrawlMcpConfig, McpManager } from "./mcp/mcpManager";
 import { SkillManager } from "./mcp/skillManager";
+import { VpnManager } from "./network/vpnManager";
+import { SshManager } from "./ssh/sshManager";
 import { createSecretVault } from "./security/secretVault";
 import { looksLikeSetupLink } from "./security/setupDeepLink";
 
@@ -43,6 +54,10 @@ let tray: Tray | null = null;
 let ptyManager: PtyManager | null = null;
 let schedulerService: SchedulerService | null = null;
 let mcpManager: McpManager | null = null;
+let lspManager: LspManager | null = null;
+let rpcServer: LocalRpcServer | null = null;
+let vpnManager: VpnManager | null = null;
+let sshManager: SshManager | null = null;
 let reminderInterval: ReturnType<typeof setInterval> | null = null;
 
 function resolveRgBinary(): string | null {
@@ -172,18 +187,38 @@ if (!gotLock) {
     const embedder = new EmbeddingService(http, modelsDir);
     const memories = new MemoryStore(mainDb.db, (txt) => embedder.embed(txt, settings.get().tools.memory));
     const revisions = new RevisionStore(mainDb.db, revisionsDir);
+    const subagentStore = new SubagentStore(mainDb.db);
+    subagentStore.recoverInterrupted();
+    const quirksStore = new ModelQuirksStore(mainDb.db);
+    const learningEngine = new LearningEngine(mainDb.db, memories);
+
+    vpnManager = new VpnManager(userData, (proxyUrl) => {
+      http.setVpnProxyOverride(proxyUrl);
+      sendToRenderer("vpn:statusChanged", vpnManager?.getStatus());
+    });
 
     const gateway = new Kx3GatewayClient(http);
-    const completions = new CompletionClient(http);
-    const catalog = new ModelCatalogService(http);
+    const completions = new CompletionClient(http, quirksStore);
+    const catalog = new ModelCatalogService(http, quirksStore);
     const voice = new VoiceService(http);
+    const mediaClient = new MediaGenClient(http, path.join(userData, "media"));
+    const browserBridge = new BrowserBridgeState();
     const skills = new SkillManager(skillsDir, http);
     mcpManager = new McpManager();
+    lspManager = new LspManager();
     const rgBinary = resolveRgBinary();
 
     ptyManager = new PtyManager(
       (id, data) => sendToRenderer("pty:data", { id, data }),
       (id, exitCode) => sendToRenderer("pty:exit", { id, exitCode }),
+      (payload) => sendToRenderer("pty:handover", payload),
+      userData,
+    );
+    ptyManager.ensureCliShim(userData);
+
+    sshManager = new SshManager(
+      (shellId, data) => sendToRenderer("ssh:shellData", { shellId, data }),
+      (shellId) => sendToRenderer("ssh:shellExit", { shellId }),
     );
 
     const captureScreenFn = async () => {
@@ -198,14 +233,37 @@ if (!gotLock) {
     };
 
     let runnerRef: ConversationRunner | null = null;
+    const lspRef = lspManager;
+    const sshRef = sshManager;
+    const ptyRef = ptyManager;
     const tools = new ToolRegistry(
       [
-        ...createFileTools(revisions),
+        ...createFileTools(revisions, {
+          ssh: sshRef,
+          onFileModified: async (filePath, wsRoot) => {
+            const res = await lspRef.notifyAndGetDiagnostics(wsRoot, filePath, 350);
+            const errors = res.diagnostics.filter((d) => d.severity === "error");
+            if (!res.available || errors.length === 0) return null;
+            return errors
+              .slice(0, 12)
+              .map((d) => `ERROR ${d.file}:${d.line}:${d.character} — ${d.message}`)
+              .join("\n");
+          },
+        }),
+        ...createLspTools(lspRef),
+        ...createBrowserDesignTools(browserBridge),
+        ...createMediaTools({
+          media: mediaClient,
+          onVideoProgress: (p) => sendToRenderer("media:videoProgress", p),
+        }),
         ...createHarnessTools(skills, rgBinary),
         ...createWebTools(http, gateway),
         ...createSystemTools({
           captureScreen: captureScreenFn,
+          pty: ptyRef,
+          ssh: sshRef,
           runSubagent: (inp) => runnerRef!.runSubagent(inp),
+          runParallelSubagents: (inp) => runnerRef!.runParallelSubagents(inp),
         }),
         ...createInteractiveTools({
           chats,
@@ -228,16 +286,33 @@ if (!gotLock) {
       skills,
       workspace,
       {
-        onStreamUpdate: (upd) => sendToRenderer("chat:streamUpdate", upd),
-        onChatChanged: (chatId) => sendToRenderer("chat:changed", chatId),
+        onStreamUpdate: (upd) => {
+          sendToRenderer("chat:streamUpdate", upd);
+          rpcServer?.broadcastStreamUpdate(upd);
+        },
+        onChatChanged: (chatId) => {
+          sendToRenderer("chat:changed", chatId);
+          rpcServer?.broadcastChatChanged(chatId);
+        },
         onApprovalRequest: (req) => sendToRenderer("chat:approvalRequest", req),
         onAskUser: (req) => sendToRenderer("chat:askUser", req),
         onArtifact: (chatId, artifact) => sendToRenderer("chat:artifact", { chatId, artifact }),
         onSubagentUpdate: (run) => sendToRenderer("chat:subagentUpdate", run),
       },
       hookEngine,
+      subagentStore,
+      learningEngine,
     );
     runnerRef = runner;
+
+    // Local headless RPC server (127.0.0.1) so Desktop GUI and `kx3` Terminal TUI share live state
+    rpcServer = new LocalRpcServer({
+      userDataDir: userData,
+      chats,
+      settings,
+      runner,
+      catalog,
+    });
 
     schedulerService = new SchedulerService(path.join(userData, "scheduled-tasks.json"), async (task) => {
       const s = settings.get();
@@ -264,6 +339,7 @@ if (!gotLock) {
       settings,
       http,
       gateway,
+      completions,
       catalog,
       voice,
       chats,
@@ -275,34 +351,53 @@ if (!gotLock) {
       scheduler: schedulerService,
       mcp: mcpManager,
       skills,
+      vpn: vpnManager,
+      ssh: sshManager,
+      learning: learningEngine,
+      browserBridge,
+      media: mediaClient,
+      emitMediaProgress: (p) => sendToRenderer("media:videoProgress", p),
       paths: { userData, uploads, workspace, rgBinary },
     });
 
     mainWindow = createWindow();
 
-    // Auto-register Firecrawl MCP if user authenticated Firecrawl CLI on this PC
-    const fcAuth = mcpManager.detectFirecrawlCliAuth();
-    if (fcAuth.authenticated) {
-      const curSettings = settings.get();
-      const hasFirecrawl = curSettings.tools.mcpServers.some(
-        (s) => /firecrawl/i.test(s.name) || /mcp\.firecrawl\.dev/i.test(s.url),
-      );
-      if (!hasFirecrawl) {
-        settings.save({
-          ...curSettings,
-          tools: {
-            ...curSettings.tools,
-            mcpServers: [...curSettings.tools.mcpServers, buildFirecrawlMcpConfig()],
-          },
-        });
+    // Defer non-critical background initialization until after BrowserWindow is created/painted
+    // so cold-start reaches first paint with zero synchronous network/filesystem stalls.
+    setImmediate(() => {
+      skills.seedBuiltinSkills();
+      void rpcServer?.start().catch(() => undefined);
+
+      const initSettings = settings.get();
+      if (initSettings.network.vpn?.enabled) {
+        void vpnManager?.connect(initSettings.network.vpn);
       }
-    }
+      const activeProv = initSettings.providers.find((p) => p.id === initSettings.activeSelection?.providerId);
+      if (activeProv?.baseUrl) {
+        http.prewarmOrigin(activeProv.baseUrl);
+      }
 
-    // Push live MCP runtime states to renderer whenever background connect finishes
-    mcpManager.setStatesListener((states) => sendToRenderer("mcp:statesChanged", states));
+      // Auto-register Firecrawl MCP if user authenticated Firecrawl CLI on this PC
+      const fcAuth = mcpManager?.detectFirecrawlCliAuth();
+      if (fcAuth?.authenticated) {
+        const curSettings = settings.get();
+        const hasFirecrawl = curSettings.tools.mcpServers.some(
+          (s) => /firecrawl/i.test(s.name) || /mcp\.firecrawl\.dev/i.test(s.url),
+        );
+        if (!hasFirecrawl) {
+          settings.save({
+            ...curSettings,
+            tools: {
+              ...curSettings.tools,
+              mcpServers: [...curSettings.tools.mcpServers, buildFirecrawlMcpConfig()],
+            },
+          });
+        }
+      }
 
-    // Sync enabled MCP servers in background
-    void mcpManager.syncServers(settings.get().tools.mcpServers);
+      mcpManager?.setStatesListener((states) => sendToRenderer("mcp:statesChanged", states));
+      void mcpManager?.syncServers(settings.get().tools.mcpServers);
+    });
 
     // Global Quick-Summon Hotkey (default Alt+Space)
     const hotkey = settings.get().ui.globalShortcut || "Alt+Space";
@@ -354,9 +449,14 @@ if (!gotLock) {
 
     app.on("before-quit", () => {
       if (reminderInterval) clearInterval(reminderInterval);
+      runner.cancelAll();
       schedulerService?.stop();
       globalShortcut.unregisterAll();
       ptyManager?.killAll();
+      sshManager?.disconnectAll();
+      lspManager?.shutdownAll();
+      vpnManager?.disconnect();
+      void rpcServer?.stop();
       void mcpManager?.closeAll();
       mainDb.close();
       incognitoDb.close();

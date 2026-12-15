@@ -70,6 +70,15 @@ export function expandSlashPrompt(text: string): string {
         "3) Diagnose failures with auto_debug and verify every edit/result before finishing, 4) Report verified output clearly.\n\nTask: " +
         body
       );
+    case "ultra":
+      return (
+        "Enter ULTRA CODEX Mode: " +
+        "1) Survey codebase via index_project, grep_files, and lsp_diagnostics; " +
+        "2) Split independent tasks across spawn_parallel_subagents (with use_worktree=true when editing separate modules); " +
+        "3) Apply collision-safe hash_patch_file / multi_edit_files edits; " +
+        "4) Resolve every LSP diagnostic and execute real build/test verification before completing.\n\nTask: " +
+        body
+      );
     case "creator":
       return (
         "Enter Creator Mode: design a clean, reusable SKILL.md workflow and hot-install it with create_skill " +

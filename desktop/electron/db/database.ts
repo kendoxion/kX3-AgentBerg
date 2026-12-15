@@ -130,6 +130,63 @@ CREATE TABLE IF NOT EXISTS file_revisions (
 );
 
 CREATE INDEX IF NOT EXISTS idx_file_revisions_chat ON file_revisions(chatId, createdAt);
+
+CREATE TABLE IF NOT EXISTS subagent_runs (
+  id TEXT PRIMARY KEY,
+  parentChatId TEXT NOT NULL,
+  parentMessageId TEXT,
+  agentId TEXT NOT NULL,
+  agentName TEXT NOT NULL,
+  role TEXT NOT NULL DEFAULT 'coder',
+  providerId TEXT,
+  modelId TEXT,
+  task TEXT NOT NULL,
+  worktreePath TEXT,
+  branch TEXT,
+  status TEXT NOT NULL,
+  summary TEXT NOT NULL DEFAULT '',
+  addedLines INTEGER NOT NULL DEFAULT 0,
+  removedLines INTEGER NOT NULL DEFAULT 0,
+  toolSteps INTEGER NOT NULL DEFAULT 0,
+  transcriptJson TEXT,
+  startedAt INTEGER NOT NULL,
+  finishedAt INTEGER
+);
+
+CREATE INDEX IF NOT EXISTS idx_subagent_runs_parent ON subagent_runs(parentChatId, startedAt);
+
+CREATE TABLE IF NOT EXISTS model_quirks (
+  modelKey TEXT PRIMARY KEY,
+  supportsStreamOptions INTEGER NOT NULL DEFAULT 1,
+  supportsReasoningEffort INTEGER NOT NULL DEFAULT 1,
+  supportsNativeTools INTEGER NOT NULL DEFAULT 1,
+  supportsSystemRole INTEGER NOT NULL DEFAULT 1,
+  supportsCacheControl INTEGER NOT NULL DEFAULT 1,
+  supportsStreaming INTEGER NOT NULL DEFAULT 1,
+  preferredEndpoint TEXT NOT NULL DEFAULT 'chat_completions',
+  lastError TEXT,
+  lastHealthyAt INTEGER,
+  avgTtftMs REAL,
+  updatedAt INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS trajectories (
+  id TEXT PRIMARY KEY,
+  chatId TEXT NOT NULL,
+  taskCategory TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  modelId TEXT NOT NULL,
+  providerId TEXT NOT NULL,
+  toolSequenceJson TEXT NOT NULL DEFAULT '[]',
+  outcome TEXT NOT NULL,
+  userRating INTEGER NOT NULL DEFAULT 0,
+  chosenResponse TEXT NOT NULL DEFAULT '',
+  rejectedResponse TEXT,
+  lessonDistilled TEXT,
+  createdAt INTEGER NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_trajectories_category ON trajectories(taskCategory, createdAt);
 `;
 
 export function openKx3Database(dbPath: string | ":memory:"): Kx3Database {

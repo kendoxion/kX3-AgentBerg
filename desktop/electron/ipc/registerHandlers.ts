@@ -1,11 +1,12 @@
-import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, shell, webContents } from "electron";
 import fs from "node:fs";
+import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import type { PermissionMode, ScheduleCadence } from "../../shared/types/claudeCode";
 import type { ChatEntity, HarnessMode, MemoryTier } from "../../shared/types/entities";
 import type { ApprovalDecision, AskUserResponse, FileTreeNode } from "../../shared/types/harness";
-import type { AppSettings, EngineMode, McpServerConfig, ModelSelection, ProviderProfile } from "../../shared/types/settings";
+import type { AppSettings, EngineMode, McpServerConfig, ModelSelection, ProviderProfile, VpnNodeConfig, VpnSettings } from "../../shared/types/settings";
 import {
   applyEngineModeSwitch,
   DEFAULT_GOD_MODE_MODEL,
@@ -27,15 +28,36 @@ import type { RevisionStore } from "../db/revisionStore";
 import type { SettingsStore } from "../db/settingsStore";
 import type { ConversationRunner } from "../harness/conversationRunner";
 import { prepareAttachment } from "../harness/documentExtractor";
-import { createGitWorktree, getGitBranch, listGitWorktrees, removeGitWorktree, runGit } from "../harness/gitManager";
+import {
+  cleanupWorktree,
+  commitWorktree,
+  createGitWorktree,
+  getGitBranch,
+  getWorktreeDiffStats,
+  listGitWorktrees,
+  mergeWorktreeToBranch,
+  runGit,
+} from "../harness/gitManager";
+import {
+  type BrowserBridgeState,
+  listCapturedDesigns,
+  type RawWebviewDesignPayload,
+  readCapturedDesignBundle,
+  saveDesignCaptureBundle,
+} from "../harness/browserDesignExtractor";
+import type { LearningEngine } from "../harness/learningEngine";
+import type { ImageGenRequest, MediaGenClient, VideoGenRequest } from "../llm/mediaGenClient";
 import type { PtyManager } from "../harness/ptyManager";
 import type { SchedulerService } from "../harness/schedulerService";
+import type { CompletionClient } from "../llm/completionClient";
 import type { Kx3GatewayClient } from "../llm/gatewayClient";
 import type { HttpPool } from "../llm/httpPool";
 import type { ModelCatalogService } from "../llm/modelCatalog";
 import type { VoiceService } from "../llm/voiceClient";
 import { buildFirecrawlMcpConfig, FIRECRAWL_MCP_URL, type McpManager } from "../mcp/mcpManager";
 import type { SkillManager } from "../mcp/skillManager";
+import { parseVpnBatch, type VpnManager } from "../network/vpnManager";
+import type { SshManager } from "../ssh/sshManager";
 import { parseSetupDeepLink } from "../security/setupDeepLink";
 
 export interface IpcServices {
@@ -43,6 +65,7 @@ export interface IpcServices {
   settings: SettingsStore;
   http: HttpPool;
   gateway: Kx3GatewayClient;
+  completions: CompletionClient;
   catalog: ModelCatalogService;
   voice: VoiceService;
   chats: ChatStore;
@@ -54,6 +77,12 @@ export interface IpcServices {
   scheduler: SchedulerService;
   mcp: McpManager;
   skills: SkillManager;
+  vpn: VpnManager;
+  ssh: SshManager;
+  learning: LearningEngine;
+  browserBridge: BrowserBridgeState;
+  media: MediaGenClient;
+  emitMediaProgress: (p: { jobId: string; status: string; progressPct: number; message: string; error?: string }) => void;
   paths: { userData: string; uploads: string; workspace: string; rgBinary: string | null };
 }
 
@@ -216,6 +245,38 @@ export function registerIpcHandlers(svc: IpcServices): void {
       osLabel: `${os.platform()} ${os.release()} (${os.arch()})`,
     };
   });
+  ipcMain.handle("settings:importCustomFont", async (_, kind: "ui" | "mono") => {
+    const res = await dialog.showOpenDialog({
+      title: kind === "mono" ? "Import Custom Code / Terminal Font" : "Import Custom UI Font",
+      properties: ["openFile"],
+      filters: [{ name: "Font Files", extensions: ["ttf", "otf", "woff2", "woff"] }],
+    });
+    if (res.canceled || !res.filePaths[0]) return { ok: false };
+    try {
+      const srcPath = res.filePaths[0];
+      const ext = path.extname(srcPath).toLowerCase();
+      const baseName = path.basename(srcPath, ext).replace(/[^a-zA-Z0-9 _-]+/g, " ").trim() || "CustomFont";
+      const fontsDir = path.join(svc.paths.userData, "fonts");
+      fs.mkdirSync(fontsDir, { recursive: true });
+      const id = `font_${Date.now().toString(36)}`;
+      const destPath = path.join(fontsDir, `${id}${ext}`);
+      fs.copyFileSync(srcPath, destPath);
+      const mime = ext === ".woff2" ? "font/woff2" : ext === ".woff" ? "font/woff" : ext === ".otf" ? "font/otf" : "font/ttf";
+      const dataUrl = `data:${mime};base64,${fs.readFileSync(destPath).toString("base64")}`;
+      const entry = { id, name: baseName, filePath: destPath, kind, dataUrl };
+      const saved = svc.settings.update((s) => ({
+        ...s,
+        ui: {
+          ...s.ui,
+          customFonts: [...(s.ui.customFonts ?? []), entry],
+          ...(kind === "ui" ? { fontFamily: "custom" as const, customUiFontName: baseName } : { codeFontFamily: baseName }),
+        },
+      }));
+      return { ok: true, font: entry, settings: saved };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
 
   // ---- Gateway & Models ----
   ipcMain.handle("gateway:pingHealth", (_, baseUrl: string) => svc.gateway.pingHealth(baseUrl));
@@ -331,6 +392,13 @@ export function registerIpcHandlers(svc: IpcServices): void {
   );
   ipcMain.handle("chats:resolveApproval", (_, reqId: string, decision: ApprovalDecision) => svc.runner.resolveApproval(reqId, decision));
   ipcMain.handle("chats:resolveAskUser", (_, reqId: string, response: AskUserResponse) => svc.runner.resolveAskUser(reqId, response));
+  ipcMain.handle("chats:listSubagents", (_, chatId?: string | null) =>
+    chatId ? svc.runner.listSubagents(chatId) : svc.runner.listRecentSubagents(),
+  );
+  ipcMain.handle("chats:stopSubagent", (_, runId: string) => svc.runner.stopSubagent(runId));
+  ipcMain.handle("chats:sendSubagentFollowUp", (_, runId: string, instruction: string) =>
+    svc.runner.sendSubagentFollowUp(runId, instruction),
+  );
   ipcMain.handle("chats:askSideQuestion", (_, chatId: string | null, question: string, incognito?: boolean) =>
     svc.runner.askSideQuestion(chatId, question, Boolean(incognito)),
   );
@@ -390,8 +458,19 @@ export function registerIpcHandlers(svc: IpcServices): void {
     ]);
     return { branch, status: statusRes.stdout.trim(), worktrees };
   });
+  ipcMain.handle("workspace:gitDiffStats", (_, cwd: string) => getWorktreeDiffStats(cwd));
+  ipcMain.handle("workspace:gitCommit", (_, cwd: string, message: string, stageAll = true) =>
+    commitWorktree(cwd, message, stageAll),
+  );
+  ipcMain.handle(
+    "workspace:gitLandWorktree",
+    (_, mainRepoPath: string, sourceBranch: string, targetBranch?: string, squash = false) =>
+      mergeWorktreeToBranch(mainRepoPath, sourceBranch, targetBranch, squash),
+  );
   ipcMain.handle("workspace:gitCreateWorktree", (_, rootPath: string, branchName: string) => createGitWorktree(rootPath, branchName));
-  ipcMain.handle("workspace:gitRemoveWorktree", (_, rootPath: string, wtPath: string) => removeGitWorktree(rootPath, wtPath));
+  ipcMain.handle("workspace:gitRemoveWorktree", (_, rootPath: string, wtPath: string, deleteBranch?: string) =>
+    cleanupWorktree(rootPath, wtPath, deleteBranch),
+  );
   ipcMain.handle("workspace:listAppFiles", () => {
     const out: Array<{ name: string; path: string; size: number; modifiedAt: number; category: "upload" | "workspace" | "artifact" }> = [];
     const scan = (dir: string, cat: "upload" | "workspace") => {
@@ -410,9 +489,69 @@ export function registerIpcHandlers(svc: IpcServices): void {
 
   // ---- PTY ----
   ipcMain.handle("pty:create", (_, cwd: string, shellName?: string) => svc.pty.create(cwd, shellName));
+  ipcMain.handle("pty:list", () => svc.pty.list());
+  ipcMain.handle("pty:attach", (_, id: string) => svc.pty.attach(id));
   ipcMain.handle("pty:write", (_, id: string, data: string) => svc.pty.write(id, data));
   ipcMain.handle("pty:resize", (_, id: string, cols: number, rows: number) => svc.pty.resize(id, cols, rows));
   ipcMain.handle("pty:kill", (_, id: string) => svc.pty.kill(id));
+  ipcMain.handle("pty:handBackToAgent", (_, id: string) => svc.pty.handBackToAgent(id));
+  ipcMain.handle("pty:openExternalTerminal", (_, cwd: string, shellName?: string) => svc.pty.openExternalTerminal(cwd, shellName));
+
+  // ---- Remote SSH / SFTP ----
+  ipcMain.handle("ssh:importLocalConfig", () => {
+    const discovered = svc.ssh.importLocalSshConfig();
+    if (discovered.length === 0) return { ok: false, added: 0, servers: svc.settings.get().network.sshServers ?? [] };
+    let added = 0;
+    const saved = svc.settings.update((s) => {
+      const existing = s.network.sshServers ?? [];
+      const existingKeys = new Set(existing.map((x) => `${x.host}:${x.port}:${x.username}`));
+      const fresh = discovered.filter((d) => !existingKeys.has(`${d.host}:${d.port}:${d.username}`));
+      added = fresh.length;
+      return { ...s, network: { ...s.network, sshServers: [...existing, ...fresh] } };
+    });
+    return { ok: true, added, servers: saved.network.sshServers ?? [] };
+  });
+  ipcMain.handle("ssh:getStates", () => svc.ssh.getConnectionStates());
+  ipcMain.handle("ssh:connect", (_, serverId: string) => {
+    const srv = (svc.settings.get().network.sshServers ?? []).find((x) => x.id === serverId);
+    if (!srv) return { ok: false, error: "Server profile not found" };
+    return svc.ssh.connect(srv);
+  });
+  ipcMain.handle("ssh:disconnect", (_, serverId: string) => { svc.ssh.disconnect(serverId); });
+  ipcMain.handle("ssh:getTelemetry", (_, serverId: string) => svc.ssh.getTelemetry(serverId));
+  ipcMain.handle("ssh:sftpListDir", (_, serverId: string, remoteDir: string) => svc.ssh.sftpListDir(serverId, remoteDir));
+  ipcMain.handle("ssh:sftpReadFile", (_, serverId: string, remotePath: string) => svc.ssh.sftpReadFile(serverId, remotePath, false));
+  ipcMain.handle("ssh:sftpWriteFile", (_, serverId: string, remotePath: string, content: string) =>
+    svc.ssh.sftpWriteFile(serverId, remotePath, content),
+  );
+  ipcMain.handle("ssh:sftpUploadDialog", async (_, serverId: string, remoteDir: string) => {
+    const res = await dialog.showOpenDialog({ properties: ["openFile", "multiSelections"] });
+    if (res.canceled || res.filePaths.length === 0) return { ok: false, count: 0 };
+    try {
+      for (const lp of res.filePaths) {
+        const name = path.basename(lp);
+        const target = remoteDir.endsWith("/") ? `${remoteDir}${name}` : `${remoteDir}/${name}`;
+        await svc.ssh.sftpUploadLocal(serverId, lp, target);
+      }
+      return { ok: true, count: res.filePaths.length };
+    } catch (err) {
+      return { ok: false, count: 0, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("ssh:sftpDownloadDialog", async (_, serverId: string, remotePath: string) => {
+    const res = await dialog.showSaveDialog({ defaultPath: path.basename(remotePath) });
+    if (res.canceled || !res.filePath) return { ok: false };
+    try {
+      await svc.ssh.sftpDownloadToLocal(serverId, remotePath, res.filePath);
+      return { ok: true, localPath: res.filePath };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("ssh:openShell", (_, serverId: string, cols = 100, rows = 28) => svc.ssh.openShell(serverId, cols, rows));
+  ipcMain.handle("ssh:writeShell", (_, shellId: string, data: string) => svc.ssh.writeShell(shellId, data));
+  ipcMain.handle("ssh:resizeShell", (_, shellId: string, cols: number, rows: number) => svc.ssh.resizeShell(shellId, cols, rows));
+  ipcMain.handle("ssh:closeShell", (_, shellId: string) => svc.ssh.closeShell(shellId));
 
   // ---- MCP & Skills ----
   ipcMain.handle("mcp:listStates", () => svc.mcp.listStates());
@@ -580,6 +719,260 @@ export function registerIpcHandlers(svc: IpcServices): void {
       return { ok: false, latencyMs: Date.now() - t0, error: err instanceof Error ? err.message : String(err) };
     }
   });
+  ipcMain.handle("providers:diagnoseAndRepairModel", async (_, providerId: string, modelId: string) => {
+    const provider = svc.settings.get().providers.find((p) => p.id === providerId);
+    if (!provider) return { ok: false, ttftMs: null, repairsApplied: [], error: "Provider not found" };
+    const report = await svc.completions.diagnoseAndRepairModel(provider, modelId);
+    return {
+      ok: report.ok,
+      ttftMs: report.ttftMs,
+      repairsApplied: report.repairsApplied,
+      error: report.error,
+    };
+  });
+
+  // ---- Built-in VPN & Split-Tunnel ----
+  ipcMain.handle("vpn:getStatus", () => svc.vpn.getStatus());
+  ipcMain.handle("vpn:connect", async (_, vpnSettings?: VpnSettings) => {
+    const cur = svc.settings.get();
+    const target: VpnSettings = vpnSettings ??
+      cur.network.vpn ?? {
+        enabled: true,
+        routingMode: "AI_AND_BROWSER",
+        activeNodeId: null,
+        autoFastest: true,
+        killSwitch: false,
+        localSocksPort: 10808,
+        localHttpPort: 10809,
+        nodes: [],
+        subscriptionUrls: [],
+      };
+    const nextVpn = { ...target, enabled: true };
+    svc.settings.update((s) => ({ ...s, network: { ...s.network, vpn: nextVpn } }));
+    return svc.vpn.connect(nextVpn);
+  });
+  ipcMain.handle("vpn:disconnect", () => {
+    svc.vpn.disconnect();
+    svc.settings.update((s) => ({
+      ...s,
+      network: {
+        ...s.network,
+        vpn: s.network.vpn ? { ...s.network.vpn, enabled: false } : undefined,
+      },
+    }));
+  });
+  ipcMain.handle("vpn:pingAll", (_, nodes: VpnNodeConfig[]) => svc.vpn.pingAllNodes(nodes));
+  ipcMain.handle("vpn:importUris", (_, rawText: string) => {
+    const parsed = parseVpnBatch(rawText);
+    if (parsed.length === 0) return { ok: false, added: 0, nodes: [] };
+    const saved = svc.settings.update((s) => {
+      const existing = s.network.vpn ?? {
+        enabled: false,
+        routingMode: "AI_AND_BROWSER" as const,
+        activeNodeId: null,
+        autoFastest: true,
+        killSwitch: false,
+        localSocksPort: 10808,
+        localHttpPort: 10809,
+        nodes: [],
+        subscriptionUrls: [],
+      };
+      const merged = [...existing.nodes, ...parsed];
+      return {
+        ...s,
+        network: {
+          ...s.network,
+          vpn: { ...existing, nodes: merged, activeNodeId: existing.activeNodeId ?? merged[0]?.id ?? null },
+        },
+      };
+    });
+    return { ok: true, added: parsed.length, nodes: saved.network.vpn?.nodes ?? [] };
+  });
+
+  // ---- Learning Engine & Dataset Exporter ----
+  ipcMain.handle("learning:listTrajectories", (_, limit = 100) => svc.learning.listTrajectories(limit));
+  ipcMain.handle("learning:rateTrajectory", (_, id: string, rating: number) => svc.learning.rateTrajectory(id, rating));
+  ipcMain.handle("learning:exportDataset", async (_, format: "openai_jsonl" | "sharegpt_json" | "dpo_jsonl") => {
+    const ext = format === "sharegpt_json" ? "json" : "jsonl";
+    const res = await dialog.showSaveDialog({
+      defaultPath: `kx3-dataset-${format}.${ext}`,
+      filters: [{ name: "Training Dataset", extensions: [ext] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false, count: 0 };
+    const body = svc.learning.exportDataset(format);
+    fs.writeFileSync(res.filePath, body, "utf8");
+    const count = format === "sharegpt_json" ? (JSON.parse(body || "[]") as unknown[]).length : body.split("\n").filter(Boolean).length;
+    return { ok: true, path: res.filePath, count };
+  });
+  ipcMain.handle("learning:exportOllamaModelfile", async (_, baseModel: string) => {
+    const res = await dialog.showSaveDialog({ defaultPath: "Modelfile" });
+    if (res.canceled || !res.filePath) return { ok: false };
+    const activeAgent = svc.settings.get().agents.agents[0];
+    fs.writeFileSync(res.filePath, svc.learning.generateOllamaModelfile(baseModel, activeAgent?.systemPromptTemplate ?? ""), "utf8");
+    return { ok: true, path: res.filePath };
+  });
+  ipcMain.handle("learning:exportUnslothScript", async (_, baseModel: string) => {
+    const res = await dialog.showSaveDialog({
+      defaultPath: "train_kx3_lora.py",
+      filters: [{ name: "Python Script", extensions: ["py"] }],
+    });
+    if (res.canceled || !res.filePath) return { ok: false };
+    fs.writeFileSync(res.filePath, svc.learning.generateUnslothLoRaScript(baseModel), "utf8");
+    return { ok: true, path: res.filePath };
+  });
+
+  // ---- Pro Dev Browser & Design Cloner ----
+  ipcMain.handle("browser:captureWebviewPage", async (_, webContentsId: number) => {
+    const wc = webContents.fromId(webContentsId);
+    if (!wc || wc.isDestroyed()) return null;
+    try {
+      const img = await wc.capturePage();
+      const png = img.toPNG();
+      fs.mkdirSync(svc.paths.uploads, { recursive: true });
+      const name = `webview_${Date.now()}.png`;
+      const localPath = path.join(svc.paths.uploads, name);
+      fs.writeFileSync(localPath, png);
+      return { dataUrl: `data:image/png;base64,${png.toString("base64")}`, localPath, name };
+    } catch {
+      return null;
+    }
+  });
+
+  ipcMain.handle("browser:toggleDevTools", (_, webContentsId: number) => {
+    const wc = webContents.fromId(webContentsId);
+    if (!wc || wc.isDestroyed()) return false;
+    if (wc.isDevToolsOpened()) {
+      wc.closeDevTools();
+      return false;
+    }
+    wc.openDevTools({ mode: "detach" });
+    return true;
+  });
+
+  ipcMain.handle("browser:probeLocalDevServers", async () => {
+    const ports = [
+      { port: 5173, label: "Vite :5173" },
+      { port: 3000, label: "Next/React :3000" },
+      { port: 4173, label: "Preview :4173" },
+      { port: 4321, label: "Astro :4321" },
+      { port: 8000, label: "Python :8000" },
+      { port: 8080, label: "App :8080" },
+    ];
+    const probePort = (port: number): Promise<boolean> =>
+      new Promise((resolve) => {
+        const sock = net.createConnection({ host: "127.0.0.1", port });
+        let settled = false;
+        const finish = (ok: boolean) => {
+          if (settled) return;
+          settled = true;
+          try { sock.destroy(); } catch { /* ignore */ }
+          resolve(ok);
+        };
+        sock.setTimeout(220);
+        sock.once("connect", () => finish(true));
+        sock.once("timeout", () => finish(false));
+        sock.once("error", () => finish(false));
+      });
+    return Promise.all(
+      ports.map(async (p) => ({
+        port: p.port,
+        label: p.label,
+        url: `http://localhost:${p.port}`,
+        alive: await probePort(p.port),
+      })),
+    );
+  });
+
+  ipcMain.handle(
+    "browser:saveDesignCapture",
+    async (_, payload: { raw: RawWebviewDesignPayload; webContentsId?: number; workspaceDir?: string | null }) => {
+      try {
+        const ws =
+          payload.workspaceDir && !payload.workspaceDir.startsWith("ssh://") && fs.existsSync(payload.workspaceDir)
+            ? payload.workspaceDir
+            : svc.paths.workspace;
+        let screenshotPng: Buffer | null = null;
+        if (typeof payload.webContentsId === "number") {
+          const wc = webContents.fromId(payload.webContentsId);
+          if (wc && !wc.isDestroyed()) {
+            const img = await wc.capturePage();
+            screenshotPng = img.toPNG();
+          }
+        }
+        const bundle = await saveDesignCaptureBundle({
+          workspaceDir: ws,
+          raw: payload.raw,
+          screenshotPng,
+          http: svc.http,
+        });
+        svc.browserBridge.setLatestCapture(bundle);
+        return {
+          ok: true,
+          slug: bundle.slug,
+          dir: bundle.dir,
+          screenshotPath: bundle.screenshotPath,
+          screenshotDataUrl: screenshotPng ? `data:image/png;base64,${screenshotPng.toString("base64")}` : null,
+          tokensPath: bundle.tokensPath,
+          blueprintPath: bundle.blueprintPath,
+          manifestPath: bundle.manifestPath,
+          assetCount: bundle.assets.length,
+        };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  );
+
+  ipcMain.handle("browser:listCapturedDesigns", (_, workspaceDir?: string | null) => {
+    const ws = workspaceDir && !workspaceDir.startsWith("ssh://") && fs.existsSync(workspaceDir) ? workspaceDir : svc.paths.workspace;
+    return listCapturedDesigns(ws);
+  });
+
+  ipcMain.handle("browser:readCapturedDesign", (_, slug: string, workspaceDir?: string | null) => {
+    const ws = workspaceDir && !workspaceDir.startsWith("ssh://") && fs.existsSync(workspaceDir) ? workspaceDir : svc.paths.workspace;
+    return readCapturedDesignBundle(ws, slug);
+  });
+
+  ipcMain.handle(
+    "browser:reportConsoleEvent",
+    (_, entry: { level: "error" | "warn" | "info" | "network"; message: string; source?: string; line?: number; url?: string }) => {
+      svc.browserBridge.pushConsole(entry);
+    },
+  );
+  ipcMain.handle("browser:setActiveUrl", (_, url: string) => svc.browserBridge.setActiveUrl(url));
+  ipcMain.handle("browser:listConsole", (_, errorsOnly?: boolean) => svc.browserBridge.listConsole(errorsOnly));
+  ipcMain.handle("browser:clearConsole", () => svc.browserBridge.clearConsole());
+
+  // ---- Media Studio (Image & Video Generation) ----
+  ipcMain.handle("media:generateImage", async (_, req: ImageGenRequest & { workspaceDir?: string | null }) => {
+    try {
+      const entry = await svc.media.generateImage(req, svc.settings.get(), req.workspaceDir ?? svc.paths.workspace);
+      return { ok: true, entry };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  ipcMain.handle("media:generateVideo", async (_, req: VideoGenRequest & { workspaceDir?: string | null }) => {
+    try {
+      const entry = await svc.media.generateVideo(req, svc.settings.get(), req.workspaceDir ?? svc.paths.workspace, (p) => {
+        svc.emitMediaProgress({
+          jobId: p.jobId,
+          status: p.status,
+          progressPct: p.progressPct,
+          message: p.message,
+          error: p.error,
+        });
+      });
+      return { ok: true, entry };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+
+  ipcMain.handle("media:listGenerated", (_, workspaceDir?: string | null) =>
+    svc.media.listGenerated(workspaceDir ?? svc.paths.workspace),
+  );
 
   // Expose app path helper cleanly
   void app.getVersion();

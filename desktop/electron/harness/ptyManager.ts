@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
+import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
+import path from "node:path";
 
 interface PtyInstance {
   onData: (cb: (data: string) => void) => void;
@@ -18,6 +20,29 @@ interface PtyModule {
   ) => PtyInstance;
 }
 
+export interface PtySessionInfo {
+  id: string;
+  label: string;
+  shell: string;
+  cwd: string;
+  createdAt: number;
+  alive: boolean;
+  handoverPending: boolean;
+  handoverPrompt?: string;
+}
+
+interface ManagedPtySession {
+  info: PtySessionInfo;
+  term: PtyInstance;
+  scrollback: string;
+  handoverResolve?: (capturedOutput: string) => void;
+  captureStartOffset?: number;
+}
+
+const MAX_SCROLLBACK_CHARS = 100_000;
+const INTERACTIVE_PROMPT_REGEX =
+  /(password\s*[:?]|passphrase\s*[:?]|\[y\/n\]|\[Y\/n\]|\(yes\/no\)|enter\s+otp|verification\s+code|press any key|continue\?)/i;
+
 function resolveShellBinary(preferred?: string): { file: string; args: string[] } {
   if (process.platform === "win32") {
     if (preferred === "cmd") return { file: "cmd.exe", args: [] };
@@ -34,72 +59,281 @@ function resolveShellBinary(preferred?: string): { file: string; args: string[] 
 }
 
 export class PtyManager {
-  private readonly sessions = new Map<string, PtyInstance>();
+  private readonly sessions = new Map<string, ManagedPtySession>();
   private ptyLib: PtyModule | null = null;
+  private shimBinDir: string | null = null;
 
   constructor(
     private readonly onData: (id: string, data: string) => void,
     private readonly onExit: (id: string, exitCode: number) => void,
+    private readonly onHandover?: (payload: { id: string; pending: boolean; prompt?: string }) => void,
+    private readonly userDataDir?: string,
   ) {}
+
+  /**
+   * Generates a `kx3.cmd` / `kx3` launcher shim in `userData/bin` so typing `kx3` inside any
+   * embedded terminal immediately invokes the native `kx3` Terminal TUI connected to LocalRpcServer.
+   */
+  ensureCliShim(userDataDir?: string): string | null {
+    const dir = userDataDir ?? this.userDataDir;
+    if (!dir) return null;
+    try {
+      const binDir = path.join(dir, "bin");
+      fs.mkdirSync(binDir, { recursive: true });
+      const cliEntry = path.resolve(__dirname, "..", "cli", "kx3Tui.js");
+      if (process.platform === "win32") {
+        const cmdFile = path.join(binDir, "kx3.cmd");
+        const content = `@echo off\r\nset KX3_USER_DATA=${dir}\r\nnode "${cliEntry}" %*\r\n`;
+        fs.writeFileSync(cmdFile, content, "utf8");
+      } else {
+        const shFile = path.join(binDir, "kx3");
+        const content = `#!/usr/bin/env bash\nKX3_USER_DATA="${dir}" exec node "${cliEntry}" "$@"\n`;
+        fs.writeFileSync(shFile, content, { encoding: "utf8", mode: 0o755 });
+      }
+      this.shimBinDir = binDir;
+      return binDir;
+    } catch {
+      return null;
+    }
+  }
 
   private loadPty(): PtyModule {
     if (!this.ptyLib) {
-      // Lazy-load prebuilt @lydell/node-pty so unit tests run cleanly without native PTY binding
       // eslint-disable-next-line @typescript-eslint/no-require-imports
       this.ptyLib = require("@lydell/node-pty") as PtyModule;
     }
     return this.ptyLib;
   }
 
-  create(cwd: string, preferredShell?: string): { id: string; shell: string; cwd: string } {
+  /** Helper for unit tests to test ring-buffer & re-attach without spawning real OS ConPTY. */
+  _appendToRingBufferForTest(id: string, chunk: string): void {
+    const s = this.sessions.get(id);
+    if (!s) return;
+    s.scrollback = (s.scrollback + chunk).slice(-MAX_SCROLLBACK_CHARS);
+  }
+
+  _registerMockSessionForTest(id: string, cwd: string): PtySessionInfo {
+    const info: PtySessionInfo = {
+      id,
+      label: "mock",
+      shell: "mock-sh",
+      cwd,
+      createdAt: Date.now(),
+      alive: true,
+      handoverPending: false,
+    };
+    this.sessions.set(id, {
+      info,
+      term: {
+        onData: () => {},
+        onExit: () => {},
+        write: () => {},
+        resize: () => {},
+        kill: () => {},
+      },
+      scrollback: "",
+    });
+    return info;
+  }
+
+  create(cwd: string, preferredShell?: string): { id: string; shell: string; cwd: string; label: string } {
     const pty = this.loadPty();
     const effectiveCwd = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
     const { file, args } = resolveShellBinary(preferredShell);
     const id = crypto.randomUUID().slice(0, 10);
+    const label = file.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") || "shell";
+
+    if (!this.shimBinDir && this.userDataDir) {
+      this.ensureCliShim(this.userDataDir);
+    }
 
     const baseNodeOpts = process.env.NODE_OPTIONS ?? "";
     const nodeOpts = baseNodeOpts.includes("--dns-result-order=")
       ? baseNodeOpts
       : `${baseNodeOpts} --dns-result-order=ipv4first`.trim();
 
+    const pathKey = Object.keys(process.env).find((k) => k.toLowerCase() === "path") ?? "PATH";
+    const curPath = process.env[pathKey] ?? "";
+    const nextPath = this.shimBinDir ? `${this.shimBinDir}${path.delimiter}${curPath}` : curPath;
+
     const term = pty.spawn(file, args, {
       name: "xterm-256color",
       cols: 110,
       rows: 28,
       cwd: effectiveCwd,
-      env: { ...process.env, NODE_OPTIONS: nodeOpts, TERM: "xterm-256color", COLORTERM: "truecolor" },
+      env: {
+        ...process.env,
+        [pathKey]: nextPath,
+        KX3_USER_DATA: this.userDataDir ?? "",
+        NODE_OPTIONS: nodeOpts,
+        TERM: "xterm-256color",
+        COLORTERM: "truecolor",
+      },
     });
 
-    this.sessions.set(id, term);
-    term.onData((data) => this.onData(id, data));
+    const managed: ManagedPtySession = {
+      info: {
+        id,
+        label,
+        shell: file,
+        cwd: effectiveCwd,
+        createdAt: Date.now(),
+        alive: true,
+        handoverPending: false,
+      },
+      term,
+      scrollback: "",
+    };
+    this.sessions.set(id, managed);
+
+    term.onData((data) => {
+      managed.scrollback = (managed.scrollback + data).slice(-MAX_SCROLLBACK_CHARS);
+      if (managed.handoverResolve && !managed.info.handoverPending && INTERACTIVE_PROMPT_REGEX.test(data)) {
+        managed.info.handoverPending = true;
+        managed.info.handoverPrompt = data.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").trim().slice(-140);
+        this.onHandover?.({ id, pending: true, prompt: managed.info.handoverPrompt });
+      }
+      this.onData(id, data);
+    });
+
     term.onExit((ev) => {
-      this.sessions.delete(id);
+      managed.info.alive = false;
+      managed.info.handoverPending = false;
+      if (managed.handoverResolve) {
+        const out = managed.scrollback.slice(managed.captureStartOffset ?? 0);
+        const res = managed.handoverResolve;
+        managed.handoverResolve = undefined;
+        res(out);
+      }
       this.onExit(id, ev.exitCode);
     });
 
-    return { id, shell: file, cwd: effectiveCwd };
+    return { id, shell: file, cwd: effectiveCwd, label };
+  }
+
+  list(): PtySessionInfo[] {
+    return Array.from(this.sessions.values())
+      .filter((s) => s.info.alive)
+      .map((s) => ({ ...s.info }));
+  }
+
+  attach(id: string): { info: PtySessionInfo; replay: string } | null {
+    const s = this.sessions.get(id);
+    if (!s) return null;
+    return { info: { ...s.info }, replay: s.scrollback };
+  }
+
+  /**
+   * Crush-style interactive terminal execution: runs a command inside a visible PTY session,
+   * automatically detects interactive prompts (password, y/N, MFA) to hand keyboard control
+   * to the user, and resolves when the user clicks "Hand Back to Agent" or command finishes.
+   */
+  async runInteractiveCommand(
+    cwd: string,
+    command: string,
+    preferredShell?: string,
+    timeoutMs = 180_000,
+  ): Promise<{ sessionId: string; output: string; handedOver: boolean }> {
+    const existing = Array.from(this.sessions.values()).find((s) => s.info.alive && !s.handoverResolve);
+    const sessionId = existing ? existing.info.id : this.create(cwd, preferredShell).id;
+    const managed = this.sessions.get(sessionId)!;
+    const marker = `__KX3_DONE_${crypto.randomUUID().slice(0, 6)}__`;
+    managed.captureStartOffset = managed.scrollback.length;
+    let handedOver = false;
+
+    return new Promise((resolve) => {
+      let finished = false;
+      const done = (out: string) => {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timer);
+        clearInterval(poller);
+        managed.handoverResolve = undefined;
+        managed.info.handoverPending = false;
+        this.onHandover?.({ id: sessionId, pending: false });
+        resolve({ sessionId, output: out.slice(-16_000), handedOver });
+      };
+
+      managed.handoverResolve = (out) => {
+        handedOver = true;
+        done(out);
+      };
+
+      const timer = setTimeout(() => {
+        done(managed.scrollback.slice(managed.captureStartOffset ?? 0) + "\n[PTY command timed out]");
+      }, timeoutMs);
+
+      const poller = setInterval(() => {
+        const delta = managed.scrollback.slice(managed.captureStartOffset ?? 0);
+        if (delta.includes(marker)) {
+          done(delta.split(marker)[0]);
+        }
+      }, 200);
+
+      const wrapped =
+        process.platform === "win32"
+          ? `${command}; Write-Output "${marker}"\r`
+          : `${command}; echo "${marker}"\n`;
+      managed.term.write(wrapped);
+    });
+  }
+
+  handBackToAgent(id: string): boolean {
+    const s = this.sessions.get(id);
+    if (!s || !s.handoverResolve) return false;
+    const out = s.scrollback.slice(s.captureStartOffset ?? 0);
+    const fn = s.handoverResolve;
+    s.handoverResolve = undefined;
+    s.info.handoverPending = false;
+    this.onHandover?.({ id, pending: false });
+    fn(out);
+    return true;
+  }
+
+  openExternalTerminal(cwd: string, preferredShell?: string): { ok: boolean; error?: string } {
+    const effectiveCwd = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
+    try {
+      if (process.platform === "win32") {
+        // Prefer Windows Terminal (`wt.exe`), falling back cleanly to PowerShell / cmd
+        const child = spawn("cmd.exe", ["/c", "start", "", "wt.exe", "-d", effectiveCwd], {
+          cwd: effectiveCwd,
+          detached: true,
+          stdio: "ignore",
+          windowsHide: true,
+        });
+        child.unref();
+        void preferredShell;
+        return { ok: true };
+      }
+      const sh = process.env.TERMINAL || "x-terminal-emulator";
+      const child = spawn(sh, [], { cwd: effectiveCwd, detached: true, stdio: "ignore" });
+      child.unref();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
   }
 
   write(id: string, data: string): void {
-    this.sessions.get(id)?.write(data);
+    this.sessions.get(id)?.term.write(data);
   }
 
   resize(id: string, cols: number, rows: number): void {
     const safeCols = Math.max(20, Math.min(400, Math.floor(cols)));
     const safeRows = Math.max(5, Math.min(200, Math.floor(rows)));
     try {
-      this.sessions.get(id)?.resize(safeCols, safeRows);
+      this.sessions.get(id)?.term.resize(safeCols, safeRows);
     } catch {
       // ignore race with exited pty
     }
   }
 
   kill(id: string): void {
-    const term = this.sessions.get(id);
-    if (!term) return;
+    const managed = this.sessions.get(id);
+    if (!managed) return;
     this.sessions.delete(id);
     try {
-      term.kill();
+      managed.term.kill();
     } catch {
       // ignore
     }

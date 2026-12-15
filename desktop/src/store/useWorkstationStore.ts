@@ -22,8 +22,8 @@ import type {
 import type { AppSettings, EngineMode, ModelDescriptor } from "@shared/types/settings";
 import type { PermissionMode, ScheduledTask, SideChatMessage, ViewDensityMode } from "@shared/types/claudeCode";
 
-export type MainViewId = "chat" | "heroes" | "files" | "skills_mcp" | "memory" | "hooks" | "scheduled" | "settings";
-export type WorkbenchTabId = "editor_diff" | "browser_artifacts" | "terminal" | "project_plan" | "hero_hud";
+export type MainViewId = "chat" | "heroes" | "servers" | "files" | "skills_mcp" | "memory" | "hooks" | "scheduled" | "settings";
+export type WorkbenchTabId = "lineage_overview" | "editor_diff" | "browser_artifacts" | "terminal" | "project_plan" | "media_studio" | "hero_hud";
 export type ChatListFilter = "active" | "archived" | "trashed" | "incognito";
 
 interface NavEntry {
@@ -198,8 +198,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   sidebarOpen: true,
   sidebarWidth: 256,
   workbenchOpen: false,
-  workbenchWidth: 480,
-  workbenchTab: "editor_diff",
+  workbenchWidth: 460,
+  workbenchTab: "lineage_overview",
   openEditorFilePath: null,
   openRevisionId: null,
   browserUrl: "https://github.com/kendoxion/kX3-AgentBerg",

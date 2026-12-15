@@ -1,9 +1,19 @@
 import React, { useState } from "react";
-import { CheckCircle2, Cpu, Download, KeyRound, Plus, Star, Trash2, Upload } from "lucide-react";
-import { API_FORMAT_DEFAULTS, type ApiFormat, type ProviderProfile } from "@shared/types/settings";
+import { CheckCircle2, Cpu, Download, KeyRound, Plus, Sliders, Sparkles, Star, Trash2, Upload, Wrench } from "lucide-react";
+import { API_FORMAT_DEFAULTS, type ApiFormat, type PromptProfileMode, type ProviderProfile } from "@shared/types/settings";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
 const CHAT_FORMATS: ApiFormat[] = ["OPENAI", "OPENAI_RESPONSES", "ANTHROPIC", "GEMINI", "DEEPSEEK", "PERPLEXITY"];
+
+const QUICK_PROVIDER_PRESETS: Array<{ name: string; baseUrl: string; format: ApiFormat; tag: string }> = [
+  { name: "Venice AI (Uncensored)", baseUrl: "https://api.venice.ai/api/v1", format: "OPENAI", tag: "Uncensored" },
+  { name: "Featherless (Open-Weight)", baseUrl: "https://api.featherless.ai/v1", format: "OPENAI", tag: "Uncensored" },
+  { name: "xAI Grok", baseUrl: "https://api.x.ai/v1", format: "OPENAI", tag: "Fast" },
+  { name: "Groq", baseUrl: "https://api.groq.com/openai/v1", format: "OPENAI", tag: "Ultra-Low Latency" },
+  { name: "Together AI", baseUrl: "https://api.together.xyz/v1", format: "OPENAI", tag: "Open-Weight" },
+  { name: "DeepInfra", baseUrl: "https://api.deepinfra.com/v1/openai", format: "OPENAI", tag: "Open-Weight" },
+  { name: "Fireworks AI", baseUrl: "https://api.fireworks.ai/inference/v1", format: "OPENAI", tag: "Fast" },
+];
 
 export const SettingsModelsTab: React.FC = () => {
   const settings = useWorkstationStore((s) => s.settings);
@@ -94,8 +104,198 @@ export const SettingsModelsTab: React.FC = () => {
     }
   };
 
+  const addPresetProvider = (preset: (typeof QUICK_PROVIDER_PRESETS)[number]) => {
+    if (settings.providers.some((p) => p.baseUrl.toLowerCase() === preset.baseUrl.toLowerCase())) {
+      showToast(`${preset.name} already exists`);
+      return;
+    }
+    const id = `preset_${Date.now().toString(36)}`;
+    void saveSettings({
+      ...settings,
+      providers: [
+        ...settings.providers,
+        { id, name: preset.name, baseUrl: preset.baseUrl, apiKey: "", extraHeaders: [], format: preset.format, autoBaseUrl: true },
+      ],
+    });
+    showToast(`Added ${preset.name}`);
+  };
+
+  const diagnoseActiveModel = async () => {
+    const sel = settings.activeSelection;
+    if (!sel) return showToast("Select a model first");
+    showToast(`Diagnosing ${sel.modelId}…`);
+    const rep = await window.kx3.providers.diagnoseAndRepairModel(sel.providerId, sel.modelId);
+    if (rep.ok) {
+      await loadModelsForProvider(sel.providerId);
+      const notes = rep.repairsApplied.length > 0 ? ` · ${rep.repairsApplied.join(", ")}` : "";
+      showToast(`${sel.modelId} healthy (${rep.ttftMs ?? "?"}ms${notes})`);
+    } else {
+      showToast(`Repair failed: ${rep.error}`);
+    }
+  };
+
   return (
     <div className="max-w-[920px] space-y-5 text-xs">
+      {/* Quick Provider Presets (Open-Weight / Uncensored / Ultra-Fast) */}
+      <div className="rounded-xl border border-[var(--kx-hairline)] bg-white/[0.02] p-3.5">
+        <div className="mb-2 flex items-center justify-between">
+          <span className="flex items-center gap-1.5 font-semibold text-[var(--kx-text)]">
+            <Sparkles size={13} className="text-[var(--kx-secondary)]" />
+            <span>1-Click Provider Presets (Uncensored / Open-Weight / Low-Latency)</span>
+          </span>
+          <button
+            onClick={() => void diagnoseActiveModel()}
+            className="flex items-center gap-1 rounded-lg border border-[var(--kx-tertiary)]/40 bg-[var(--kx-tertiary)]/10 px-2.5 py-1 text-[11px] font-medium text-[var(--kx-tertiary)] hover:bg-[var(--kx-tertiary)]/20"
+          >
+            <Wrench size={11} />
+            <span>Auto-Fix Active Model</span>
+          </button>
+        </div>
+        <div className="flex flex-wrap gap-1.5">
+          {QUICK_PROVIDER_PRESETS.map((pr) => (
+            <button
+              key={pr.name}
+              onClick={() => addPresetProvider(pr)}
+              className="flex items-center gap-1.5 rounded-lg border border-[var(--kx-hairline)] bg-black/30 px-2.5 py-1 text-[11px] text-[var(--kx-text)] transition hover:border-[var(--kx-primary)]/45 hover:bg-white/[0.06]"
+            >
+              <span>+ {pr.name}</span>
+              <span className="rounded bg-white/[0.06] px-1 text-[9.5px] text-[var(--kx-text-muted)]">{pr.tag}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Uncensored / Direct Prompt Profile, Sampling Controls & Trajectory Training Export */}
+      <div className="grid gap-3 rounded-xl border border-[var(--kx-hairline)] bg-white/[0.02] p-3.5 sm:grid-cols-2">
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5 font-semibold text-[var(--kx-text)]">
+            <Sliders size={13} className="text-[var(--kx-primary)]" />
+            <span>Prompt Profile & Open-Weight Sampling</span>
+          </div>
+          <div className="flex gap-1">
+            {(
+              [
+                { id: "standard", label: "Standard" },
+                { id: "direct_unrestricted", label: "Direct / Uncensored" },
+                { id: "raw", label: "Raw System" },
+              ] as Array<{ id: PromptProfileMode; label: string }>
+            ).map((pf) => (
+              <button
+                key={pf.id}
+                onClick={() =>
+                  void saveSettings({ ...settings, chat: { ...settings.chat, promptProfile: pf.id } })
+                }
+                className={`rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                  (settings.chat.promptProfile ?? "standard") === pf.id
+                    ? "bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
+                    : "bg-white/[0.04] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                }`}
+              >
+                {pf.label}
+              </button>
+            ))}
+          </div>
+          <div className="grid grid-cols-3 gap-2 pt-1">
+            <label className="space-y-0.5 text-[10.5px] text-[var(--kx-text-muted)]">
+              <span>Temperature</span>
+              <input
+                type="number"
+                step="0.05"
+                min="0"
+                max="2"
+                placeholder="auto"
+                value={settings.chat.sampling?.temperature ?? ""}
+                onChange={(e) =>
+                  void saveSettings({
+                    ...settings,
+                    chat: {
+                      ...settings.chat,
+                      sampling: { ...settings.chat.sampling, temperature: e.target.value === "" ? null : Number(e.target.value) },
+                    },
+                  })
+                }
+                className="w-full rounded border border-[var(--kx-hairline)] bg-black/40 px-2 py-1 font-mono text-[11px] text-[var(--kx-text)] outline-none"
+              />
+            </label>
+            <label className="space-y-0.5 text-[10.5px] text-[var(--kx-text-muted)]">
+              <span>Min-P</span>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="1"
+                placeholder="auto"
+                value={settings.chat.sampling?.minP ?? ""}
+                onChange={(e) =>
+                  void saveSettings({
+                    ...settings,
+                    chat: {
+                      ...settings.chat,
+                      sampling: { ...settings.chat.sampling, minP: e.target.value === "" ? null : Number(e.target.value) },
+                    },
+                  })
+                }
+                className="w-full rounded border border-[var(--kx-hairline)] bg-black/40 px-2 py-1 font-mono text-[11px] text-[var(--kx-text)] outline-none"
+              />
+            </label>
+            <label className="space-y-0.5 text-[10.5px] text-[var(--kx-text-muted)]">
+              <span>Rep. Penalty</span>
+              <input
+                type="number"
+                step="0.02"
+                min="0.8"
+                max="2"
+                placeholder="auto"
+                value={settings.chat.sampling?.repetitionPenalty ?? ""}
+                onChange={(e) =>
+                  void saveSettings({
+                    ...settings,
+                    chat: {
+                      ...settings.chat,
+                      sampling: { ...settings.chat.sampling, repetitionPenalty: e.target.value === "" ? null : Number(e.target.value) },
+                    },
+                  })
+                }
+                className="w-full rounded border border-[var(--kx-hairline)] bg-black/40 px-2 py-1 font-mono text-[11px] text-[var(--kx-text)] outline-none"
+              />
+            </label>
+          </div>
+        </div>
+
+        <div className="space-y-2">
+          <div className="font-semibold text-[var(--kx-text)]">Continuous Learning & Fine-Tune Export</div>
+          <p className="text-[11px] text-[var(--kx-text-muted)]">
+            Verified runs auto-distill lessons into semantic memory. Export training datasets or local recipes anytime:
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              onClick={() => void window.kx3.learning.exportDataset("openai_jsonl").then((r) => r.ok && showToast(`Exported ${r.count} rows -> ${r.path}`))}
+              className="rounded-md border border-[var(--kx-hairline)] bg-white/[0.04] px-2.5 py-1 text-[11px] hover:bg-white/[0.09]"
+            >
+              OpenAI JSONL
+            </button>
+            <button
+              onClick={() => void window.kx3.learning.exportDataset("sharegpt_json").then((r) => r.ok && showToast(`Exported ${r.count} rows -> ${r.path}`))}
+              className="rounded-md border border-[var(--kx-hairline)] bg-white/[0.04] px-2.5 py-1 text-[11px] hover:bg-white/[0.09]"
+            >
+              ShareGPT JSON
+            </button>
+            <button
+              onClick={() => void window.kx3.learning.exportOllamaModelfile(settings.activeSelection?.modelId ?? "qwen2.5-coder:14b").then((r) => r.ok && showToast(`Saved ${r.path}`))}
+              className="rounded-md border border-[var(--kx-hairline)] bg-white/[0.04] px-2.5 py-1 text-[11px] hover:bg-white/[0.09]"
+            >
+              Ollama Modelfile
+            </button>
+            <button
+              onClick={() => void window.kx3.learning.exportUnslothScript("unsloth/Qwen2.5-Coder-7B-Instruct-bnb-4bit").then((r) => r.ok && showToast(`Saved ${r.path}`))}
+              className="rounded-md border border-[var(--kx-hairline)] bg-white/[0.04] px-2.5 py-1 text-[11px] hover:bg-white/[0.09]"
+            >
+              Unsloth LoRA .py
+            </button>
+          </div>
+        </div>
+      </div>
+
       {/* Top Toolbar: Local LLM Auto-Discovery + Add Custom + Encrypted Backup */}
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--kx-hairline)] bg-white/[0.02] p-3">
         <div className="flex flex-wrap items-center gap-2">

@@ -27,9 +27,9 @@ afterEach(() => {
 });
 
 describe("Claude Code Desktop theme & permission contracts", () => {
-  it("exposes CLAUDE_CODE as first theme preset with warm charcoal dark and warm light palettes", () => {
-    expect(THEME_PRESET_LIST[0].id).toBe("CLAUDE_CODE");
-    expect(THEME_PRESET_LIST.length).toBe(9);
+  it("exposes T3_OBSIDIAN & CLAUDE_CODE theme presets with warm charcoal dark and warm light palettes", () => {
+    expect(THEME_PRESET_LIST[0].id).toBe("T3_OBSIDIAN");
+    expect(THEME_PRESET_LIST.length).toBe(10);
     const dark = resolvePalette("CLAUDE_CODE", true);
     const light = resolvePalette("CLAUDE_CODE", false);
     expect(dark.primary).toBe("#D97757");

@@ -142,11 +142,41 @@ export const SettingsView: React.FC = () => {
               </div>
             </div>
 
-            {/* Self-Hosted Cyrillic Typography Selector */}
+            {/* Self-Hosted Cyrillic & Custom Font Importer */}
             <div className="rounded-xl border border-[var(--kx-hairline)] bg-white/[0.02] p-4">
-              <h2 className="mb-3 text-sm font-semibold text-[var(--kx-text)]">
-                {locale === "en" ? "Interface Typeface (Offline Cyrillic)" : "Шрифт интерфейса"}
-              </h2>
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[var(--kx-text)]">
+                  {locale === "en" ? "Interface & Custom Typography" : "Шрифт интерфейса и кастомные шрифты"}
+                </h2>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() =>
+                      void window.kx3.settings.importCustomFont("ui").then((r) => {
+                        if (r.ok && r.settings) {
+                          useWorkstationStore.setState({ settings: r.settings });
+                          showToast(`Loaded UI font: ${r.font?.name}`);
+                        } else if (r.error) showToast(r.error);
+                      })
+                    }
+                    className="rounded-lg border border-[var(--kx-primary)]/45 bg-[var(--kx-primary-container)]/40 px-2.5 py-1 text-[11px] font-medium text-[var(--kx-primary)] hover:bg-[var(--kx-primary-container)]/70"
+                  >
+                    + Import UI Font (.ttf/.otf/.woff2)
+                  </button>
+                  <button
+                    onClick={() =>
+                      void window.kx3.settings.importCustomFont("mono").then((r) => {
+                        if (r.ok && r.settings) {
+                          useWorkstationStore.setState({ settings: r.settings });
+                          showToast(`Loaded Code font: ${r.font?.name}`);
+                        } else if (r.error) showToast(r.error);
+                      })
+                    }
+                    className="rounded-lg border border-[var(--kx-hairline)] bg-white/[0.04] px-2.5 py-1 text-[11px] text-[var(--kx-text)] hover:bg-white/[0.08]"
+                  >
+                    + Import Code/Terminal Font
+                  </button>
+                </div>
+              </div>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
                 {FONT_OPTIONS.map((f) => {
                   const active = (settings.ui.fontFamily ?? "onest") === f.id;
@@ -166,6 +196,63 @@ export const SettingsView: React.FC = () => {
                     </button>
                   );
                 })}
+              </div>
+
+              {/* System Font / Imported Custom Font + Reading Comfort Sliders */}
+              <div className="mt-3 grid gap-3 border-t border-[var(--kx-hairline)] pt-3 sm:grid-cols-2">
+                <label className="space-y-1 text-[11px] text-[var(--kx-text-muted)]">
+                  <span>{locale === "en" ? "Custom / Installed Windows UI Font" : "Кастомный / системный шрифт UI"}</span>
+                  <input
+                    value={settings.ui.customUiFontName ?? ""}
+                    onChange={(e) =>
+                      void saveSettings({
+                        ...settings,
+                        ui: {
+                          ...settings.ui,
+                          fontFamily: e.target.value.trim() ? "custom" : "onest",
+                          customUiFontName: e.target.value,
+                        },
+                      })
+                    }
+                    placeholder="e.g. Geist, Inter, SF Pro Display, Segoe UI Variable"
+                    className="w-full rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-2.5 py-1.5 text-xs text-[var(--kx-text)] outline-none"
+                  />
+                </label>
+                <label className="space-y-1 text-[11px] text-[var(--kx-text-muted)]">
+                  <span>{locale === "en" ? "Code & Terminal Monospace Font" : "Шрифт кода и терминала"}</span>
+                  <input
+                    value={settings.ui.codeFontFamily ?? "JetBrains Mono"}
+                    onChange={(e) =>
+                      void saveSettings({ ...settings, ui: { ...settings.ui, codeFontFamily: e.target.value } })
+                    }
+                    placeholder="JetBrains Mono, Fira Code, Cascadia Code, Maple Mono"
+                    className="w-full rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-2.5 py-1.5 font-mono text-xs text-[var(--kx-text)] outline-none"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 text-[11px] text-[var(--kx-text-muted)]">
+                  <span>Chat font size: <strong className="font-mono text-[var(--kx-text)]">{settings.ui.uiFontSizePx ?? 14}px</strong></span>
+                  <input
+                    type="range"
+                    min={12}
+                    max={18}
+                    step={0.5}
+                    value={settings.ui.uiFontSizePx ?? 14}
+                    onChange={(e) => void saveSettings({ ...settings, ui: { ...settings.ui, uiFontSizePx: Number(e.target.value) } })}
+                    className="w-40 accent-[var(--kx-primary)]"
+                  />
+                </label>
+                <label className="flex items-center justify-between gap-3 text-[11px] text-[var(--kx-text-muted)]">
+                  <span>Line height: <strong className="font-mono text-[var(--kx-text)]">{(settings.ui.lineHeight ?? 1.62).toFixed(2)}</strong></span>
+                  <input
+                    type="range"
+                    min={1.4}
+                    max={1.85}
+                    step={0.04}
+                    value={settings.ui.lineHeight ?? 1.62}
+                    onChange={(e) => void saveSettings({ ...settings, ui: { ...settings.ui, lineHeight: Number(e.target.value) } })}
+                    className="w-40 accent-[var(--kx-primary)]"
+                  />
+                </label>
               </div>
             </div>
 

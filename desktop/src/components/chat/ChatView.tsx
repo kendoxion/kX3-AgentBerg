@@ -1,6 +1,8 @@
-import React, { useEffect, useMemo, useRef } from "react";
-import { Ban, CheckCircle2, FileDiff, RotateCcw, Sparkles, Wrench } from "lucide-react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { Ban, CheckCircle2, FileDiff, Layers, Loader2, RotateCcw, Sparkles, Wrench } from "lucide-react";
+import { useVirtualizer } from "@tanstack/react-virtual";
 import type { MessageEntity } from "@shared/types/entities";
+import { inferVendorKey } from "@shared/domain/taskModelRouter";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 import { ChatLanding } from "./ChatLanding";
 import { Composer } from "./Composer";
@@ -17,10 +19,23 @@ export const ChatView: React.FC = () => {
   const completedInfo = useWorkstationStore((s) => (s.activeChatId ? s.completedChats[s.activeChatId] : undefined));
   const allApprovals = useWorkstationStore((s) => s.pendingApprovals);
   const allAsks = useWorkstationStore((s) => s.pendingAsks);
+  const subagents = useWorkstationStore((s) => s.subagents);
   const startNewChat = useWorkstationStore((s) => s.startNewChat);
   const setWorkbenchTab = useWorkstationStore((s) => s.setWorkbenchTab);
   const cancelActiveAction = useWorkstationStore((s) => s.cancelActiveAction);
   const runUndoAction = useWorkstationStore((s) => s.runUndoAction);
+
+  const activeSubagents = useMemo(
+    () => subagents.filter((r) => !activeChatId || r.parentChatId === activeChatId),
+    [subagents, activeChatId],
+  );
+  const runningSubagents = useMemo(() => activeSubagents.filter((r) => r.status === "running"), [activeSubagents]);
+  const [swarmTick, setSwarmTick] = useState(Date.now());
+  useEffect(() => {
+    if (runningSubagents.length === 0) return;
+    const id = setInterval(() => setSwarmTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [runningSubagents.length]);
 
   const pendingApprovals = useMemo(
     () => allApprovals.filter((r) => !activeChatId || r.chatId === activeChatId),
@@ -99,6 +114,13 @@ export const ChatView: React.FC = () => {
 
   const isEmpty = messages.length === 0 && !streamingDraft;
   const isBusy = Boolean(streamingDraft) || pendingApprovals.length > 0 || pendingAsks.length > 0;
+  const shouldVirtualize = messages.length > 35;
+  const rowVirtualizer = useVirtualizer({
+    count: shouldVirtualize ? messages.length : 0,
+    getScrollElement: () => scrollContainerRef.current,
+    estimateSize: () => 180,
+    overscan: 6,
+  });
 
   return (
     <section
@@ -187,23 +209,122 @@ export const ChatView: React.FC = () => {
         {isEmpty ? (
           <ChatLanding onSendQuick={(prompt) => void sendQuick(prompt)} />
         ) : (
-          <div className="w-full max-w-[1120px]">
-            {messages.map((m) => {
-              const isLive = streamingDraft?.messageId === m.id;
-              return (
-                <MessageItem
-                  key={m.id}
-                  message={m}
-                  isStreaming={isLive}
-                  streamContent={isLive ? streamingDraft.content : undefined}
-                  streamReasoning={isLive ? streamingDraft.reasoning : undefined}
-                  streamReasoningDurationMs={isLive ? streamingDraft.reasoningDurationMs : undefined}
-                  streamToolCalls={isLive ? streamingDraft.toolCalls : undefined}
-                  activeToolName={isLive ? streamingDraft.activeToolName : undefined}
-                  onQuickSend={(txt) => void sendQuick(txt)}
-                />
-              );
-            })}
+          <div className="mx-auto w-full max-w-[980px]">
+            {/* T3 Code Multi-Agent Swarm Summary Card */}
+            {activeSubagents.length > 0 && (
+              <div className="mb-4 rounded-xl border border-[var(--kx-hairline)] bg-[var(--kx-surface)] p-3 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <button
+                    onClick={() => setWorkbenchTab("lineage_overview")}
+                    className="flex items-center gap-2 text-left transition hover:opacity-90"
+                  >
+                    <div className="flex -space-x-1.5">
+                      {activeSubagents.slice(0, 4).map((r) => (
+                        <span
+                          key={r.id}
+                          className="flex h-5 w-5 items-center justify-center rounded-full border border-[var(--kx-bg)] bg-[var(--kx-surface-high)]"
+                        >
+                          <img
+                            src={`./assets/vendors/ic_vendor_${inferVendorKey(r.modelId ?? "", r.agentName)}.svg`}
+                            alt=""
+                            className="h-3 w-3 object-contain"
+                          />
+                        </span>
+                      ))}
+                    </div>
+                    <div>
+                      <div className="font-semibold text-[var(--kx-text)]">
+                        {activeSubagents.length} subagent{activeSubagents.length > 1 ? "s" : ""}
+                      </div>
+                      <div className="text-[10.5px] text-[var(--kx-secondary)]">
+                        {runningSubagents.length > 0 ? `${runningSubagents.length} working` : "settled"}
+                      </div>
+                    </div>
+                  </button>
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono text-[11px] text-[var(--kx-text-muted)]">
+                      {Math.max(
+                        1,
+                        Math.floor(
+                          ((runningSubagents.length > 0 ? swarmTick : activeSubagents[0].finishedAt ?? swarmTick) -
+                            Math.min(...activeSubagents.map((a) => a.startedAt))) /
+                            1000,
+                        ),
+                      )}
+                      s
+                    </span>
+                    <button
+                      onClick={() => setWorkbenchTab("lineage_overview")}
+                      className="flex items-center gap-1 rounded-md border border-[var(--kx-hairline)] bg-white/[0.03] px-2 py-0.5 text-[10.5px] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                    >
+                      <Layers size={10} />
+                      <span>Lineage</span>
+                    </button>
+                  </div>
+                </div>
+                {runningSubagents.length > 0 && (
+                  <div className="mt-2 flex items-center justify-between gap-2 border-t border-[var(--kx-hairline)] pt-2 text-[11px] text-[var(--kx-text-muted)]">
+                    <span className="flex min-w-0 items-center gap-1.5 truncate">
+                      <Loader2 size={11} className="shrink-0 animate-spin text-[var(--kx-primary)]" />
+                      <span className="truncate">
+                        Waiting on {runningSubagents.length}: {runningSubagents.map((r) => r.task.slice(0, 28)).join(", ")}
+                      </span>
+                    </span>
+                    <button
+                      onClick={() => runningSubagents.forEach((r) => void window.kx3.chats.stopSubagent(r.id))}
+                      className="shrink-0 font-semibold text-red-300 hover:text-red-200"
+                    >
+                      Stop
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {shouldVirtualize ? (
+              <div style={{ height: rowVirtualizer.getTotalSize(), position: "relative", width: "100%" }}>
+                {rowVirtualizer.getVirtualItems().map((vRow) => {
+                  const m = messages[vRow.index];
+                  const isLive = streamingDraft?.messageId === m.id;
+                  return (
+                    <div
+                      key={m.id}
+                      data-index={vRow.index}
+                      ref={rowVirtualizer.measureElement}
+                      style={{ position: "absolute", top: 0, left: 0, width: "100%", transform: `translateY(${vRow.start}px)` }}
+                    >
+                      <MessageItem
+                        message={m}
+                        isStreaming={isLive}
+                        streamContent={isLive ? streamingDraft.content : undefined}
+                        streamReasoning={isLive ? streamingDraft.reasoning : undefined}
+                        streamReasoningDurationMs={isLive ? streamingDraft.reasoningDurationMs : undefined}
+                        streamToolCalls={isLive ? streamingDraft.toolCalls : undefined}
+                        activeToolName={isLive ? streamingDraft.activeToolName : undefined}
+                        onQuickSend={(txt) => void sendQuick(txt)}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            ) : (
+              messages.map((m) => {
+                const isLive = streamingDraft?.messageId === m.id;
+                return (
+                  <MessageItem
+                    key={m.id}
+                    message={m}
+                    isStreaming={isLive}
+                    streamContent={isLive ? streamingDraft.content : undefined}
+                    streamReasoning={isLive ? streamingDraft.reasoning : undefined}
+                    streamReasoningDurationMs={isLive ? streamingDraft.reasoningDurationMs : undefined}
+                    streamToolCalls={isLive ? streamingDraft.toolCalls : undefined}
+                    activeToolName={isLive ? streamingDraft.activeToolName : undefined}
+                    onQuickSend={(txt) => void sendQuick(txt)}
+                  />
+                );
+              })
+            )}
 
             {syntheticLiveMessage && streamingDraft && (
               <MessageItem

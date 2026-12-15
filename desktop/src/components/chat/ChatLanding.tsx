@@ -1,36 +1,33 @@
 import React from "react";
 import {
+  Box,
   Bug,
-  CalendarClock,
-  CheckCircle2,
-  Clock,
   Code2,
   FolderGit2,
   FolderPlus,
   GitBranch,
-  Search,
-  ShieldCheck,
+  Globe,
+  Server,
   Sparkles,
   Star,
-  Swords,
-  Wrench,
+  Zap,
 } from "lucide-react";
-import { PERMISSION_MODES } from "@shared/types/claudeCode";
-import { HERO_VISUALS } from "@shared/domain/dotaHeroStats";
+import type { Landing3dPreset } from "@shared/types/settings";
 import { effectiveEngineMode } from "@shared/domain/engineModeSwitcher";
-import { specialKindOf, type SpecialHeroKind } from "@shared/types/agents";
+import { inferVendorKey } from "@shared/domain/taskModelRouter";
+import { resolvePalette } from "@shared/domain/themes";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
-const QUICK_HERO_KINDS: Exclude<SpecialHeroKind, "NONE">[] = ["MORPHLING", "ANTI_MAGE", "PHANTOM_LANCER", "TINKER", "TERRORBLADE"];
+const ThreeLandingCanvas = React.lazy(() =>
+  import("./ThreeLandingCanvas").then((m) => ({ default: m.ThreeLandingCanvas })),
+);
 
-function shortAge(ms: number): string {
-  const mins = Math.max(0, Math.floor((Date.now() - ms) / 60_000));
-  if (mins < 1) return "сейчас";
-  if (mins < 60) return `${mins}м`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}ч`;
-  return `${Math.floor(hrs / 24)}д`;
-}
+const SCENE_PRESETS: Array<{ id: Landing3dPreset; label: string }> = [
+  { id: "astra_core", label: "Astra 3D" },
+  { id: "nebula_field", label: "Nebula" },
+  { id: "kinetic_grid", label: "Grid" },
+  { id: "off", label: "2D Off" },
+];
 
 interface Props {
   onSendQuick: (prompt: string) => void;
@@ -41,13 +38,10 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
   const folders = useWorkstationStore((s) => s.folders);
   const chats = useWorkstationStore((s) => s.chats);
   const activeFolderId = useWorkstationStore((s) => s.activeFolderId);
-  const mcpStates = useWorkstationStore((s) => s.mcpStates);
-  const skills = useWorkstationStore((s) => s.skills);
-  const scheduledTasks = useWorkstationStore((s) => s.scheduledTasks);
   const saveSettings = useWorkstationStore((s) => s.saveSettings);
   const openProjectDirectory = useWorkstationStore((s) => s.openProjectDirectory);
   const navigate = useWorkstationStore((s) => s.navigate);
-  const toggleFavoriteModel = useWorkstationStore((s) => s.toggleFavoriteModel);
+  const setWorkbenchTab = useWorkstationStore((s) => s.setWorkbenchTab);
   const loadModelsForProvider = useWorkstationStore((s) => s.loadModelsForProvider);
   const showToast = useWorkstationStore((s) => s.showToast);
 
@@ -55,25 +49,17 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
 
   const locale = settings.ui.locale;
   const activeFolder = folders.find((f) => f.id === activeFolderId) ?? null;
-  const activeAgent = settings.agents.agents.find((a) => a.id === settings.agents.activeAgentId) ?? settings.agents.agents[0];
-  const activeHeroKind = specialKindOf(activeAgent);
-  const lobbyAgent = settings.agents.agents.find((a) => a.id === settings.ui.lobbyAgentId) ?? activeAgent;
-  const displayKind = activeHeroKind !== "NONE" ? activeHeroKind : specialKindOf(lobbyAgent);
-  const heroMeta = displayKind !== "NONE" ? HERO_VISUALS[displayKind] : null;
-
   const mode = effectiveEngineMode(settings.cloud);
-  const modeLabel = mode === "GOD_MODE" ? "God Mode" : mode === "HYBRID" ? "Hybrid" : "GrandMaster";
-  const connectedMcp = mcpStates.filter((m) => m.status === "connected").length;
+  const modeLabel = mode === "GOD_MODE" ? "God Mode" : mode === "HYBRID" ? "Hybrid" : "BYOK";
   const favorites = settings.favoriteModels ?? [];
   const recentChats = chats.slice(0, 4);
-  const permMeta = PERMISSION_MODES.find((p) => p.id === (settings.tools.permissionMode ?? "acceptEdits")) ?? PERMISSION_MODES[1];
-  const enabledHooksCount = (settings.tools.hooks ?? []).filter((h) => h.enabled).length;
-  const enabledTasksCount = scheduledTasks.filter((tk) => tk.enabled).length;
+  const palette = resolvePalette(settings.ui.themePreset, settings.ui.darkTheme);
+  const preset3d: Landing3dPreset = settings.ui.landing3dPreset ?? "astra_core";
 
   const selectFavorite = async (providerId: string, modelId: string) => {
     const provider = settings.providers.find((p) => p.id === providerId);
     if (!provider) {
-      showToast(locale === "en" ? "Provider removed — check Models settings" : "Провайдер не найден — проверьте настройки моделей");
+      showToast(locale === "en" ? "Provider not found" : "Провайдер не найден");
       return;
     }
     const sel = { providerId, modelId, reasoningEffort: settings.activeSelection?.reasoningEffort ?? null };
@@ -86,317 +72,192 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
     showToast(`${provider.name}: ${modelId}`);
   };
 
-  const deployHeroQuick = async (kind: SpecialHeroKind) => {
-    const agent = settings.agents.agents.find((a) => specialKindOf(a) === kind);
-    if (!agent) return;
-    await saveSettings({
-      ...settings,
-      agents: { ...settings.agents, activeAgentId: agent.id },
-      ui: { ...settings.ui, lobbyAgentId: agent.id },
-    });
-    showToast(`${agent.name} активен`);
-  };
-
   const workflows = [
     {
-      icon: <FolderPlus size={15} className="text-[var(--kx-primary)]" />,
-      title: locale === "en" ? "Bind project directory" : "Привязать папку проекта",
-      desc: locale === "en" ? "Connect any local folder, Git branch, and worktrees" : "Локальная директория, Git-ветка и изоляция worktree",
-      tag: "OS",
-      onClick: () => void openProjectDirectory(),
+      icon: <Zap size={14} className="text-[var(--kx-primary)]" />,
+      title: "Ultra Codex",
+      desc: locale === "en" ? "Parallel worktree subagents + LSP gate + test loop" : "Параллельные субагенты, LSP и автопроверка",
+      onClick: () => onSendQuick("/ultra Index this workspace and propose a parallel implementation plan"),
     },
     {
-      icon: <Sparkles size={15} className="text-[var(--kx-secondary)]" />,
-      title: locale === "en" ? "Index & analyze codebase" : "Индексация и разбор кода",
-      desc: locale === "en" ? "Map symbols, dependencies, and architecture risks" : "Карта файлов, символов и узких мест репозитория",
-      tag: "/harness",
-      onClick: () => onSendQuick("/harness Проиндексируй текущий проект и покажи ключевую архитектуру"),
+      icon: <Box size={14} className="text-[var(--kx-secondary)]" />,
+      title: locale === "en" ? "3D & UI Studio" : "3D и UI Студия",
+      desc: locale === "en" ? "Build Three.js scenes or bespoke non-slop interfaces" : "Сцены Three.js, анимации и чистые интерфейсы",
+      onClick: () => onSendQuick("Create an interactive Three.js 3D showcase artifact with smooth orbital controls and show_artifact"),
     },
     {
-      icon: <Code2 size={15} className="text-[var(--kx-tertiary)]" />,
-      title: locale === "en" ? "Read-only architecture plan" : "План изменений до правки кода",
-      desc: locale === "en" ? "Inspect files first, propose ordered steps before edits" : "Режим Plan без записей на диск до вашего подтверждения",
-      tag: "/plan",
-      onClick: () => onSendQuick("/plan Составь пошаговый план рефакторинга этого проекта"),
+      icon: <Globe size={14} className="text-emerald-400" />,
+      title: locale === "en" ? "Clone Web Design" : "Клонировать дизайн",
+      desc: locale === "en" ? "Open Dev Browser to extract tokens, SVGs & layout DNA" : "Открыть браузер для извлечения токенов и SVG",
+      onClick: () => setWorkbenchTab("browser_artifacts"),
     },
     {
-      icon: <Bug size={15} className="text-red-400" />,
-      title: locale === "en" ? "Trace bug & git diff" : "Поиск причины бага и diff",
-      desc: locale === "en" ? "Correlate stack traces with recent commits before patching" : "Анализ стектрейса и последних правок перед фиксом",
-      tag: "/debug",
-      onClick: () => onSendQuick("/debug Проверь git status и последние ошибки"),
+      icon: <Server size={14} className="text-sky-400" />,
+      title: locale === "en" ? "SSH Remote Server" : "Удалённый SSH сервер",
+      desc: locale === "en" ? "Edit remote files via SFTP & run remote AI agents" : "SFTP файлы, терминал и агент на сервере",
+      onClick: () => void navigate("servers"),
+    },
+    {
+      icon: <Code2 size={14} className="text-amber-300" />,
+      title: locale === "en" ? "Read-Only Plan" : "План без правок",
+      desc: locale === "en" ? "Inspect symbols & risks before touching files" : "Инспекция кода до внесения изменений",
+      onClick: () => onSendQuick("/plan Audit the architecture and list prioritized improvements"),
+    },
+    {
+      icon: <Bug size={14} className="text-red-400" />,
+      title: locale === "en" ? "Deep Debug" : "Поиск бага",
+      desc: locale === "en" ? "Correlate stack traces, LSP errors & git diff" : "Анализ стектрейса, LSP и git diff",
+      onClick: () => onSendQuick("/debug Inspect git status, recent errors, and failing tests"),
     },
   ];
 
   return (
-    <div className="@container mx-0 flex min-h-full w-full max-w-[1120px] flex-col justify-center gap-6 py-4">
-      {/* Row 1: Editorial Identity + Active Hero Switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[var(--kx-hairline)] pb-5">
-        <div className="flex items-center gap-4">
-          {settings.ui.showLobbyHero && heroMeta ? (
-            <div
-              className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl border border-[var(--kx-hairline)] p-1.5"
-              style={{ background: "var(--kx-surface-low)" }}
-            >
-              <img src={`./assets/heroes/${heroMeta.cutoutFile}`} alt={heroMeta.name} className="h-full w-full object-contain" />
-            </div>
-          ) : (
-            <img src="./assets/invoker-icon.png" alt="InvokerKX3" className="h-12 w-12 shrink-0 object-contain" />
-          )}
+    <div className="relative flex min-h-full w-full flex-col items-center justify-center overflow-hidden py-6">
+      {/* Lazy-Loaded Interactive Three.js WebGL Stage (0% GPU once chat begins) */}
+      {preset3d !== "off" && (
+        <React.Suspense fallback={null}>
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[340px] opacity-65 [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_80%)]">
+            <ThreeLandingCanvas
+              preset={preset3d}
+              primaryHex={palette.primary}
+              secondaryHex={palette.secondary}
+              reducedMotion={settings.ui.motionLevel === "reduced"}
+            />
+          </div>
+        </React.Suspense>
+      )}
 
+      <div className="relative z-10 flex w-full max-w-[860px] flex-col gap-5 px-2">
+        {/* Top Stage Header + 3D Scene Switcher */}
+        <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <h1 className="text-[24px] font-semibold leading-tight tracking-[-0.025em] text-[var(--kx-text)]">
+            <div className="mb-1.5 inline-flex items-center gap-2 rounded-full border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/80 px-2.5 py-0.5 text-[11px] text-[var(--kx-text-muted)] backdrop-blur-xs">
+              <span className="h-1.5 w-1.5 rounded-full bg-[var(--kx-primary)]" />
+              <span className="font-mono">{modeLabel}</span>
+              {activeFolder && (
+                <>
+                  <span className="opacity-35">·</span>
+                  <span className="inline-flex items-center gap-1 text-[var(--kx-text)]">
+                    <FolderGit2 size={11} className="text-[var(--kx-primary)]" />
+                    {activeFolder.name}
+                  </span>
+                </>
+              )}
+              {activeFolder?.gitBranch && (
+                <span className="inline-flex items-center gap-0.5 font-mono text-[10.5px] opacity-75">
+                  <GitBranch size={10} />
+                  {activeFolder.gitBranch}
+                </span>
+              )}
+            </div>
+            <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[var(--kx-text)]">
               {activeFolder
                 ? locale === "en"
-                  ? `Workspace: ${activeFolder.name}`
+                  ? `Ready in ${activeFolder.name}`
                   : `Проект: ${activeFolder.name}`
                 : locale === "en"
-                  ? "What are we building today?"
-                  : "Что собираем сегодня?"}
+                  ? "What are we building?"
+                  : "Что собираем?"}
             </h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[12.5px] text-[var(--kx-text-muted)]">
-              <span>{activeAgent.name}</span>
-              <span className="opacity-35">/</span>
-              <span className="text-[var(--kx-primary)]">{modeLabel}</span>
-              {activeFolder?.gitBranch && (
-                <>
-                  <span className="opacity-35">/</span>
-                  <span className="inline-flex items-center gap-1 font-mono text-[11.5px]">
-                    <GitBranch size={12} />
-                    {activeFolder.gitBranch}
-                  </span>
-                </>
-              )}
-              {settings.activeSelection?.modelId && (
-                <>
-                  <span className="opacity-35">/</span>
-                  <span className="font-mono text-[11.5px] text-[var(--kx-text)]">{settings.activeSelection.modelId}</span>
-                </>
-              )}
-              <span className="opacity-35">/</span>
-              <button
-                onClick={() => void navigate("hooks")}
-                className="inline-flex items-center gap-1 rounded-md border border-[var(--kx-hairline)] bg-white/[0.025] px-1.5 py-0.5 text-[11px] text-[var(--kx-text)] transition hover:border-[var(--kx-primary)]/40"
-              >
-                <ShieldCheck size={11} className="text-[var(--kx-primary)]" />
-                <span>{permMeta.shortRu}</span>
-              </button>
-            </div>
           </div>
-        </div>
 
-        {/* Inline 5-Hero Tactical Switcher */}
-        <div className="flex items-center gap-1.5">
-          {QUICK_HERO_KINDS.map((kind) => {
-            const m = HERO_VISUALS[kind];
-            const selected = activeHeroKind === kind;
-            return (
+          <div className="flex items-center gap-1 rounded-lg border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/85 p-0.5 text-[10.5px] backdrop-blur-xs">
+            {SCENE_PRESETS.map((sc) => (
               <button
-                key={kind}
-                onClick={() => void deployHeroQuick(kind)}
-                title={m.name}
-                aria-label={m.name}
-                className={`h-9 w-12 overflow-hidden rounded-lg border transition ${
-                  selected
-                    ? "border-[var(--kx-primary)] ring-1 ring-[var(--kx-primary)]/40"
-                    : "border-[var(--kx-hairline)] opacity-70 hover:opacity-100"
+                key={sc.id}
+                onClick={() => void saveSettings({ ...settings, ui: { ...settings.ui, landing3dPreset: sc.id } })}
+                className={`rounded-md px-2 py-1 font-medium transition ${
+                  preset3d === sc.id
+                    ? "bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
+                    : "text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
                 }`}
               >
-                <img src={`./assets/heroes/${m.iconFile}`} alt={m.name} className="h-full w-full object-cover" />
+                {sc.label}
               </button>
-            );
-          })}
-          <button
-            onClick={() => void navigate("heroes")}
-            className="ml-1 flex h-9 items-center gap-1.5 rounded-lg border border-[var(--kx-hairline)] bg-white/[0.025] px-2.5 text-xs font-medium text-[var(--kx-text-muted)] transition hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
-            title="Открыть тактический HUD героев"
-          >
-            <Swords size={13} className="text-[var(--kx-primary)]" />
-            <span>HUD</span>
-          </button>
-        </div>
-      </div>
-
-      {/* Row 2: Starred Favorite Models Quick-Switch Strip */}
-      <div>
-        <div className="mb-2 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--kx-text-muted)]">
-            <Star size={13} className="fill-[var(--kx-primary)] text-[var(--kx-primary)]" />
-            <span>{locale === "en" ? "Favorite models" : "Избранные модели"}</span>
-          </span>
-          <button
-            onClick={() => void navigate("settings")}
-            className="text-[12px] text-[var(--kx-text-muted)] transition hover:text-[var(--kx-primary)]"
-          >
-            {locale === "en" ? "Configure keys & providers" : "Настроить ключи и модели"}
-          </button>
-        </div>
-
-        <div className="flex flex-wrap gap-2">
-          {favorites.length === 0 ? (
-            <div className="text-xs text-[var(--kx-text-muted)]">
-              {locale === "en"
-                ? "Star any model in the selector below to pin it here for 1-click switching."
-                : "Нажмите ★ рядом с любой моделью в выборе снизу, чтобы закрепить её здесь."}
-            </div>
-          ) : (
-            favorites.map((fav) => {
-              const prov = settings.providers.find((p) => p.id === fav.providerId);
-              const isSelected =
-                settings.activeSelection?.providerId === fav.providerId &&
-                settings.activeSelection?.modelId === fav.modelId;
-              const isConfigured = Boolean(prov?.apiKey.trim()) || fav.providerId === "kx3ag-cloud-gateway";
-              return (
-                <div
-                  key={`${fav.providerId}:${fav.modelId}`}
-                  className={`group flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 transition ${
-                    isSelected
-                      ? "border-[var(--kx-primary)] bg-[var(--kx-primary-container)]/50 text-[var(--kx-primary)]"
-                      : "border-[var(--kx-hairline)] bg-white/[0.025] text-[var(--kx-text)] hover:border-white/20 hover:bg-white/[0.05]"
-                  }`}
-                >
-                  <button
-                    onClick={() => void selectFavorite(fav.providerId, fav.modelId)}
-                    className="flex items-center gap-2 text-left"
-                  >
-                    <span
-                      className="h-1.5 w-1.5 rounded-full"
-                      style={{ background: isConfigured ? "#3CE87B" : "var(--kx-text-muted)" }}
-                      title={isConfigured ? "API ключ задан" : "Нужен API ключ"}
-                    />
-                    <span className="font-mono text-[12px] font-medium">{fav.modelId}</span>
-                    {prov && <span className="text-[11px] text-[var(--kx-text-muted)]">{prov.name}</span>}
-                  </button>
-                  <button
-                    onClick={() => void toggleFavoriteModel(fav.providerId, fav.modelId)}
-                    className="ml-0.5 rounded p-0.5 text-[var(--kx-primary)] opacity-55 transition hover:bg-white/10 hover:opacity-100"
-                    title="Убрать из избранного"
-                    aria-label="Убрать из избранного"
-                  >
-                    <Star size={11} className="fill-current" />
-                  </button>
-                </div>
-              );
-            })
-          )}
-        </div>
-      </div>
-
-      {/* Row 3: Asymmetric 60/40 Operational Split (Container-responsive when Workbench is open!) */}
-      <div className="grid gap-6 @[820px]:grid-cols-[1.35fr_1fr]">
-        {/* Left 60%: Tactical Launch Workflows */}
-        <div>
-          <div className="mb-2 text-[12.5px] font-medium text-[var(--kx-text-muted)]">
-            {locale === "en" ? "Quick workflows" : "Быстрые сценарии"}
+            ))}
+            <button
+              onClick={() => void openProjectDirectory()}
+              className="ml-1 flex items-center gap-1 rounded-md border border-[var(--kx-hairline)] bg-white/[0.03] px-2 py-1 text-[var(--kx-text)] hover:bg-white/[0.07]"
+            >
+              <FolderPlus size={11} className="text-[var(--kx-primary)]" />
+              <span>{locale === "en" ? "Open Folder" : "Папка"}</span>
+            </button>
           </div>
-          <div className="divide-y divide-[var(--kx-hairline)] overflow-hidden rounded-xl border border-[var(--kx-hairline)] bg-white/[0.015]">
-            {workflows.map((wf) => (
+        </div>
+
+        {/* 6 Crisp Workflow Cards (No AI Slop) */}
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {workflows.map((wf) => (
+            <button
+              key={wf.title}
+              onClick={wf.onClick}
+              className="group flex flex-col items-start rounded-xl border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/85 p-3.5 text-left backdrop-blur-xs transition hover:border-[var(--kx-primary)]/45 hover:bg-[var(--kx-surface-high)]"
+            >
+              <div className="mb-2 flex items-center gap-2 text-[12.5px] font-semibold text-[var(--kx-text)]">
+                {wf.icon}
+                <span>{wf.title}</span>
+              </div>
+              <p className="text-[11.5px] leading-relaxed text-[var(--kx-text-muted)]">{wf.desc}</p>
+            </button>
+          ))}
+        </div>
+
+        {/* Favorite Models Strip with Real Vendor SVGs */}
+        {favorites.length > 0 && (
+          <div className="rounded-xl border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/75 p-3 backdrop-blur-xs">
+            <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--kx-text-muted)]">
+              <span className="flex items-center gap-1.5 font-medium">
+                <Star size={11} className="fill-[var(--kx-primary)] text-[var(--kx-primary)]" />
+                <span>{locale === "en" ? "Pinned models" : "Избранные модели"}</span>
+              </span>
+              <button onClick={() => void navigate("settings")} className="hover:text-[var(--kx-primary)]">
+                {locale === "en" ? "Configure providers" : "Настроить провайдеры"}
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {favorites.map((fav) => {
+                const prov = settings.providers.find((p) => p.id === fav.providerId);
+                const vk = inferVendorKey(fav.modelId, prov?.name, prov?.format);
+                const active =
+                  settings.activeSelection?.providerId === fav.providerId &&
+                  settings.activeSelection?.modelId === fav.modelId;
+                return (
+                  <button
+                    key={`${fav.providerId}:${fav.modelId}`}
+                    onClick={() => void selectFavorite(fav.providerId, fav.modelId)}
+                    className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] transition ${
+                      active
+                        ? "border-[var(--kx-primary)]/60 bg-[var(--kx-primary-container)]/55 text-[var(--kx-primary)]"
+                        : "border-[var(--kx-hairline)] bg-black/30 text-[var(--kx-text)] hover:border-white/25"
+                    }`}
+                  >
+                    <img src={`./assets/vendors/ic_vendor_${vk}.svg`} alt="" className="h-3.5 w-3.5 object-contain" />
+                    <span className="font-mono text-[11px]">{fav.modelId}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* Recent Threads Quick Jump */}
+        {recentChats.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
+            <span className="flex items-center gap-1 text-[var(--kx-text-muted)]">
+              <Sparkles size={11} className="text-[var(--kx-secondary)]" />
+              <span>{locale === "en" ? "Recent:" : "Недавние:"}</span>
+            </span>
+            {recentChats.map((c) => (
               <button
-                key={wf.title}
-                onClick={wf.onClick}
-                className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition hover:bg-white/[0.04]"
+                key={c.id}
+                onClick={() => void navigate("chat", c.id)}
+                className="max-w-[210px] truncate rounded-full border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/80 px-2.5 py-0.5 text-[var(--kx-text-muted)] transition hover:border-[var(--kx-primary)]/40 hover:text-[var(--kx-text)]"
               >
-                <div className="flex min-w-0 items-center gap-3">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/[0.04]">
-                    {wf.icon}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="truncate text-[13px] font-medium text-[var(--kx-text)]">{wf.title}</div>
-                    <div className="truncate text-[11.5px] text-[var(--kx-text-muted)]">{wf.desc}</div>
-                  </div>
-                </div>
-                <span className="shrink-0 rounded-md border border-[var(--kx-hairline)] bg-black/30 px-2 py-0.5 font-mono text-[11px] text-[var(--kx-text-muted)]">
-                  {wf.tag}
-                </span>
+                {c.title}
               </button>
             ))}
           </div>
-        </div>
-
-        {/* Right 40%: Recent Sessions or Live Workstation Readiness */}
-        <div className="flex flex-col gap-3">
-          {recentChats.length > 0 ? (
-            <div>
-              <div className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--kx-text-muted)]">
-                <Clock size={13} />
-                <span>{locale === "en" ? "Resume recent" : "Продолжить работу"}</span>
-              </div>
-              <div className="divide-y divide-[var(--kx-hairline)] overflow-hidden rounded-xl border border-[var(--kx-hairline)] bg-white/[0.015]">
-                {recentChats.map((c) => {
-                  const f = folders.find((fl) => fl.id === c.folderId);
-                  return (
-                    <button
-                      key={c.id}
-                      onClick={() => void navigate("chat", c.id)}
-                      className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left transition hover:bg-white/[0.04]"
-                    >
-                      <div className="min-w-0">
-                        <div className="truncate text-[13px] font-medium text-[var(--kx-text)]">{c.title}</div>
-                        {f && (
-                          <div className="mt-0.5 flex items-center gap-1 text-[11px] text-[var(--kx-text-muted)]">
-                            <FolderGit2 size={11} />
-                            <span className="truncate">{f.name}</span>
-                          </div>
-                        )}
-                      </div>
-                      <span className="shrink-0 font-mono text-[11px] text-[var(--kx-text-muted)]">{shortAge(c.updatedAt)}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div>
-              <div className="mb-2 flex items-center gap-1.5 text-[12.5px] font-medium text-[var(--kx-text-muted)]">
-                <Wrench size={13} />
-                <span>{locale === "en" ? "Workstation status" : "Состояние станции"}</span>
-              </div>
-              <div className="space-y-2 rounded-xl border border-[var(--kx-hairline)] bg-white/[0.015] p-3.5 text-[12.5px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--kx-text-muted)]">Embedded Python 3.13 + Ripgrep</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
-                    <CheckCircle2 size={13} /> Готово
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--kx-text-muted)]">Monaco IDE + ConPTY терминал</span>
-                  <span className="inline-flex items-center gap-1 font-medium text-emerald-400">
-                    <CheckCircle2 size={13} /> Офлайн
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--kx-text-muted)]">MCP серверы и навыки</span>
-                  <button
-                    onClick={() => void navigate("skills_mcp")}
-                    className="font-mono text-[11.5px] text-[var(--kx-primary)] hover:underline"
-                  >
-                    {connectedMcp} MCP / {skills.length} skills
-                  </button>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[var(--kx-text-muted)]">Хуки и расписание (Claude Code)</span>
-                  <div className="flex items-center gap-2 font-mono text-[11.5px]">
-                    <button onClick={() => void navigate("hooks")} className="inline-flex items-center gap-1 text-[var(--kx-primary)] hover:underline">
-                      <ShieldCheck size={12} /> {enabledHooksCount} hooks
-                    </button>
-                    <button onClick={() => void navigate("scheduled")} className="inline-flex items-center gap-1 text-[var(--kx-tertiary)] hover:underline">
-                      <CalendarClock size={12} /> {enabledTasksCount} tasks
-                    </button>
-                  </div>
-                </div>
-                <div className="flex items-center justify-between border-t border-[var(--kx-hairline)] pt-2">
-                  <span className="text-[var(--kx-text-muted)]">Веб-поиск и чтение страниц</span>
-                  <button
-                    onClick={() => onSendQuick("/search Главные обновления AI-инструментов разработки 2026")}
-                    className="inline-flex items-center gap-1 text-[12px] text-[var(--kx-tertiary)] hover:underline"
-                  >
-                    <Search size={12} /> Запустить /search
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </div>
   );

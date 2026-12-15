@@ -40,6 +40,7 @@ export type CompletionEvent =
   | { type: "tool_call_delta"; index: number; id?: string | null; name?: string | null; arguments?: string | null; signature?: string | null }
   | { type: "image"; dataUrl: string }
   | { type: "usage"; usage: TokenUsage }
+  | { type: "diagnostic"; text: string }
   | { type: "finished"; reason: string | null };
 
 export interface StreamDraftUpdate {
@@ -83,17 +84,44 @@ export interface AskUserResponse {
   skipped?: boolean;
 }
 
+export type SubagentRole = "coder" | "researcher" | "reviewer" | "tester" | "designer";
+
+export interface SubagentTranscriptEntry {
+  timestamp: number;
+  kind: "thought" | "tool" | "message" | "error";
+  label: string;
+  detail: string;
+}
+
 export interface SubagentRun {
   id: string;
   parentChatId: string;
+  parentMessageId?: string | null;
   agentId: string;
   agentName: string;
+  role?: SubagentRole;
+  providerId?: string | null;
+  modelId?: string | null;
   task: string;
   worktreePath: string | null;
-  status: "running" | "done" | "error";
+  branch?: string | null;
+  status: "running" | "done" | "error" | "cancelled";
   summary: string;
+  addedLines?: number;
+  removedLines?: number;
+  toolSteps?: number;
+  transcript?: SubagentTranscriptEntry[];
   startedAt: number;
   finishedAt: number | null;
+}
+
+export interface GitWorktreeDiffStats {
+  path: string;
+  branch: string | null;
+  added: number;
+  removed: number;
+  filesChanged: number;
+  dirty: boolean;
 }
 
 export interface GatewayUser {

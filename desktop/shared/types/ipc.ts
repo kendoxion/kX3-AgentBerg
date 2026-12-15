@@ -19,6 +19,7 @@ import type {
   FileTreeNode,
   GatewayProbeReport,
   GatewayStatusReport,
+  GitWorktreeDiffStats,
   GitWorktreeInfo,
   McpRuntimeState,
   RevisionDiffPayload,
@@ -39,6 +40,9 @@ import type {
   ModelDescriptor,
   ModelSelection,
   ProviderProfile,
+  SshServerConfig,
+  VpnNodeConfig,
+  VpnSettings,
 } from "./settings";
 
 export interface Kx3DesktopApi {
@@ -66,6 +70,12 @@ export interface Kx3DesktopApi {
     exportEncryptedKeys: (passphrase: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
     importEncryptedKeys: (passphrase: string) => Promise<{ ok: boolean; settings?: AppSettings; error?: string }>;
     getRuntimeInfo: () => Promise<{ node: string; python: string; git: string; rgPath: string; userDataDir: string; osLabel: string }>;
+    importCustomFont: (kind: "ui" | "mono") => Promise<{
+      ok: boolean;
+      font?: import("./settings").CustomFontEntry;
+      settings?: AppSettings;
+      error?: string;
+    }>;
   };
   gateway: {
     pingHealth: (baseUrl: string) => Promise<{ ok: boolean; latencyMs: number; version?: string }>;
@@ -113,6 +123,9 @@ export interface Kx3DesktopApi {
     resolveAskUser: (requestId: string, response: AskUserResponse) => Promise<void>;
     onArtifact: (cb: (payload: { chatId: string; artifact: ArtifactPayload }) => void) => () => void;
     onSubagentUpdate: (cb: (run: SubagentRun) => void) => () => void;
+    listSubagents: (chatId?: string | null) => Promise<SubagentRun[]>;
+    stopSubagent: (runId: string) => Promise<boolean>;
+    sendSubagentFollowUp: (runId: string, instruction: string) => Promise<SubagentRun | null>;
     askSideQuestion: (chatId: string | null, question: string, incognito?: boolean) => Promise<{ ok: boolean; answer?: string; error?: string }>;
   };
   claude: {
@@ -141,17 +154,57 @@ export interface Kx3DesktopApi {
     getRevisionDiff: (revisionId: string) => Promise<RevisionDiffPayload | null>;
     rollbackRevisions: (revisionIds: string[], direction: "undo" | "redo", overwrite?: boolean) => Promise<Array<{ path: string; status: string; message?: string }>>;
     gitStatus: (rootPath: string) => Promise<{ branch: string | null; status: string; worktrees: GitWorktreeInfo[] }>;
-    gitCreateWorktree: (rootPath: string, branchName: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
-    gitRemoveWorktree: (rootPath: string, worktreePath: string) => Promise<{ ok: boolean; error?: string }>;
+    gitDiffStats: (cwd: string) => Promise<GitWorktreeDiffStats>;
+    gitCommit: (cwd: string, message: string, stageAll?: boolean) => Promise<{ ok: boolean; hash?: string; output?: string; error?: string }>;
+    gitLandWorktree: (mainRepoPath: string, sourceBranch: string, targetBranch?: string, squash?: boolean) => Promise<{ ok: boolean; output?: string; error?: string }>;
+    gitCreateWorktree: (rootPath: string, branchName: string) => Promise<{ ok: boolean; path?: string; branch?: string; error?: string }>;
+    gitRemoveWorktree: (rootPath: string, worktreePath: string, deleteBranch?: string) => Promise<{ ok: boolean; error?: string }>;
     listAppFiles: () => Promise<Array<{ name: string; path: string; size: number; modifiedAt: number; category: "upload" | "workspace" | "artifact" }>>;
   };
   pty: {
-    create: (cwd: string, shell?: string) => Promise<{ id: string; shell: string; cwd: string }>;
+    create: (cwd: string, shell?: string) => Promise<{ id: string; shell: string; cwd: string; label: string }>;
+    list: () => Promise<Array<{ id: string; label: string; shell: string; cwd: string; createdAt: number; alive: boolean; handoverPending: boolean; handoverPrompt?: string }>>;
+    attach: (id: string) => Promise<{ info: { id: string; label: string; shell: string; cwd: string; handoverPending: boolean; handoverPrompt?: string }; replay: string } | null>;
     write: (id: string, data: string) => Promise<void>;
     resize: (id: string, cols: number, rows: number) => Promise<void>;
     kill: (id: string) => Promise<void>;
+    handBackToAgent: (id: string) => Promise<boolean>;
+    openExternalTerminal: (cwd: string, shell?: string) => Promise<{ ok: boolean; error?: string }>;
     onData: (cb: (payload: { id: string; data: string }) => void) => () => void;
     onExit: (cb: (payload: { id: string; exitCode: number }) => void) => () => void;
+    onHandover: (cb: (payload: { id: string; pending: boolean; prompt?: string }) => void) => () => void;
+  };
+  ssh: {
+    importLocalConfig: () => Promise<{ ok: boolean; added: number; servers: SshServerConfig[] }>;
+    getStates: () => Promise<Record<string, boolean>>;
+    connect: (serverId: string) => Promise<{ ok: boolean; error?: string }>;
+    disconnect: (serverId: string) => Promise<void>;
+    getTelemetry: (serverId: string) => Promise<{
+      serverId: string;
+      hostname: string;
+      osInfo: string;
+      uptime: string;
+      loadAvg: string;
+      memUsedMb: number;
+      memTotalMb: number;
+      diskUsage: string;
+      gpuSummary: string | null;
+      checkedAt: number;
+    }>;
+    sftpListDir: (serverId: string, remoteDir: string) => Promise<{
+      resolvedPath: string;
+      entries: Array<{ name: string; path: string; isDir: boolean; size: number; mtime: number; permissions: string }>;
+    }>;
+    sftpReadFile: (serverId: string, remotePath: string) => Promise<{ content: string }>;
+    sftpWriteFile: (serverId: string, remotePath: string, content: string) => Promise<void>;
+    sftpUploadDialog: (serverId: string, remoteDir: string) => Promise<{ ok: boolean; count: number; error?: string }>;
+    sftpDownloadDialog: (serverId: string, remotePath: string) => Promise<{ ok: boolean; localPath?: string; error?: string }>;
+    openShell: (serverId: string, cols?: number, rows?: number) => Promise<{ shellId: string }>;
+    writeShell: (shellId: string, data: string) => Promise<void>;
+    resizeShell: (shellId: string, cols: number, rows: number) => Promise<void>;
+    closeShell: (shellId: string) => Promise<void>;
+    onShellData: (cb: (payload: { shellId: string; data: string }) => void) => () => void;
+    onShellExit: (cb: (payload: { shellId: string }) => void) => () => void;
   };
   mcp: {
     listStates: () => Promise<McpRuntimeState[]>;
@@ -205,6 +258,199 @@ export interface Kx3DesktopApi {
   };
   providers: {
     testConnection: (provider: ProviderProfile) => Promise<{ ok: boolean; latencyMs: number; modelsCount?: number; error?: string }>;
+    diagnoseAndRepairModel: (
+      providerId: string,
+      modelId: string,
+    ) => Promise<{ ok: boolean; ttftMs: number | null; repairsApplied: string[]; error?: string }>;
+  };
+  vpn: {
+    getStatus: () => Promise<{
+      connected: boolean;
+      runningEngine: "sing-box" | "direct-proxy" | "none";
+      activeNodeId: string | null;
+      activeNodeName: string | null;
+      routingMode: "AI_AND_BROWSER" | "ALL_APP" | "OFF";
+      effectiveProxyUrl: string | null;
+      singBoxAvailable: boolean;
+      singBoxPath: string | null;
+      lastError: string | null;
+      connectedSince: number | null;
+    }>;
+    connect: (vpnSettings?: VpnSettings) => Promise<{
+      connected: boolean;
+      runningEngine: "sing-box" | "direct-proxy" | "none";
+      activeNodeId: string | null;
+      activeNodeName: string | null;
+      routingMode: "AI_AND_BROWSER" | "ALL_APP" | "OFF";
+      effectiveProxyUrl: string | null;
+      singBoxAvailable: boolean;
+      singBoxPath: string | null;
+      lastError: string | null;
+      connectedSince: number | null;
+    }>;
+    disconnect: () => Promise<void>;
+    pingAll: (nodes: VpnNodeConfig[]) => Promise<Record<string, number | null>>;
+    importUris: (rawText: string) => Promise<{ ok: boolean; added: number; nodes: VpnNodeConfig[] }>;
+    onStatusChanged: (cb: (status: unknown) => void) => () => void;
+  };
+  learning: {
+    listTrajectories: (limit?: number) => Promise<Array<{ id: string; taskCategory: string; prompt: string; modelId: string; outcome: string; userRating: number; createdAt: number }>>;
+    rateTrajectory: (id: string, rating: number) => Promise<void>;
+    exportDataset: (format: "openai_jsonl" | "sharegpt_json" | "dpo_jsonl") => Promise<{ ok: boolean; path?: string; count: number }>;
+    exportOllamaModelfile: (baseModel: string) => Promise<{ ok: boolean; path?: string }>;
+    exportUnslothScript: (baseModel: string) => Promise<{ ok: boolean; path?: string }>;
+  };
+  browser: {
+    captureWebviewPage: (
+      webContentsId: number,
+    ) => Promise<{ dataUrl: string; localPath: string; name: string } | null>;
+    toggleDevTools: (webContentsId: number) => Promise<boolean>;
+    probeLocalDevServers: () => Promise<Array<{ port: number; url: string; label: string; alive: boolean }>>;
+    saveDesignCapture: (payload: {
+      raw: unknown;
+      webContentsId?: number;
+      workspaceDir?: string | null;
+    }) => Promise<{
+      ok: boolean;
+      slug?: string;
+      dir?: string;
+      screenshotPath?: string | null;
+      screenshotDataUrl?: string | null;
+      tokensPath?: string;
+      blueprintPath?: string;
+      manifestPath?: string;
+      assetCount?: number;
+      error?: string;
+    }>;
+    listCapturedDesigns: (workspaceDir?: string | null) => Promise<
+      Array<{
+        slug: string;
+        dir: string;
+        url: string;
+        title: string;
+        capturedAt: number;
+        screenshotPath: string | null;
+        assetCount: number;
+      }>
+    >;
+    readCapturedDesign: (
+      slug: string,
+      workspaceDir?: string | null,
+    ) => Promise<{
+      slug: string;
+      url: string;
+      title: string;
+      dir: string;
+      screenshotPath: string | null;
+      tokens: Record<string, unknown>;
+      assets: Array<{
+        id: string;
+        kind: "svg" | "image";
+        fileName: string;
+        localPath: string;
+        width?: number;
+        height?: number;
+        sizeBytes: number;
+        previewSvg?: string;
+      }>;
+    } | null>;
+    reportConsoleEvent: (entry: {
+      level: "error" | "warn" | "info" | "network";
+      message: string;
+      source?: string;
+      line?: number;
+      url?: string;
+    }) => Promise<void>;
+    setActiveUrl: (url: string) => Promise<void>;
+    listConsole: (errorsOnly?: boolean) => Promise<
+      Array<{ id: string; timestamp: number; level: string; message: string; source?: string; line?: number; url?: string }>
+    >;
+    clearConsole: () => Promise<void>;
+  };
+  media: {
+    generateImage: (req: {
+      prompt: string;
+      negativePrompt?: string;
+      backend?: "auto" | "openai" | "gemini" | "openrouter" | "flux_rest" | "a1111" | "comfyui" | "runway_rest";
+      providerId?: string;
+      model?: string;
+      aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
+      seed?: number;
+      stylePreset?: string;
+      referenceImagePath?: string;
+      localEndpoint?: string;
+      customApiKey?: string;
+      workspaceDir?: string | null;
+    }) => Promise<{
+      ok: boolean;
+      entry?: {
+        id: string;
+        kind: "image" | "video";
+        prompt: string;
+        backend: string;
+        model: string;
+        localPath: string;
+        fileName: string;
+        mimeType: string;
+        sizeBytes: number;
+        createdAt: number;
+        aspectRatio?: string;
+        seed?: number;
+        dataUrl?: string;
+      };
+      error?: string;
+    }>;
+    generateVideo: (req: {
+      prompt: string;
+      negativePrompt?: string;
+      backend?: "auto" | "openai" | "gemini" | "openrouter" | "flux_rest" | "a1111" | "comfyui" | "runway_rest";
+      providerId?: string;
+      model?: string;
+      aspectRatio?: "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
+      durationSec?: number;
+      seed?: number;
+      localEndpoint?: string;
+      customApiKey?: string;
+      workspaceDir?: string | null;
+    }) => Promise<{
+      ok: boolean;
+      entry?: {
+        id: string;
+        kind: "image" | "video";
+        prompt: string;
+        backend: string;
+        model: string;
+        localPath: string;
+        fileName: string;
+        mimeType: string;
+        sizeBytes: number;
+        createdAt: number;
+        aspectRatio?: string;
+        seed?: number;
+        dataUrl?: string;
+      };
+      error?: string;
+    }>;
+    listGenerated: (workspaceDir?: string | null) => Promise<
+      Array<{
+        id: string;
+        kind: "image" | "video";
+        prompt: string;
+        backend: string;
+        model: string;
+        localPath: string;
+        fileName: string;
+        mimeType: string;
+        sizeBytes: number;
+        createdAt: number;
+        aspectRatio?: string;
+        seed?: number;
+        dataUrl?: string;
+      }>
+    >;
+    onVideoProgress: (
+      cb: (p: { jobId: string; status: string; progressPct: number; message: string; error?: string }) => void,
+    ) => () => void;
   };
 }
 

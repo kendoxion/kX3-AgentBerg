@@ -9,3 +9,5 @@ resources/python/
 resources/bin/
 resources/models/
 release-v3/
+public/vendor/
+crates/*/target/

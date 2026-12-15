@@ -57,6 +57,11 @@ export interface AgentProfile {
 export interface AgentSettings {
   agents: AgentProfile[];
   activeAgentId: string;
+  advisorModel?: {
+    providerId: string;
+    modelId: string;
+    reasoningEffort: string | null;
+  } | null;
 }
 
 export const MAIN_AGENT_ID = "main";

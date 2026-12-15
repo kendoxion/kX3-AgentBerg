@@ -1,10 +1,13 @@
-import React from "react";
-import { FileDiff, FolderTree, Globe, Shield, Terminal, X } from "lucide-react";
+import React, { useState } from "react";
+import { FileDiff, Film, FolderTree, Globe, Layers, Shield, Terminal, X } from "lucide-react";
 import { t } from "@/i18n/dict";
 import { useWorkstationStore, type WorkbenchTabId } from "@/store/useWorkstationStore";
+
+const LineageOverviewTab = React.lazy(() => import("./LineageOverviewTab").then((m) => ({ default: m.LineageOverviewTab })));
 const BrowserArtifactsTab = React.lazy(() => import("./BrowserArtifactsTab").then((m) => ({ default: m.BrowserArtifactsTab })));
 const EditorDiffTab = React.lazy(() => import("./EditorDiffTab").then((m) => ({ default: m.EditorDiffTab })));
 const HeroTelemetryTab = React.lazy(() => import("./HeroTelemetryTab").then((m) => ({ default: m.HeroTelemetryTab })));
+const MediaStudioTab = React.lazy(() => import("./MediaStudioTab").then((m) => ({ default: m.MediaStudioTab })));
 const ProjectPlanTab = React.lazy(() => import("./ProjectPlanTab").then((m) => ({ default: m.ProjectPlanTab })));
 const TerminalTab = React.lazy(() => import("./TerminalTab").then((m) => ({ default: m.TerminalTab })));
 
@@ -16,6 +19,12 @@ export const RightWorkbench: React.FC = () => {
   const setWorkbenchTab = useWorkstationStore((s) => s.setWorkbenchTab);
   const setWorkbenchOpen = useWorkstationStore((s) => s.setWorkbenchOpen);
   const locale = useWorkstationStore((s) => s.settings?.ui.locale ?? "ru");
+
+  // Keep TerminalTab alive once mounted so PTY sessions never drop on tab switch
+  const [terminalEverMounted, setTerminalEverMounted] = useState(false);
+  if (workbenchOpen && workbenchTab === "terminal" && !terminalEverMounted) {
+    setTerminalEverMounted(true);
+  }
 
   if (!workbenchOpen) return null;
 
@@ -33,10 +42,12 @@ export const RightWorkbench: React.FC = () => {
   };
 
   const tabs: Array<{ id: WorkbenchTabId; icon: React.ReactNode; label: string; title: string }> = [
-    { id: "editor_diff", icon: <FileDiff size={13} />, label: locale === "en" ? "Code" : "Код", title: t(locale, "workbenchDiff") },
+    { id: "lineage_overview", icon: <Layers size={13} />, label: "Lineage", title: "Workspace, Git & Parallel Subagents" },
+    { id: "editor_diff", icon: <FileDiff size={13} />, label: locale === "en" ? "Diff" : "Код", title: t(locale, "workbenchDiff") },
     { id: "browser_artifacts", icon: <Globe size={13} />, label: locale === "en" ? "Web" : "Веб", title: t(locale, "workbenchBrowser") },
     { id: "terminal", icon: <Terminal size={13} />, label: "PTY", title: t(locale, "workbenchTerminal") },
     { id: "project_plan", icon: <FolderTree size={13} />, label: locale === "en" ? "Files" : "Файлы", title: t(locale, "workbenchProject") },
+    { id: "media_studio", icon: <Film size={13} />, label: "Media", title: "Image & Video Studio" },
     { id: "hero_hud", icon: <Shield size={13} />, label: locale === "en" ? "Hero" : "Герой", title: t(locale, "workbenchHero") },
   ];
 
@@ -65,14 +76,14 @@ export const RightWorkbench: React.FC = () => {
                 key={tb.id}
                 onClick={() => setWorkbenchTab(tb.id)}
                 title={tb.title}
-                className={`flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-[11px] font-medium transition ${
+                className={`flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-[11px] font-medium transition ${
                   active
                     ? "bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
                     : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-[var(--kx-text)]"
                 }`}
               >
                 {tb.icon}
-                <span className="hidden xl:inline">{tb.label}</span>
+                <span className="hidden 2xl:inline">{tb.label}</span>
               </button>
             );
           })}
@@ -86,13 +97,20 @@ export const RightWorkbench: React.FC = () => {
       </div>
 
       {/* Active Workbench Body */}
-      <div className="flex-1 overflow-hidden">
+      <div className="relative flex-1 overflow-hidden">
         <React.Suspense fallback={null}>
-        {workbenchTab === "editor_diff" && <EditorDiffTab />}
-        {workbenchTab === "browser_artifacts" && <BrowserArtifactsTab />}
-        {workbenchTab === "terminal" && <TerminalTab />}
-        {workbenchTab === "project_plan" && <ProjectPlanTab />}
-        {workbenchTab === "hero_hud" && <HeroTelemetryTab />}`n        </React.Suspense>
+          {workbenchTab === "lineage_overview" && <LineageOverviewTab />}
+          {workbenchTab === "editor_diff" && <EditorDiffTab />}
+          {workbenchTab === "browser_artifacts" && <BrowserArtifactsTab />}
+          {workbenchTab === "project_plan" && <ProjectPlanTab />}
+          {workbenchTab === "hero_hud" && <HeroTelemetryTab />}
+          {workbenchTab === "media_studio" && <MediaStudioTab />}
+          {terminalEverMounted && (
+            <div className={workbenchTab === "terminal" ? "h-full w-full" : "hidden"}>
+              <TerminalTab />
+            </div>
+          )}
+        </React.Suspense>
       </div>
     </aside>
   );

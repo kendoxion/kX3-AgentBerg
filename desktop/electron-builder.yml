@@ -1,6 +1,12 @@
 appId: com.kendoxion.kx3ag.desktop
 productName: InvokerKX3
 copyright: Copyright © 2026 kendoxion (GPL-3.0)
+compression: maximum
+asar: true
+electronLanguages:
+  - en-US
+  - ru
+  - uk
 directories:
   output: release
   buildResources: build
@@ -8,6 +14,12 @@ files:
   - dist-electron/**/*
   - dist-renderer/**/*
   - package.json
+  - "!**/*.map"
+  - "!**/*.d.ts"
+  - "!**/tests/**"
+  - "!**/crates/**"
+  - "!**/node_modules/*/{README,CHANGELOG,LICENSE,CONTRIBUTING}*"
+  - "!**/node_modules/.cache/**"
 extraResources:
   - from: resources
     to: resources
@@ -22,6 +34,7 @@ asarUnpack:
   - "**/node_modules/@vscode/ripgrep/**/*"
   - "**/node_modules/onnxruntime-node/**/*"
   - "**/node_modules/sharp/**/*"
+  - "**/resources/bin/kx3-core*"
 win:
   target:
     - target: nsis

@@ -146,6 +146,16 @@ export interface ToolSettings {
 export type ImageQuality = "SMALL" | "BALANCED" | "HIGH";
 export type TypingMode = "FADE" | "TYPEWRITER" | "RAW";
 
+export type PromptProfileMode = "standard" | "direct_unrestricted" | "raw";
+
+export interface SamplingSettings {
+  temperature?: number | null;
+  topP?: number | null;
+  minP?: number | null;
+  repetitionPenalty?: number | null;
+  maxTokens?: number | null;
+}
+
 export interface ChatSettings {
   showTokenUsage: boolean;
   showContext: boolean;
@@ -161,6 +171,10 @@ export interface ChatSettings {
   charsPerSecond: number;
   contextWindows: Record<string, number>;
   compactSuggestAt: number;
+  promptProfile?: PromptProfileMode;
+  autoTaskRouting?: boolean;
+  sampling?: SamplingSettings;
+  modelPolicyOverrides?: Record<string, ModelPolicyKind>;
 }
 
 export interface VoiceProvider {
@@ -187,6 +201,7 @@ export interface VoiceSettings {
 }
 
 export type AppThemePreset =
+  | "T3_OBSIDIAN"
   | "CLAUDE_CODE"
   | "INVOKER_OBSIDIAN"
   | "DOTA_BETA"
@@ -198,7 +213,16 @@ export type AppThemePreset =
   | "SYSTEM_DYNAMIC";
 
 export type AppLocale = "ru" | "uk" | "en";
-export type UiFontPreset = "onest" | "golos" | "manrope" | "plex" | "exo2";
+export type UiFontPreset = "onest" | "golos" | "manrope" | "plex" | "exo2" | "custom";
+export type Landing3dPreset = "astra_core" | "nebula_field" | "kinetic_grid" | "off";
+
+export interface CustomFontEntry {
+  id: string;
+  name: string;
+  filePath: string;
+  kind: "ui" | "mono";
+  dataUrl?: string;
+}
 
 export interface FavoriteModelRef {
   providerId: string;
@@ -211,6 +235,13 @@ export interface InterfaceSettings {
   locale: AppLocale;
   uiScale: number;
   fontFamily: UiFontPreset;
+  customUiFontName?: string;
+  codeFontFamily?: string;
+  customFonts?: CustomFontEntry[];
+  uiFontSizePx?: number;
+  lineHeight?: number;
+  motionLevel?: "full" | "reduced" | "none";
+  landing3dPreset?: Landing3dPreset;
   groupSidebarByProject: boolean;
   showBackendStatus: boolean;
   showLobbyHero: boolean;
@@ -222,10 +253,53 @@ export interface InterfaceSettings {
   minimizeToTray: boolean;
 }
 
+export type VpnProtocol = "vless" | "vmess" | "trojan" | "shadowsocks" | "hysteria2" | "wireguard" | "socks5" | "http";
+export type VpnRoutingMode = "AI_AND_BROWSER" | "ALL_APP" | "OFF";
+
+export interface VpnNodeConfig {
+  id: string;
+  name: string;
+  protocol: VpnProtocol;
+  host: string;
+  port: number;
+  rawUri: string;
+  lastPingMs?: number | null;
+}
+
+export interface VpnSettings {
+  enabled: boolean;
+  routingMode: VpnRoutingMode;
+  activeNodeId: string | null;
+  autoFastest: boolean;
+  killSwitch: boolean;
+  localSocksPort: number;
+  localHttpPort: number;
+  nodes: VpnNodeConfig[];
+  subscriptionUrls: string[];
+}
+
+export interface SshServerConfig {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  authType: "key_file" | "key_inline" | "password" | "agent";
+  privateKeyPath?: string;
+  privateKeyPem?: string;
+  password?: string;
+  passphrase?: string;
+  proxyJump?: string;
+  defaultPath?: string;
+  useVpnProxy?: boolean;
+}
+
 export interface NetworkSettings {
   dohEnabled: boolean;
   dohUrl: string;
   proxyUrl: string;
+  vpn?: VpnSettings;
+  sshServers?: SshServerConfig[];
 }
 
 export interface ProfileProgress {
@@ -248,6 +322,9 @@ export interface AppSettings {
   profile: ProfileProgress;
 }
 
+export type ModelPolicyKind = "uncensored" | "censored" | "local";
+export type ModelTaskStrength = "coding" | "reasoning" | "creative" | "vision" | "image" | "video" | "fast" | "long_context";
+
 export interface ModelDescriptor {
   id: string;
   name: string;
@@ -257,6 +334,13 @@ export interface ModelDescriptor {
   vision?: boolean;
   reasoning?: boolean;
   imageOutput?: boolean;
+  videoOutput?: boolean;
   webSearch?: boolean;
   tier?: string;
+  policy?: ModelPolicyKind;
+  taskStrengths?: ModelTaskStrength[];
+  vendorKey?: string;
+  ttftMs?: number | null;
+  healthStatus?: "working" | "repaired" | "degraded" | "unknown";
+  repairedNotes?: string[];
 }

@@ -100,11 +100,24 @@ if (fs.existsSync(appIconSrc)) {
   fs.copyFileSync(appIconSrc, path.join(outRoot, "invoker-icon.png"));
 }
 
+// Copy local Three.js ES modules for 100% offline 3D Artifacts Sandbox
+const threeBuildDir = path.join(desktopDir, "node_modules", "three", "build");
+const vendorOutDir = path.join(desktopDir, "public", "vendor");
+let threeCopied = 0;
+if (fs.existsSync(threeBuildDir)) {
+  ensureDir(vendorOutDir);
+  for (const name of fs.readdirSync(threeBuildDir)) {
+    if (!/^three\.(module|core)(\.min)?\.js$/i.test(name)) continue;
+    fs.copyFileSync(path.join(threeBuildDir, name), path.join(vendorOutDir, name));
+    threeCopied++;
+  }
+}
+
 // Ensure resources/ directory exists for electron-builder extraResources
 ensureDir(path.join(desktopDir, "resources", "bin"));
 ensureDir(path.join(desktopDir, "resources", "models"));
 ensureDir(path.join(desktopDir, "resources", "python"));
 
 console.log(
-  `[sync-assets] fonts=${fontsCopied}, hero/tier/item/ability=${nodpiCopied}, sounds=${rawCopied}, vendorSvgs=${vendorsConverted}`,
+  `[sync-assets] fonts=${fontsCopied}, hero/tier/item/ability=${nodpiCopied}, sounds=${rawCopied}, vendorSvgs=${vendorsConverted}, threeModules=${threeCopied}`,
 );

@@ -27,13 +27,20 @@ export interface AgentTool {
 
 const SENSITIVE_TOOLS = new Set([
   "run_command",
+  "run_in_pty",
   "run_python",
   "write_file",
   "edit_file",
+  "hash_patch_file",
+  "multi_edit_files",
   "http_request",
   "create_skill",
   "capture_screen",
   "spawn_subagent",
+  "spawn_parallel_subagents",
+  "generate_image",
+  "edit_image",
+  "generate_video",
 ]);
 
 const OVERFLOW_CHAR_LIMIT = 24_000;

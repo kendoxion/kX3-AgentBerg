@@ -8,7 +8,7 @@ export type MemoryTier = "INSTANT" | "LONG_TERM";
 
 export type RevisionOperation = "CREATED" | "MODIFIED";
 
-export type HarnessMode = "chat" | "plan" | "build" | "debug" | "creator";
+export type HarnessMode = "chat" | "plan" | "build" | "ultra_codex" | "debug" | "design_3d" | "creator";
 
 export type ReasoningEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 

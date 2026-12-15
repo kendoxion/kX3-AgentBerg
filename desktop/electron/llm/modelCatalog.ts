@@ -1,5 +1,7 @@
 import type { ChatGptAuth, ModelDescriptor, ProviderProfile } from "../../shared/types/settings";
+import { inferModelPolicy, inferTaskStrengths, inferVendorKey } from "../../shared/domain/taskModelRouter";
 import { HttpPool, TIMEOUT_HEALTH_MS, TIMEOUT_STATUS_MS } from "./httpPool";
+import type { ModelQuirksStore } from "./modelQuirksStore";
 
 const FALLBACK_MODELS: Record<string, ModelDescriptor[]> = {
   PERPLEXITY: [
@@ -23,9 +25,10 @@ const FALLBACK_MODELS: Record<string, ModelDescriptor[]> = {
 function inferTraits(id: string): Partial<ModelDescriptor> {
   const lower = id.toLowerCase();
   return {
-    reasoning: /\b(o1|o3|o4|reason|r1|thinking|opus|sonnet-4|sonnet-3\.7|gemini-2\.5|gemini-3)/.test(lower),
-    vision: /\b(gpt-4|gpt-5|o3|o4|claude-3|claude-4|gemini|sonar|vision|vl)/.test(lower),
-    imageOutput: /\b(image|dall-e|imagen)/.test(lower),
+    reasoning: /\b(o1|o3|o4|reason|r1|thinking|opus|sonnet-4|sonnet-3\.7|gemini-2\.5|gemini-3|qwq|kimi-k2)/.test(lower),
+    vision: /\b(gpt-4|gpt-5|o3|o4|claude-3|claude-4|gemini|sonar|vision|vl|pixtral)/.test(lower),
+    imageOutput: /\b(image|dall-e|imagen|flux|sdxl)/.test(lower),
+    videoOutput: /\b(veo|sora|kling|runway|luma|wan2|hunyuan-video)/.test(lower),
     webSearch: /\b(sonar|search|perplexity|kx3\/auto)/.test(lower),
   };
 }
@@ -33,12 +36,46 @@ function inferTraits(id: string): Partial<ModelDescriptor> {
 export class ModelCatalogService {
   private readonly cache = new Map<string, { fetchedAt: number; models: ModelDescriptor[] }>();
 
-  constructor(private readonly http: HttpPool) {}
+  constructor(
+    private readonly http: HttpPool,
+    private readonly quirks?: ModelQuirksStore,
+  ) {}
+
+  private enrichModel(m: ModelDescriptor, provider: ProviderProfile): ModelDescriptor {
+    const q = this.quirks?.getOptional(provider.id, m.id);
+    const repairedNotes: string[] = [];
+    if (q) {
+      if (!q.supportsStreamOptions) repairedNotes.push("no stream_options");
+      if (!q.supportsReasoningEffort) repairedNotes.push("no reasoning_effort");
+      if (!q.supportsNativeTools) repairedNotes.push("XML tool bridge");
+      if (!q.supportsSystemRole) repairedNotes.push("system folded");
+      if (!q.supportsStreaming) repairedNotes.push("JSON fallback");
+    }
+    const healthStatus: ModelDescriptor["healthStatus"] = !q
+      ? "unknown"
+      : q.lastError
+        ? "degraded"
+        : repairedNotes.length > 0
+          ? "repaired"
+          : q.lastHealthyAt
+            ? "working"
+            : "unknown";
+
+    return {
+      ...m,
+      policy: m.policy ?? inferModelPolicy(m.id, provider.baseUrl),
+      vendorKey: m.vendorKey ?? inferVendorKey(m.id, provider.name, provider.format),
+      taskStrengths: m.taskStrengths ?? inferTaskStrengths(m.id, m),
+      ttftMs: q?.avgTtftMs ?? null,
+      healthStatus,
+      repairedNotes: repairedNotes.length > 0 ? repairedNotes : undefined,
+    };
+  }
 
   async listModels(provider: ProviderProfile, forceRefresh = false): Promise<ModelDescriptor[]> {
     const cached = this.cache.get(provider.id);
     if (!forceRefresh && cached && Date.now() - cached.fetchedAt < 60_000) {
-      return cached.models;
+      return cached.models.map((m) => this.enrichModel(m, provider));
     }
 
     const base = provider.baseUrl.trim().replace(/\/+$/, "");
@@ -50,7 +87,7 @@ export class ModelCatalogService {
 
     try {
       if (provider.format === "PERPLEXITY") {
-        const models = FALLBACK_MODELS.PERPLEXITY.map((m) => ({ ...m, providerId: provider.id }));
+        const models = FALLBACK_MODELS.PERPLEXITY.map((m) => this.enrichModel({ ...m, providerId: provider.id }, provider));
         this.cache.set(provider.id, { fetchedAt: Date.now(), models });
         return models;
       }
@@ -65,16 +102,19 @@ export class ModelCatalogService {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         const data = (await res.json()) as { models?: Array<{ name: string; displayName?: string; inputTokenLimit?: number }> };
         const models: ModelDescriptor[] = (data.models ?? [])
-          .filter((m) => m.name.includes("gemini") || m.name.includes("gemma"))
+          .filter((m) => /gemini|gemma|imagen|veo/i.test(m.name))
           .map((m) => {
             const id = m.name.replace(/^models\//, "");
-            return {
-              id,
-              name: m.displayName || id,
-              providerId: provider.id,
-              contextWindow: m.inputTokenLimit,
-              ...inferTraits(id),
-            };
+            return this.enrichModel(
+              {
+                id,
+                name: m.displayName || id,
+                providerId: provider.id,
+                contextWindow: m.inputTokenLimit,
+                ...inferTraits(id),
+              },
+              provider,
+            );
           });
         this.cache.set(provider.id, { fetchedAt: Date.now(), models });
         return models;
@@ -89,21 +129,29 @@ export class ModelCatalogService {
           timeoutMs: TIMEOUT_STATUS_MS,
         });
         if (!res.ok) {
-          return FALLBACK_MODELS.ANTHROPIC.map((m) => ({ ...m, providerId: provider.id }));
+          return FALLBACK_MODELS.ANTHROPIC.map((m) => this.enrichModel({ ...m, providerId: provider.id }, provider));
         }
         const data = (await res.json()) as { data?: Array<{ id: string; display_name?: string }> };
-        const models: ModelDescriptor[] = (data.data ?? []).map((m) => ({
-          id: m.id,
-          name: m.display_name || m.id,
-          providerId: provider.id,
-          ...inferTraits(m.id),
-        }));
-        const finalList = models.length > 0 ? models : FALLBACK_MODELS.ANTHROPIC.map((m) => ({ ...m, providerId: provider.id }));
+        const models: ModelDescriptor[] = (data.data ?? []).map((m) =>
+          this.enrichModel(
+            {
+              id: m.id,
+              name: m.display_name || m.id,
+              providerId: provider.id,
+              ...inferTraits(m.id),
+            },
+            provider,
+          ),
+        );
+        const finalList =
+          models.length > 0
+            ? models
+            : FALLBACK_MODELS.ANTHROPIC.map((m) => this.enrichModel({ ...m, providerId: provider.id }, provider));
         this.cache.set(provider.id, { fetchedAt: Date.now(), models: finalList });
         return finalList;
       }
 
-      // OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, Ollama, LM Studio, God Mode)
+      // OpenAI-compatible (OpenAI, DeepSeek, OpenRouter, Venice, Featherless, Ollama, LM Studio, llama.cpp, vLLM, God Mode)
       if (key) headers.Authorization = `Bearer ${key}`;
       const res = await this.http.fetchWithTimeout(`${base}/models`, {
         method: "GET",
@@ -112,7 +160,7 @@ export class ModelCatalogService {
       });
       if (!res.ok) {
         if (provider.format === "DEEPSEEK") {
-          return FALLBACK_MODELS.DEEPSEEK.map((m) => ({ ...m, providerId: provider.id }));
+          return FALLBACK_MODELS.DEEPSEEK.map((m) => this.enrichModel({ ...m, providerId: provider.id }, provider));
         }
         throw new Error(`HTTP ${res.status}`);
       }
@@ -120,33 +168,36 @@ export class ModelCatalogService {
       const models: ModelDescriptor[] = (data.data ?? []).map((m) => {
         const id = String(m.id ?? "");
         const caps = m.capabilities as Record<string, unknown> | undefined;
-        return {
-          id,
-          name: String(m.name ?? id),
-          providerId: provider.id,
-          ownedBy: typeof m.owned_by === "string" ? m.owned_by : undefined,
-          contextWindow: typeof m.context_length === "number" ? m.context_length : undefined,
-          ...inferTraits(id),
-          ...(caps
-            ? {
-                vision: Boolean(caps.vision),
-                reasoning: Boolean(caps.reasoning),
-                webSearch: Boolean(caps.web_search),
-              }
-            : {}),
-          tier: typeof m.tier === "string" ? m.tier : undefined,
-        };
+        return this.enrichModel(
+          {
+            id,
+            name: String(m.name ?? id),
+            providerId: provider.id,
+            ownedBy: typeof m.owned_by === "string" ? m.owned_by : undefined,
+            contextWindow: typeof m.context_length === "number" ? m.context_length : undefined,
+            ...inferTraits(id),
+            ...(caps
+              ? {
+                  vision: Boolean(caps.vision),
+                  reasoning: Boolean(caps.reasoning),
+                  webSearch: Boolean(caps.web_search),
+                }
+              : {}),
+            tier: typeof m.tier === "string" ? m.tier : undefined,
+          },
+          provider,
+        );
       });
       this.cache.set(provider.id, { fetchedAt: Date.now(), models });
       return models;
     } catch {
       const fallback = FALLBACK_MODELS[provider.format];
-      return fallback ? fallback.map((m) => ({ ...m, providerId: provider.id })) : [];
+      return fallback ? fallback.map((m) => this.enrichModel({ ...m, providerId: provider.id }, provider)) : [];
     }
   }
 
   /**
-   * Auto-discovers local LLM servers (Ollama, LM Studio, llama.cpp server, vLLM) on localhost.
+   * Auto-discovers local LLM servers (Ollama, LM Studio, llama.cpp, vLLM, TabbyAPI, KoboldCpp) on localhost.
    */
   async detectLocalServers(): Promise<Array<{ name: string; baseUrl: string; models: string[] }>> {
     const candidates = [
@@ -154,6 +205,8 @@ export class ModelCatalogService {
       { name: "LM Studio (Local)", baseUrl: "http://127.0.0.1:1234/v1" },
       { name: "llama.cpp Server", baseUrl: "http://127.0.0.1:8080/v1" },
       { name: "vLLM (Local)", baseUrl: "http://127.0.0.1:8000/v1" },
+      { name: "TabbyAPI (Local)", baseUrl: "http://127.0.0.1:5000/v1" },
+      { name: "KoboldCpp (Local)", baseUrl: "http://127.0.0.1:5001/v1" },
     ];
     const found: Array<{ name: string; baseUrl: string; models: string[] }> = [];
     await Promise.all(
@@ -175,9 +228,6 @@ export class ModelCatalogService {
     return found;
   }
 
-  /**
-   * ChatGPT Subscription Device Code OAuth (ported from ChatGptAuthClient.kt).
-   */
   async startChatGptDeviceCode(): Promise<{
     userCode: string;
     verificationUrl: string;

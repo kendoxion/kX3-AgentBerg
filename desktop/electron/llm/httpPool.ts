@@ -1,6 +1,7 @@
 import dns from "node:dns";
 import net from "node:net";
 import type { NetworkSettings } from "../../shared/types/settings";
+import { LOCAL_BYPASS_RULES } from "../network/vpnManager";
 
 export const TIMEOUT_HEALTH_MS = 8_000;
 export const TIMEOUT_STATUS_MS = 12_000;
@@ -18,18 +19,24 @@ try {
   // ignore in restricted environments
 }
 
+function getElectronModule(): {
+  app?: { isReady: () => boolean; configureHostResolver?: (opts: Record<string, unknown>) => Promise<void> };
+  net?: { fetch: typeof fetch };
+  session?: { defaultSession?: { setProxy: (cfg: Record<string, unknown>) => Promise<void> } };
+} | null {
+  if (!process.versions?.electron) return null;
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require("electron") as ReturnType<typeof getElectronModule>;
+  } catch {
+    return null;
+  }
+}
+
 function getNativeFetch(): typeof fetch {
-  if (process.versions?.electron) {
-    try {
-      // Electron's Chromium net.fetch honors Windows WinHTTP proxy, VPN split-tunnels, OS TLS roots, and IPv4/IPv6 failover
-      // eslint-disable-next-line @typescript-eslint/no-require-imports
-      const electron = require("electron") as { app?: { isReady: () => boolean }; net?: { fetch: typeof fetch } };
-      if (electron.app?.isReady() && typeof electron.net?.fetch === "function") {
-        return electron.net.fetch.bind(electron.net);
-      }
-    } catch {
-      // fall back to global fetch
-    }
+  const el = getElectronModule();
+  if (el?.app?.isReady() && typeof el.net?.fetch === "function") {
+    return el.net.fetch.bind(el.net);
   }
   return globalThis.fetch;
 }
@@ -91,21 +98,86 @@ export async function resilientFetch(input: string | URL | Request, init?: Reque
 }
 
 /**
- * Network configuration watcher with distinctUntilChanged semantics (AUDIT F1 fix)
- * and strict per-endpoint bounded timeouts (AUDIT F2 fix).
+ * Network configuration watcher with distinctUntilChanged semantics (AUDIT F1 fix),
+ * real Electron session proxy + DoH wiring, VPN proxy override, and HTTP/2 origin pre-warming.
  */
 export class HttpPool {
   private lastKey = "";
   private config: NetworkSettings = { dohEnabled: false, dohUrl: "", proxyUrl: "" };
+  private vpnProxyOverride: string | null = null;
   private rebuildCount = 0;
+  private readonly prewarmedOrigins = new Set<string>();
 
   updateSettings(next: NetworkSettings): boolean {
-    const key = `${next.dohEnabled}|${next.dohUrl.trim()}|${next.proxyUrl.trim()}`;
+    const key = `${next.dohEnabled}|${next.dohUrl.trim()}|${next.proxyUrl.trim()}|${this.vpnProxyOverride ?? ""}`;
     if (key === this.lastKey) return false;
     this.lastKey = key;
     this.config = { ...next };
     this.rebuildCount++;
+    this.applyToRuntimeSession();
     return true;
+  }
+
+  setVpnProxyOverride(proxyUrl: string | null): void {
+    const next = proxyUrl?.trim() || null;
+    if (next === this.vpnProxyOverride) return;
+    this.vpnProxyOverride = next;
+    this.lastKey = "";
+    this.updateSettings(this.config);
+  }
+
+  getEffectiveProxyUrl(): string | null {
+    return this.vpnProxyOverride || this.config.proxyUrl.trim() || null;
+  }
+
+  private applyToRuntimeSession(): void {
+    const el = getElectronModule();
+    if (!el?.app?.isReady()) return;
+
+    const effectiveProxy = this.getEffectiveProxyUrl();
+    const bypass = LOCAL_BYPASS_RULES.join(";");
+
+    if (el.session?.defaultSession?.setProxy) {
+      if (effectiveProxy) {
+        void el.session.defaultSession
+          .setProxy({
+            mode: "fixed_servers",
+            proxyRules: effectiveProxy,
+            proxyBypassRules: bypass,
+          })
+          .catch(() => undefined);
+      } else {
+        void el.session.defaultSession.setProxy({ mode: "system" }).catch(() => undefined);
+      }
+    }
+
+    if (typeof el.app.configureHostResolver === "function") {
+      if (this.config.dohEnabled && this.config.dohUrl.trim()) {
+        void el.app
+          .configureHostResolver({
+            secureDnsMode: "secure",
+            secureDnsServers: [this.config.dohUrl.trim()],
+          })
+          .catch(() => undefined);
+      } else {
+        void el.app.configureHostResolver({ secureDnsMode: "automatic" }).catch(() => undefined);
+      }
+    }
+  }
+
+  /**
+   * Performs a fire-and-forget TCP/TLS/HTTP2 connection pre-warm to slash TTFT on first prompt.
+   */
+  prewarmOrigin(baseUrl: string): void {
+    try {
+      const origin = new URL(baseUrl).origin;
+      if (origin.includes("127.0.0.1") || origin.includes("localhost")) return;
+      if (this.prewarmedOrigins.has(origin)) return;
+      this.prewarmedOrigins.add(origin);
+      void this.fetchWithTimeout(origin, { method: "HEAD", timeoutMs: 4_000 }).catch(() => undefined);
+    } catch {
+      // ignore invalid url
+    }
   }
 
   getRebuildCount(): number {
@@ -114,6 +186,10 @@ export class HttpPool {
 
   getConfig(): NetworkSettings {
     return { ...this.config };
+  }
+
+  async fetch(url: string, init: RequestInit = {}, timeoutMs = TIMEOUT_STATUS_MS): Promise<Response> {
+    return this.fetchWithTimeout(url, { ...init, timeoutMs });
   }
 
   async fetchWithTimeout(
