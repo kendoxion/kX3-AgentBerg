@@ -6,6 +6,7 @@ import type {
   HarnessMode,
   MemoryEntity,
   MessageEntity,
+  ReasoningEffort,
   ReminderEntity,
   RevisionEntity,
 } from "@shared/types/entities";
@@ -51,6 +52,7 @@ interface WorkstationState {
 
   // Isolated high-frequency SSE streaming map (prevents tree-wide re-renders!)
   streamingDrafts: Record<string, StreamDraftUpdate>;
+  pendingChats: Record<string, { startedAt: number; label: string }>;
   completedChats: Record<string, { finishedAt: number; unread: boolean }>;
   pendingApprovals: ApprovalRequest[];
   pendingAsks: AskUserRequest[];
@@ -141,6 +143,9 @@ interface WorkstationState {
   showToast: (msg: string) => void;
   pushUndoAction: (label: string, undo: () => Promise<void>) => void;
   runUndoAction: () => Promise<void>;
+  markChatPending: (chatId: string, label?: string) => void;
+  clearChatPending: (chatId: string) => void;
+  updateChatEffortLocally: (chatId: string | null, effort: ReasoningEffort | null) => void;
   cancelActiveAction: () => Promise<void>;
   toggleFavoriteModel: (providerId: string, modelId: string) => Promise<void>;
   setUiScale: (scale: number) => Promise<void>;
@@ -174,6 +179,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   revisions: [],
 
   streamingDrafts: {},
+  pendingChats: {},
   completedChats: {},
   pendingApprovals: [],
   pendingAsks: [],
@@ -520,31 +526,60 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
       get().showToast(done > 0 ? `Отменена правка: ${latest.path.split(/[\\/]/).pop()}` : "Файл изменён вручную — откройте Diff");
     }
   },
+  markChatPending: (chatId, label = "Подключение к модели...") =>
+    set((s) => ({
+      pendingChats: { ...s.pendingChats, [chatId]: { startedAt: Date.now(), label } },
+    })),
+  clearChatPending: (chatId) =>
+    set((s) => {
+      if (!s.pendingChats[chatId]) return s;
+      const next = { ...s.pendingChats };
+      delete next[chatId];
+      return { pendingChats: next };
+    }),
+  updateChatEffortLocally: (chatId, effort) =>
+    set((s) => ({
+      chats: chatId
+        ? s.chats.map((c) => (c.id === chatId ? { ...c, reasoningEffort: effort } : c))
+        : s.chats,
+      settings: s.settings
+        ? {
+            ...s.settings,
+            activeSelection: s.settings.activeSelection
+              ? { ...s.settings.activeSelection, reasoningEffort: effort }
+              : s.settings.activeSelection,
+          }
+        : s.settings,
+    })),
   cancelActiveAction: async () => {
     const cid = get().activeChatId;
     if (!cid) return;
     const approvals = get().pendingApprovals.filter((a) => a.chatId === cid);
     const asks = get().pendingAsks.filter((a) => a.chatId === cid);
-    for (const a of approvals) {
-      await window.kx3.chats.resolveApproval(a.id, "deny");
-    }
-    for (const a of asks) {
-      await window.kx3.chats.resolveAskUser(a.id, { chosen: [], skipped: true });
-    }
-    await window.kx3.chats.cancelStream(cid);
+    // Clear UI immediately (0ms perceived cancel latency) before awaiting IPC
     set((s) => {
       const nextDrafts = { ...s.streamingDrafts };
       delete nextDrafts[cid];
+      const nextPending = { ...s.pendingChats };
+      delete nextPending[cid];
       const nextCompleted = { ...s.completedChats };
       delete nextCompleted[cid];
       return {
         streamingDrafts: nextDrafts,
+        pendingChats: nextPending,
         completedChats: nextCompleted,
         pendingApprovals: s.pendingApprovals.filter((a) => a.chatId !== cid),
         pendingAsks: s.pendingAsks.filter((a) => a.chatId !== cid),
       };
     });
-    get().showToast("Действие отменено");
+    for (const a of approvals) {
+      void window.kx3.chats.resolveApproval(a.id, "deny");
+    }
+    for (const a of asks) {
+      void window.kx3.chats.resolveAskUser(a.id, { chosen: [], skipped: true });
+    }
+    await window.kx3.chats.cancelStream(cid);
+    get().showToast("Запрос отменён");
   },
   toggleFavoriteModel: async (providerId, modelId) => {
     const cur = get().settings;
@@ -576,6 +611,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
 
   _onStreamUpdate: (upd) => {
     set((s) => {
+      const nextPending = s.pendingChats[upd.chatId] ? { ...s.pendingChats } : s.pendingChats;
+      if (nextPending !== s.pendingChats) delete nextPending[upd.chatId];
+
       if (upd.status === "done" || upd.status === "error") {
         const next = { ...s.streamingDrafts };
         delete next[upd.chatId];
@@ -585,12 +623,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
         } else {
           delete nextCompleted[upd.chatId];
         }
-        return { streamingDrafts: next, completedChats: nextCompleted };
+        return { streamingDrafts: next, pendingChats: nextPending, completedChats: nextCompleted };
       }
       const nextCompleted = s.completedChats[upd.chatId] ? { ...s.completedChats } : s.completedChats;
       if (nextCompleted !== s.completedChats) delete nextCompleted[upd.chatId];
       return {
         streamingDrafts: { ...s.streamingDrafts, [upd.chatId]: upd },
+        pendingChats: nextPending,
         completedChats: nextCompleted,
       };
     });

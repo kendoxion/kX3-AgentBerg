@@ -2,31 +2,34 @@ import React from "react";
 import {
   Box,
   Bug,
-  Code2,
+  Eye,
   FolderGit2,
   FolderPlus,
   GitBranch,
   Globe,
+  Layers,
   Server,
   Sparkles,
   Star,
-  Zap,
+  Terminal,
 } from "lucide-react";
 import type { Landing3dPreset } from "@shared/types/settings";
 import { effectiveEngineMode } from "@shared/domain/engineModeSwitcher";
 import { inferVendorKey } from "@shared/domain/taskModelRouter";
 import { resolvePalette } from "@shared/domain/themes";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
+import { AsciiEyeCanvas } from "./AsciiEyeCanvas";
 
 const ThreeLandingCanvas = React.lazy(() =>
   import("./ThreeLandingCanvas").then((m) => ({ default: m.ThreeLandingCanvas })),
 );
 
 const SCENE_PRESETS: Array<{ id: Landing3dPreset; label: string }> = [
+  { id: "ascii_eye", label: "Red Eye" },
   { id: "astra_core", label: "Astra 3D" },
   { id: "nebula_field", label: "Nebula" },
   { id: "kinetic_grid", label: "Grid" },
-  { id: "off", label: "2D Off" },
+  { id: "off", label: "Off" },
 ];
 
 interface Props {
@@ -54,7 +57,7 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
   const favorites = settings.favoriteModels ?? [];
   const recentChats = chats.slice(0, 4);
   const palette = resolvePalette(settings.ui.themePreset, settings.ui.darkTheme);
-  const preset3d: Landing3dPreset = settings.ui.landing3dPreset ?? "astra_core";
+  const preset3d: Landing3dPreset = settings.ui.landing3dPreset ?? "ascii_eye";
 
   const selectFavorite = async (providerId: string, modelId: string) => {
     const provider = settings.providers.find((p) => p.id === providerId);
@@ -72,51 +75,79 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
     showToast(`${provider.name}: ${modelId}`);
   };
 
+  const launchCliWindow = async () => {
+    const cwd = activeFolder?.workspacePath ?? ".";
+    const res = await window.kx3.pty.openStandaloneCli(cwd);
+    showToast(res.ok ? "Launched standalone kx3 CLI window" : res.error || "Failed to open CLI window");
+  };
+
   const workflows = [
     {
-      icon: <Zap size={14} className="text-[var(--kx-primary)]" />,
-      title: "Ultra Codex",
-      desc: locale === "en" ? "Parallel worktree subagents + LSP gate + test loop" : "Параллельные субагенты, LSP и автопроверка",
-      onClick: () => onSendQuick("/ultra Index this workspace and propose a parallel implementation plan"),
+      icon: <Layers size={14} className="text-rose-400" />,
+      title: locale === "en" ? "Multi-Model Orchestrator" : "Оркестратор моделей",
+      desc:
+        locale === "en"
+          ? "Run 2–5 models in parallel (Swarm / Council / Coder+Critic) and fuse the best result"
+          : "Параллельный запуск 2–5 моделей (Swarm / Council / Coder+Critic) с синтезом",
+      onClick: () =>
+        onSendQuick(
+          "/ultra Index this workspace and split implementation across parallel specialist subagents with full test verification",
+        ),
     },
     {
-      icon: <Box size={14} className="text-[var(--kx-secondary)]" />,
-      title: locale === "en" ? "3D & UI Studio" : "3D и UI Студия",
-      desc: locale === "en" ? "Build Three.js scenes or bespoke non-slop interfaces" : "Сцены Three.js, анимации и чистые интерфейсы",
-      onClick: () => onSendQuick("Create an interactive Three.js 3D showcase artifact with smooth orbital controls and show_artifact"),
+      icon: <Terminal size={14} className="text-sky-400" />,
+      title: locale === "en" ? "Standalone kx3 CLI Window" : "Отдельное окно kx3 CLI",
+      desc:
+        locale === "en"
+          ? "Zero-overhead truecolor terminal window — faster streaming than Codex CLI"
+          : "Быстрый нативный терминал без нагрузки UI — быстрее Codex CLI",
+      onClick: () => void launchCliWindow(),
     },
     {
       icon: <Globe size={14} className="text-emerald-400" />,
       title: locale === "en" ? "Clone Web Design" : "Клонировать дизайн",
-      desc: locale === "en" ? "Open Dev Browser to extract tokens, SVGs & layout DNA" : "Открыть браузер для извлечения токенов и SVG",
+      desc:
+        locale === "en"
+          ? "Open Dev Browser to extract CSS tokens, SVGs & layout DNA"
+          : "Открыть Dev-браузер для извлечения токенов, макета и SVG",
       onClick: () => setWorkbenchTab("browser_artifacts"),
     },
     {
-      icon: <Server size={14} className="text-sky-400" />,
+      icon: <Box size={14} className="text-violet-400" />,
+      title: locale === "en" ? "3D & UI Studio" : "3D и UI Студия",
+      desc:
+        locale === "en"
+          ? "Build offline Three.js scenes or bespoke liquid-glass interfaces"
+          : "Сцены Three.js, анимации и чистые интерфейсы",
+      onClick: () =>
+        onSendQuick("Create an interactive Three.js 3D showcase artifact with smooth orbital controls and show_artifact"),
+    },
+    {
+      icon: <Server size={14} className="text-cyan-400" />,
       title: locale === "en" ? "SSH Remote Server" : "Удалённый SSH сервер",
-      desc: locale === "en" ? "Edit remote files via SFTP & run remote AI agents" : "SFTP файлы, терминал и агент на сервере",
+      desc:
+        locale === "en"
+          ? "Edit remote files via SFTP & run remote AI agents"
+          : "SFTP файлы, терминал и агент на удалённом сервере",
       onClick: () => void navigate("servers"),
     },
     {
-      icon: <Code2 size={14} className="text-amber-300" />,
-      title: locale === "en" ? "Read-Only Plan" : "План без правок",
-      desc: locale === "en" ? "Inspect symbols & risks before touching files" : "Инспекция кода до внесения изменений",
-      onClick: () => onSendQuick("/plan Audit the architecture and list prioritized improvements"),
-    },
-    {
-      icon: <Bug size={14} className="text-red-400" />,
-      title: locale === "en" ? "Deep Debug" : "Поиск бага",
-      desc: locale === "en" ? "Correlate stack traces, LSP errors & git diff" : "Анализ стектрейса, LSP и git diff",
+      icon: <Bug size={14} className="text-amber-300" />,
+      title: locale === "en" ? "Deep Debug & Plan" : "Отладка и План",
+      desc:
+        locale === "en"
+          ? "Correlate stack traces, live LSP diagnostics & git diff"
+          : "Анализ стектрейса, живые ошибки LSP и git diff",
       onClick: () => onSendQuick("/debug Inspect git status, recent errors, and failing tests"),
     },
   ];
 
   return (
-    <div className="relative flex min-h-full w-full flex-col items-center justify-center overflow-hidden py-6">
-      {/* Lazy-Loaded Interactive Three.js WebGL Stage (0% GPU once chat begins) */}
-      {preset3d !== "off" && (
+    <div className="relative flex min-h-full w-full flex-col items-center justify-center overflow-hidden py-4">
+      {/* Lazy-Loaded Three.js WebGL Stage when 3D preset selected */}
+      {preset3d !== "off" && preset3d !== "ascii_eye" && (
         <React.Suspense fallback={null}>
-          <div className="pointer-events-none absolute inset-x-0 top-0 h-[340px] opacity-65 [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_80%)]">
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[340px] opacity-70 [mask-image:radial-gradient(ellipse_at_center,black_40%,transparent_80%)]">
             <ThreeLandingCanvas
               preset={preset3d}
               primaryHex={palette.primary}
@@ -127,12 +158,33 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
         </React.Suspense>
       )}
 
-      <div className="relative z-10 flex w-full max-w-[860px] flex-col gap-5 px-2">
-        {/* Top Stage Header + 3D Scene Switcher */}
+      <div className="relative z-10 flex w-full max-w-[900px] flex-col gap-4 px-2">
+        {/* Flagship Mouse-Tracking Red ASCII Eye Centerpiece */}
+        {preset3d === "ascii_eye" && (
+          <div className="kx-iridescent-frame relative mx-auto flex w-full flex-col items-center justify-center overflow-hidden rounded-2xl bg-[#07060A]/90 px-4 py-3 shadow-[0_24px_64px_rgba(0,0,0,0.65)] backdrop-blur-md">
+            <div className="mb-1 flex w-full items-center justify-between text-[10.5px] text-[var(--kx-text-muted)]">
+              <span className="inline-flex items-center gap-1.5 font-mono uppercase tracking-[0.16em] text-rose-400/90">
+                <Eye size={11} className="text-rose-500" />
+                <span>INVOKER KX3 · OPTIC CORE</span>
+              </span>
+              <span className="font-mono text-[10px] text-white/40">
+                {locale === "en" ? "tracking cursor · 60fps" : "следит за курсором · 60fps"}
+              </span>
+            </div>
+            <div className="flex w-full items-center justify-center overflow-hidden">
+              <AsciiEyeCanvas
+                reducedMotion={settings.ui.motionLevel === "reduced"}
+                className="max-h-[225px] w-auto object-contain"
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Top Stage Header + Visual Preset Switcher */}
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="mb-1.5 inline-flex items-center gap-2 rounded-full border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/80 px-2.5 py-0.5 text-[11px] text-[var(--kx-text-muted)] backdrop-blur-xs">
-              <span className="h-1.5 w-1.5 rounded-full bg-[var(--kx-primary)]" />
+            <div className="mb-1.5 inline-flex items-center gap-2 rounded-full border border-white/[0.10] bg-[var(--kx-surface)]/80 px-2.5 py-0.5 text-[11px] text-[var(--kx-text-muted)] backdrop-blur-xs">
+              <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-rose-500" />
               <span className="font-mono">{modeLabel}</span>
               {activeFolder && (
                 <>
@@ -150,25 +202,28 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
                 </span>
               )}
             </div>
-            <h1 className="text-[26px] font-semibold leading-tight tracking-[-0.03em] text-[var(--kx-text)]">
-              {activeFolder
-                ? locale === "en"
-                  ? `Ready in ${activeFolder.name}`
-                  : `Проект: ${activeFolder.name}`
-                : locale === "en"
-                  ? "What are we building?"
-                  : "Что собираем?"}
+            <h1 className="text-[25px] font-semibold leading-tight tracking-[-0.03em] text-[var(--kx-text)]">
+              {activeFolder ? (
+                <>
+                  <span>{locale === "en" ? "Ready in " : "Проект: "}</span>
+                  <span className="kx-iridescent-text">{activeFolder.name}</span>
+                </>
+              ) : (
+                <span className="kx-iridescent-text">
+                  {locale === "en" ? "What are we building?" : "Что собираем?"}
+                </span>
+              )}
             </h1>
           </div>
 
-          <div className="flex items-center gap-1 rounded-lg border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/85 p-0.5 text-[10.5px] backdrop-blur-xs">
+          <div className="flex flex-wrap items-center gap-1 rounded-xl border border-white/[0.10] bg-[var(--kx-surface)]/85 p-1 text-[10.5px] backdrop-blur-md">
             {SCENE_PRESETS.map((sc) => (
               <button
                 key={sc.id}
                 onClick={() => void saveSettings({ ...settings, ui: { ...settings.ui, landing3dPreset: sc.id } })}
-                className={`rounded-md px-2 py-1 font-medium transition ${
+                className={`rounded-lg px-2 py-1 font-medium transition ${
                   preset3d === sc.id
-                    ? "bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
+                    ? "kx-iridescent-pill border text-white"
                     : "text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
                 }`}
               >
@@ -177,23 +232,23 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
             ))}
             <button
               onClick={() => void openProjectDirectory()}
-              className="ml-1 flex items-center gap-1 rounded-md border border-[var(--kx-hairline)] bg-white/[0.03] px-2 py-1 text-[var(--kx-text)] hover:bg-white/[0.07]"
+              className="ml-1 flex items-center gap-1 rounded-lg border border-white/[0.10] bg-white/[0.04] px-2 py-1 text-[var(--kx-text)] transition hover:bg-white/[0.09]"
             >
-              <FolderPlus size={11} className="text-[var(--kx-primary)]" />
+              <FolderPlus size={11} className="text-rose-400" />
               <span>{locale === "en" ? "Open Folder" : "Папка"}</span>
             </button>
           </div>
         </div>
 
-        {/* 6 Crisp Workflow Cards (No AI Slop) */}
+        {/* 6 Iridescent Obsidian Workflow Cards */}
         <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {workflows.map((wf) => (
             <button
               key={wf.title}
               onClick={wf.onClick}
-              className="group flex flex-col items-start rounded-xl border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/85 p-3.5 text-left backdrop-blur-xs transition hover:border-[var(--kx-primary)]/45 hover:bg-[var(--kx-surface-high)]"
+              className="kx-iridescent-card group flex flex-col items-start rounded-xl p-3.5 text-left"
             >
-              <div className="mb-2 flex items-center gap-2 text-[12.5px] font-semibold text-[var(--kx-text)]">
+              <div className="mb-1.5 flex items-center gap-2 text-[12.5px] font-semibold text-[var(--kx-text)]">
                 {wf.icon}
                 <span>{wf.title}</span>
               </div>
@@ -204,10 +259,10 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
 
         {/* Favorite Models Strip with Real Vendor SVGs */}
         {favorites.length > 0 && (
-          <div className="rounded-xl border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/75 p-3 backdrop-blur-xs">
+          <div className="kx-iridescent-card rounded-xl p-3">
             <div className="mb-2 flex items-center justify-between text-[11px] text-[var(--kx-text-muted)]">
               <span className="flex items-center gap-1.5 font-medium">
-                <Star size={11} className="fill-[var(--kx-primary)] text-[var(--kx-primary)]" />
+                <Star size={11} className="fill-rose-400 text-rose-400" />
                 <span>{locale === "en" ? "Pinned models" : "Избранные модели"}</span>
               </span>
               <button onClick={() => void navigate("settings")} className="hover:text-[var(--kx-primary)]">
@@ -227,8 +282,8 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
                     onClick={() => void selectFavorite(fav.providerId, fav.modelId)}
                     className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] transition ${
                       active
-                        ? "border-[var(--kx-primary)]/60 bg-[var(--kx-primary-container)]/55 text-[var(--kx-primary)]"
-                        : "border-[var(--kx-hairline)] bg-black/30 text-[var(--kx-text)] hover:border-white/25"
+                        ? "kx-iridescent-pill text-white"
+                        : "border-[var(--kx-hairline)] bg-black/35 text-[var(--kx-text)] hover:border-white/25"
                     }`}
                   >
                     <img src={`./assets/vendors/ic_vendor_${vk}.svg`} alt="" className="h-3.5 w-3.5 object-contain" />
@@ -244,14 +299,14 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
         {recentChats.length > 0 && (
           <div className="flex flex-wrap items-center gap-1.5 text-[11.5px]">
             <span className="flex items-center gap-1 text-[var(--kx-text-muted)]">
-              <Sparkles size={11} className="text-[var(--kx-secondary)]" />
+              <Sparkles size={11} className="text-violet-400" />
               <span>{locale === "en" ? "Recent:" : "Недавние:"}</span>
             </span>
             {recentChats.map((c) => (
               <button
                 key={c.id}
                 onClick={() => void navigate("chat", c.id)}
-                className="max-w-[210px] truncate rounded-full border border-[var(--kx-hairline)] bg-[var(--kx-surface)]/80 px-2.5 py-0.5 text-[var(--kx-text-muted)] transition hover:border-[var(--kx-primary)]/40 hover:text-[var(--kx-text)]"
+                className="max-w-[210px] truncate rounded-full border border-white/[0.09] bg-[var(--kx-surface)]/80 px-2.5 py-0.5 text-[var(--kx-text-muted)] transition hover:border-rose-400/45 hover:text-[var(--kx-text)]"
               >
                 {c.title}
               </button>

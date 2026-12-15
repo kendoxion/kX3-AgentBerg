@@ -8,6 +8,7 @@ import { ChatLanding } from "./ChatLanding";
 import { Composer } from "./Composer";
 import { MessageItem } from "./MessageItem";
 import { ApprovalBanner, AskUserCard } from "./RichOutputs";
+import { WorkSummaryCard } from "./WorkSummaryCard";
 
 export const ChatView: React.FC = () => {
   const settings = useWorkstationStore((s) => s.settings);
@@ -16,12 +17,15 @@ export const ChatView: React.FC = () => {
   const messages = useWorkstationStore((s) => s.messages);
   const revisions = useWorkstationStore((s) => s.revisions);
   const streamingDraft = useWorkstationStore((s) => (s.activeChatId ? s.streamingDrafts[s.activeChatId] : undefined));
+  const pendingChat = useWorkstationStore((s) => (s.activeChatId ? s.pendingChats[s.activeChatId] : undefined));
   const completedInfo = useWorkstationStore((s) => (s.activeChatId ? s.completedChats[s.activeChatId] : undefined));
   const allApprovals = useWorkstationStore((s) => s.pendingApprovals);
   const allAsks = useWorkstationStore((s) => s.pendingAsks);
   const subagents = useWorkstationStore((s) => s.subagents);
   const startNewChat = useWorkstationStore((s) => s.startNewChat);
   const setWorkbenchTab = useWorkstationStore((s) => s.setWorkbenchTab);
+  const markChatPending = useWorkstationStore((s) => s.markChatPending);
+  const clearChatPending = useWorkstationStore((s) => s.clearChatPending);
   const cancelActiveAction = useWorkstationStore((s) => s.cancelActiveAction);
   const runUndoAction = useWorkstationStore((s) => s.runUndoAction);
 
@@ -76,12 +80,17 @@ export const ChatView: React.FC = () => {
       const c = await startNewChat();
       target = c.id;
     }
-    await window.kx3.chats.sendMessage({
-      chatId: target,
-      text,
-      attachments: [],
-      incognito: chatFilter === "incognito",
-    });
+    markChatPending(target, locale === "en" ? "Starting request…" : "Запуск задачи…");
+    try {
+      await window.kx3.chats.sendMessage({
+        chatId: target,
+        text,
+        attachments: [],
+        incognito: chatFilter === "incognito",
+      });
+    } catch {
+      clearChatPending(target);
+    }
   };
 
   // Fix Bug #2: if streamingDraft arrived before messages list refreshed, synthesize live message immediately
@@ -112,8 +121,43 @@ export const ChatView: React.FC = () => {
     };
   }, [streamingDraft, messages, settings?.activeSelection?.modelId]);
 
-  const isEmpty = messages.length === 0 && !streamingDraft;
-  const isBusy = Boolean(streamingDraft) || pendingApprovals.length > 0 || pendingAsks.length > 0;
+  const isEmpty = messages.length === 0 && !streamingDraft && !pendingChat;
+  const isBusy =
+    Boolean(streamingDraft || pendingChat) ||
+    runningSubagents.length > 0 ||
+    pendingApprovals.length > 0 ||
+    pendingAsks.length > 0;
+
+  const [busyStartedAt, setBusyStartedAt] = useState<number | null>(null);
+  const [busyElapsedMs, setBusyElapsedMs] = useState(0);
+
+  useEffect(() => {
+    if (!isBusy) {
+      setBusyStartedAt(null);
+      setBusyElapsedMs(0);
+      return;
+    }
+    const start = pendingChat?.startedAt ?? Date.now();
+    setBusyStartedAt((prev) => prev ?? start);
+    const id = setInterval(() => {
+      setBusyElapsedMs(Date.now() - (busyStartedAt ?? start));
+    }, 200);
+    return () => clearInterval(id);
+  }, [isBusy, pendingChat?.startedAt, busyStartedAt]);
+
+  // Global Esc shortcut for instant preemptive cancellation
+  useEffect(() => {
+    if (!isBusy) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      const st = useWorkstationStore.getState();
+      if (st.commandPaletteOpen || st.quickSummonOpen || st.shortcutsModalOpen || st.usageModalOpen || st.dotaProfileOpen) return;
+      e.preventDefault();
+      void cancelActiveAction();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [isBusy, cancelActiveAction]);
   const shouldVirtualize = messages.length > 35;
   const rowVirtualizer = useVirtualizer({
     count: shouldVirtualize ? messages.length : 0,
@@ -124,20 +168,25 @@ export const ChatView: React.FC = () => {
 
   return (
     <section
-      className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+      className="kx-ambient-iridescent flex h-full min-w-0 flex-1 flex-col overflow-hidden"
       style={{ background: "var(--kx-canvas)" }}
     >
-      {/* Live Execution / Cancel Ribbon */}
+      {/* Live Execution / Preemptive Cancel Ribbon */}
       {isBusy && (
-        <div className="flex items-center justify-between border-b border-[var(--kx-hairline)] bg-white/[0.025] px-5 py-1.5 text-xs">
+        <div className="kx-iridescent-bar flex items-center justify-between border-b border-white/[0.08] bg-[#100E16]/90 px-5 py-1.5 text-xs backdrop-blur-md">
           <div className="flex items-center gap-2 text-[var(--kx-text)]">
             {streamingDraft?.activeToolName ? (
               <>
                 <Wrench size={13} className="animate-spin text-[var(--kx-tertiary)]" />
                 <span>
-                  {locale === "en" ? "Running tool:" : "Выполняется:"}{" "}
+                  {locale === "en" ? "Running:" : "Выполняется:"}{" "}
                   <strong className="font-mono text-[var(--kx-tertiary)]">{streamingDraft.activeToolName}</strong>
                 </span>
+              </>
+            ) : pendingChat && !streamingDraft ? (
+              <>
+                <Loader2 size={13} className="animate-spin text-rose-400" />
+                <span>{pendingChat.label}</span>
               </>
             ) : streamingDraft?.reasoning && !streamingDraft.content ? (
               <>
@@ -146,18 +195,21 @@ export const ChatView: React.FC = () => {
               </>
             ) : (
               <>
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--kx-primary)]" />
-                <span>{locale === "en" ? "Generating response…" : "Генерация ответа…"}</span>
+                <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
+                <span>{locale === "en" ? "Streaming response…" : "Генерация ответа…"}</span>
               </>
             )}
+            <span className="rounded bg-white/[0.06] px-1.5 py-0.2 font-mono text-[10.5px] text-[var(--kx-text-muted)]">
+              {(Math.max(100, busyElapsedMs) / 1000).toFixed(1)}s
+            </span>
           </div>
           <button
             onClick={() => void cancelActiveAction()}
-            className="flex items-center gap-1.5 rounded-md border border-red-400/40 bg-red-500/15 px-2.5 py-1 text-[11.5px] font-medium text-red-200 transition hover:bg-red-500/25"
-            title="Отменить текущее действие (Esc)"
+            className="flex items-center gap-1.5 rounded-md border border-rose-400/55 bg-rose-500/20 px-2.5 py-1 text-[11.5px] font-semibold text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.25)] transition hover:bg-rose-500/35"
+            title="Преждевременно отменить (Esc)"
           >
             <Ban size={12} />
-            <span>{locale === "en" ? "Cancel action (Esc)" : "Отменить действие (Esc)"}</span>
+            <span>{locale === "en" ? "Cancel (Esc)" : "Отменить (Esc)"}</span>
           </button>
         </div>
       )}
@@ -346,6 +398,15 @@ export const ChatView: React.FC = () => {
             {pendingAsks.map((req) => (
               <AskUserCard key={req.id} req={req} />
             ))}
+
+            {!isBusy && messages.length > 0 && (
+              <WorkSummaryCard
+                messages={messages}
+                revisions={revisions}
+                subagents={activeSubagents}
+                locale={locale}
+              />
+            )}
           </div>
         )}
       </div>

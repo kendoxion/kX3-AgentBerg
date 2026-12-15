@@ -72,12 +72,23 @@ const ANSI = {
   reset: "\x1b[0m",
   bold: "\x1b[1m",
   dim: "\x1b[2m",
+  crimson: "\x1b[38;2;255;38;74m",
+  ruby: "\x1b[38;2;214;28;64m",
   violet: "\x1b[38;2;167;139;250m",
   blue: "\x1b[38;2;123;167;255m",
+  cyan: "\x1b[38;2;110;218;255m",
   green: "\x1b[38;2;52;211;153m",
   amber: "\x1b[38;2;251;191;36m",
   red: "\x1b[38;2;248;113;113m",
 };
+
+const RED_EYE_BANNER = [
+  `${ANSI.ruby}          .,-=+*#%@@%#*+=-,.          ${ANSI.reset}`,
+  `${ANSI.crimson}     .-=+*#%@@###${ANSI.bold}(@)${ANSI.reset}${ANSI.crimson}###@@%#*+=-.     ${ANSI.reset}`,
+  `${ANSI.crimson}   <==*#%@@####${ANSI.bold}(( • ))${ANSI.reset}${ANSI.crimson}####@@%#*==>   ${ANSI.reset}`,
+  `${ANSI.crimson}     .-=+*#%@@###${ANSI.bold}(@)${ANSI.reset}${ANSI.crimson}###@@%#*+=-.     ${ANSI.reset}`,
+  `${ANSI.ruby}          \`'-=+*#%@@%#*+=-'\`          ${ANSI.reset}`,
+].join("\n");
 
 async function runMain(): Promise<void> {
   const parsed = parseKx3CliArgs(process.argv.slice(2));
@@ -108,7 +119,7 @@ async function runMain(): Promise<void> {
 
   if (parsed.command === "models") {
     const data = await apiGet<ModelsResp>("/v1/models");
-    console.log(`${ANSI.violet}${ANSI.bold}InvokerKX3 Models${ANSI.reset} (active: ${data.activeSelection?.modelId ?? "none"})\n`);
+    console.log(`${ANSI.crimson}${ANSI.bold}InvokerKX3 Models${ANSI.reset} (active: ${data.activeSelection?.modelId ?? "none"})\n`);
     for (const p of data.providers) {
       if (p.models.length === 0) continue;
       console.log(`${ANSI.blue}${p.providerName}${ANSI.reset} (${p.models.length})`);
@@ -121,154 +132,253 @@ async function runMain(): Promise<void> {
   }
 
   const created = await apiPost<{ chat: { id: string; title: string } }>("/v1/chats", {
-    title: parsed.prompt ? parsed.prompt.slice(0, 48) : "kx3 Terminal TUI",
-    harnessMode: parsed.mode || "build",
+    title: parsed.prompt ? parsed.prompt.slice(0, 48) : "kx3 Fast CLI Window",
+    harnessMode: parsed.mode || "ultra_codex",
   });
   let chatId = created.chat.id;
-  let currentMode = parsed.mode || "build";
+  let currentMode = parsed.mode || "ultra_codex";
+  let streamingNow = false;
+  let activeAbort: AbortController | null = null;
 
-  const streamOnce = async (text: string): Promise<void> => {
-    const streamRes = await fetch(`${baseUrl}/v1/chats/${encodeURIComponent(chatId)}/stream`, { headers });
-    if (!streamRes.body) throw new Error("SSE stream unavailable");
-    await apiPost(`/v1/chats/${encodeURIComponent(chatId)}/send`, { text, harnessMode: currentMode });
+  const streamTurn = async (triggerFn: () => Promise<void>): Promise<void> => {
+    const tStart = performance.now();
+    let firstTokenMs: number | null = null;
+    let totalChars = 0;
+    const ac = new AbortController();
+    activeAbort = ac;
+    streamingNow = true;
 
-    const reader = streamRes.body.getReader();
-    const dec = new TextDecoder();
-    let buf = "";
-    let printedLen = 0;
+    try {
+      const streamRes = await fetch(`${baseUrl}/v1/chats/${encodeURIComponent(chatId)}/stream`, {
+        headers,
+        signal: ac.signal,
+      });
+      if (!streamRes.body) throw new Error("SSE stream unavailable");
+      await triggerFn();
 
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buf += dec.decode(value, { stream: true });
-      const lines = buf.split(/\r?\n/);
-      buf = lines.pop() ?? "";
-      for (const line of lines) {
-        if (!line.startsWith("data:")) continue;
-        try {
-          const ev = JSON.parse(line.slice(5).trim()) as {
+      const reader = streamRes.body.getReader();
+      const dec = new TextDecoder();
+      let buf = "";
+      let printedLen = 0;
+      let lastTool = "";
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buf += dec.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buf.indexOf("\n\n")) !== -1) {
+          const frame = buf.slice(0, idx);
+          buf = buf.slice(idx + 2);
+          const dataLine = frame.split("\n").find((l) => l.startsWith("data:"));
+          if (!dataLine) continue;
+          let payload: {
             content?: string;
             activeToolName?: string | null;
             status?: string;
             errorText?: string;
           };
-          if (ev.content && ev.content.length > printedLen) {
-            process.stdout.write(ev.content.slice(printedLen));
-            printedLen = ev.content.length;
+          try {
+            payload = JSON.parse(dataLine.slice(5).trim());
+          } catch {
+            continue;
           }
-          if (ev.activeToolName) {
-            process.stdout.write(`\n${ANSI.dim}[tool: ${ev.activeToolName}]${ANSI.reset}\n`);
+          if (payload.activeToolName && payload.activeToolName !== lastTool) {
+            lastTool = payload.activeToolName;
+            process.stdout.write(`\n${ANSI.amber}⚡ [${payload.activeToolName}]${ANSI.reset}\n`);
           }
-          if (ev.status === "done" || ev.status === "error") {
-            if (ev.errorText) process.stdout.write(`\n${ANSI.red}Error: ${ev.errorText}${ANSI.reset}`);
-            process.stdout.write("\n");
+          if (typeof payload.content === "string" && payload.content.length > printedLen) {
+            if (firstTokenMs === null) firstTokenMs = Math.round(performance.now() - tStart);
+            const delta = payload.content.slice(printedLen);
+            totalChars += delta.length;
+            process.stdout.write(delta);
+            printedLen = payload.content.length;
+          }
+          if (payload.status === "done" || payload.status === "error") {
+            const elapsedSec = Math.max(0.05, (performance.now() - tStart) / 1000);
+            const approxTokPerSec = Math.round(totalChars / 4 / elapsedSec);
+            if (payload.status === "error") {
+              process.stdout.write(`\n${ANSI.red}[error] ${payload.errorText ?? "failed"}${ANSI.reset}\n`);
+            } else {
+              process.stdout.write(
+                `\n${ANSI.dim}── Work Summary · ${elapsedSec.toFixed(1)}s · TTFT ${firstTokenMs ?? 0}ms · ~${approxTokPerSec} tok/s ──${ANSI.reset}\n`,
+              );
+            }
             await reader.cancel();
             return;
           }
-        } catch {
-          // ignore keepalive
         }
       }
+    } catch (err) {
+      if (ac.signal.aborted) {
+        process.stdout.write(`\n${ANSI.amber}[Cancelled]${ANSI.reset}\n`);
+      } else {
+        throw err;
+      }
+    } finally {
+      streamingNow = false;
+      activeAbort = null;
     }
   };
 
-  if (parsed.command === "run" && parsed.prompt) {
-    await streamOnce(parsed.prompt);
+  if (parsed.model) {
+    const modelsData = await apiGet<ModelsResp>("/v1/models");
+    for (const p of modelsData.providers) {
+      const hit = p.models.find((m) => m.id === parsed.model || m.id.endsWith(`/${parsed.model}`));
+      if (hit) {
+        await apiPost(`/v1/chats/${encodeURIComponent(chatId)}/model`, { providerId: p.providerId, modelId: hit.id });
+        break;
+      }
+    }
+  }
+
+  if (parsed.command === "run") {
+    if (!parsed.prompt) {
+      console.error("Usage: kx3 run \"<prompt>\" [--model <id>] [--mode ultra_codex|build|plan|debug]");
+      process.exit(1);
+    }
+    await streamTurn(() => apiPost(`/v1/chats/${encodeURIComponent(chatId)}/send`, { text: parsed.prompt!, harnessMode: currentMode }));
     return;
   }
 
-  // Interactive Crush/OpenCode-style ANSI TUI
-  const health = await apiGet<{ version: string; activeSelection?: { providerId: string; modelId: string; reasoningEffort?: string | null } }>("/v1/health");
+  // Interactive standalone ultra-fast CLI loop
+  const health = await apiGet<{ activeSelection?: { modelId?: string; reasoningEffort?: string | null } }>("/v1/health");
+  console.log("");
+  console.log(RED_EYE_BANNER);
   console.log(
-    `\n${ANSI.violet}${ANSI.bold}⚡ InvokerKX3 TUI v${health.version}${ANSI.reset} ` +
-      `${ANSI.dim}(connected to Desktop RPC · synced live)${ANSI.reset}`,
+    `\n${ANSI.crimson}${ANSI.bold}  InvokerKX3 Fast CLI v4.1${ANSI.reset} ${ANSI.dim}· Direct Zero-Overhead Mode · Ctrl+C aborts turn${ANSI.reset}`,
   );
   console.log(
-    `${ANSI.dim}Model: ${ANSI.reset}${ANSI.green}${health.activeSelection?.modelId ?? "unset"}${ANSI.reset} ` +
-      `${ANSI.dim}| Mode: ${ANSI.blue}${currentMode}${ANSI.reset} ` +
-      `${ANSI.dim}| Commands: /model [filter], /effort <lvl>, /mode <m>, /new, /quit${ANSI.reset}\n`,
+    `  ${ANSI.violet}Model:${ANSI.reset} ${health.activeSelection?.modelId ?? "default"}  ${ANSI.cyan}Mode:${ANSI.reset} ${currentMode}  ${ANSI.dim}CWD: ${process.cwd()}${ANSI.reset}`,
+  );
+  console.log(
+    `  ${ANSI.dim}Commands: /model [filter] · /orch <prompt> · /effort <off|low|med|high|xhigh|max> · /mode <ultra_codex|build|plan|debug> · /new · /quit${ANSI.reset}\n`,
   );
 
-  const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-  const ask = (q: string) => new Promise<string>((r) => rl.question(q, r));
+  const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: `${ANSI.crimson}kx3>${ANSI.reset} ` });
 
-  try {
-    while (true) {
-      const line = (await ask(`${ANSI.violet}kx3>${ANSI.reset} `)).trim();
-      if (!line) continue;
-      if (line === "/quit" || line === "/exit") break;
-
-      if (line.startsWith("/model")) {
-        const filter = line.slice("/model".length).trim().toLowerCase();
-        const data = await apiGet<ModelsResp>("/v1/models");
-        const flat: Array<{ providerId: string; providerName: string; modelId: string; policy: string }> = [];
-        for (const p of data.providers) {
-          for (const m of p.models) {
-            const pol = m.policy ?? "censored";
-            if (!filter || m.id.toLowerCase().includes(filter) || pol.includes(filter) || p.providerName.toLowerCase().includes(filter)) {
-              flat.push({ providerId: p.providerId, providerName: p.providerName, modelId: m.id, policy: pol });
-            }
-          }
-        }
-        const shown = flat.slice(0, 20);
-        if (shown.length === 0) {
-          console.log(`${ANSI.amber}No matching models.${ANSI.reset}`);
-          continue;
-        }
-        shown.forEach((m, i) => {
-          console.log(`  ${ANSI.violet}${i + 1}.${ANSI.reset} ${m.modelId} ${ANSI.dim}(${m.providerName} · ${m.policy})${ANSI.reset}`);
-        });
-        const pickRaw = (await ask(`${ANSI.dim}Select # (Enter to cancel): ${ANSI.reset}`)).trim();
-        const idx = Number(pickRaw) - 1;
-        if (idx >= 0 && idx < shown.length) {
-          const picked = shown[idx];
-          await apiPost(`/v1/chats/${encodeURIComponent(chatId)}/model`, {
-            providerId: picked.providerId,
-            modelId: picked.modelId,
-          });
-          console.log(`${ANSI.green}Switched live model -> ${picked.modelId} (${picked.providerName})${ANSI.reset}`);
-        }
-        continue;
-      }
-
-      if (line.startsWith("/effort ")) {
-        const lvl = line.slice("/effort ".length).trim();
-        const h = await apiGet<{ activeSelection?: { providerId: string; modelId: string } }>("/v1/health");
-        if (h.activeSelection) {
-          await apiPost(`/v1/chats/${encodeURIComponent(chatId)}/model`, {
-            providerId: h.activeSelection.providerId,
-            modelId: h.activeSelection.modelId,
-            reasoningEffort: lvl === "auto" ? null : lvl,
-          });
-          console.log(`${ANSI.green}Effort set to: ${lvl}${ANSI.reset}`);
-        }
-        continue;
-      }
-
-      if (line.startsWith("/mode ")) {
-        currentMode = line.slice("/mode ".length).trim() || "build";
-        console.log(`${ANSI.blue}Mode -> ${currentMode}${ANSI.reset}`);
-        continue;
-      }
-
-      if (line === "/new") {
-        const next = await apiPost<{ chat: { id: string } }>("/v1/chats", { title: "kx3 Terminal TUI", harnessMode: currentMode });
-        chatId = next.chat.id;
-        console.log(`${ANSI.green}Started fresh session ${chatId}${ANSI.reset}`);
-        continue;
-      }
-
-      await streamOnce(line);
+  // Preemptive Ctrl+C cancels active AI turn immediately without killing the CLI window
+  rl.on("SIGINT", () => {
+    if (streamingNow) {
+      void apiPost(`/v1/chats/${encodeURIComponent(chatId)}/cancel`, {}).catch(() => undefined);
+      activeAbort?.abort();
+      return;
     }
-  } finally {
-    rl.close();
+    console.log(`\n${ANSI.dim}Type /quit or press Ctrl+C again to exit.${ANSI.reset}`);
+    rl.prompt();
+  });
+
+  rl.prompt();
+
+  const askLine = (q: string): Promise<string> => new Promise((resolve) => rl.question(q, resolve));
+
+  for await (const rawLine of rl) {
+    const line = rawLine.trim();
+    if (!line) {
+      rl.prompt();
+      continue;
+    }
+    if (line === "/quit" || line === "/exit") {
+      rl.close();
+      break;
+    }
+    if (line === "/new") {
+      const next = await apiPost<{ chat: { id: string } }>("/v1/chats", { title: "kx3 Fast CLI", harnessMode: currentMode });
+      chatId = next.chat.id;
+      console.log(`${ANSI.green}Started fresh session (${chatId.slice(0, 8)})${ANSI.reset}`);
+      rl.prompt();
+      continue;
+    }
+    if (line.startsWith("/mode ")) {
+      currentMode = line.slice(6).trim() || "ultra_codex";
+      console.log(`${ANSI.blue}Mode → ${currentMode}${ANSI.reset}`);
+      rl.prompt();
+      continue;
+    }
+    if (line.startsWith("/effort ")) {
+      const eff = line.slice(8).trim();
+      const h = await apiGet<{ activeSelection?: { providerId: string; modelId: string } }>("/v1/health");
+      if (h.activeSelection) {
+        await apiPost(`/v1/chats/${encodeURIComponent(chatId)}/model`, {
+          providerId: h.activeSelection.providerId,
+          modelId: h.activeSelection.modelId,
+          reasoningEffort: eff === "off" || eff === "none" ? "none" : eff === "auto" ? null : eff,
+        });
+        console.log(`${ANSI.violet}Effort → ${eff}${ANSI.reset}`);
+      }
+      rl.prompt();
+      continue;
+    }
+    if (line.startsWith("/orch ")) {
+      const prompt = line.slice(6).trim();
+      const data = await apiGet<ModelsResp>("/v1/models");
+      const targets: Array<{ providerId: string; modelId: string; role: "architect" | "coder" | "reviewer" }> = [];
+      const roles: Array<"architect" | "coder" | "reviewer"> = ["architect", "coder", "reviewer"];
+      for (const p of data.providers) {
+        if (!p.configured || p.models.length === 0) continue;
+        targets.push({ providerId: p.providerId, modelId: p.models[0].id, role: roles[targets.length % roles.length] });
+        if (targets.length >= 3) break;
+      }
+      if (targets.length < 2) {
+        console.log(`${ANSI.amber}Need at least 2 configured models/providers for /orch — running single model instead.${ANSI.reset}`);
+        await streamTurn(() => apiPost(`/v1/chats/${encodeURIComponent(chatId)}/send`, { text: prompt, harnessMode: currentMode }));
+      } else {
+        console.log(`${ANSI.crimson}Orchestrating ${targets.map((t) => t.modelId).join(" + ")}…${ANSI.reset}`);
+        await streamTurn(() =>
+          apiPost(`/v1/chats/${encodeURIComponent(chatId)}/orchestrate`, {
+            prompt,
+            strategy: "council_synthesis",
+            targets,
+            harnessMode: currentMode,
+          }),
+        );
+      }
+      rl.prompt();
+      continue;
+    }
+    if (line === "/model" || line.startsWith("/model ")) {
+      const filter = line.slice(6).trim().toLowerCase();
+      const data = await apiGet<ModelsResp>("/v1/models");
+      const flat: Array<{ providerId: string; providerName: string; id: string; policy: string }> = [];
+      for (const p of data.providers) {
+        for (const m of p.models) {
+          if (filter && !m.id.toLowerCase().includes(filter) && (m.policy ?? "") !== filter && !p.providerName.toLowerCase().includes(filter)) {
+            continue;
+          }
+          flat.push({ providerId: p.providerId, providerName: p.providerName, id: m.id, policy: m.policy ?? "censored" });
+        }
+      }
+      const shown = flat.slice(0, 20);
+      if (shown.length === 0) {
+        console.log(`${ANSI.amber}No matching models.${ANSI.reset}`);
+      } else {
+        shown.forEach((m, i) => {
+          console.log(`  ${ANSI.violet}${i + 1}.${ANSI.reset} ${m.id} ${ANSI.dim}(${m.providerName} · ${m.policy})${ANSI.reset}`);
+        });
+        const pick = await askLine(`${ANSI.blue}Pick number (Enter to cancel): ${ANSI.reset}`);
+        const num = Number.parseInt(pick.trim(), 10);
+        if (num >= 1 && num <= shown.length) {
+          const chosen = shown[num - 1];
+          await apiPost(`/v1/chats/${encodeURIComponent(chatId)}/model`, { providerId: chosen.providerId, modelId: chosen.id });
+          console.log(`${ANSI.green}Switched live → ${chosen.id}${ANSI.reset}`);
+        }
+      }
+      rl.prompt();
+      continue;
+    }
+
+    try {
+      await streamTurn(() => apiPost(`/v1/chats/${encodeURIComponent(chatId)}/send`, { text: line, harnessMode: currentMode }));
+    } catch (err) {
+      console.error(`${ANSI.red}Error: ${err instanceof Error ? err.message : String(err)}${ANSI.reset}`);
+    }
+    rl.prompt();
   }
 }
 
-// Only auto-execute when invoked directly via Node CLI (never during Vitest imports)
 if (require.main === module) {
   void runMain().catch((err) => {
     console.error(`${ANSI.red}${err instanceof Error ? err.message : String(err)}${ANSI.reset}`);
-    process.exitCode = 1;
+    process.exit(1);
   });
 }

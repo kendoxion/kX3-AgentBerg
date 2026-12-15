@@ -145,6 +145,16 @@ export const CommandPalette: React.FC = () => {
       run: () => useWorkstationStore.getState().setWorkbenchOpen(true, "terminal"),
     },
     {
+      id: "standalone-cli",
+      label: locale === "en" ? "Launch Standalone Fast kx3 CLI Window" : "Открыть отдельное окно быстрого kx3 CLI",
+      keywords: "cli codex fast terminal window standalone kx3 консольный терминал окно",
+      icon: <Terminal size={14} className="text-rose-400" />,
+      run: () =>
+        void window.kx3.pty.openStandaloneCli(activeFolderPath ?? ".").then((r) => {
+          showToast(r.ok ? "Открыто окно kx3 CLI (Fast Mode)" : r.error ?? "Failed to launch CLI");
+        }),
+    },
+    {
       id: "popout-terminal",
       label: locale === "en" ? "Pop-out External Terminal (Windows Terminal)" : "Открыть внешний терминал (Windows Terminal)",
       keywords: "external terminal wt popout powershell внешний терминал",
@@ -153,33 +163,38 @@ export const CommandPalette: React.FC = () => {
     },
     {
       id: "cycle-effort",
-      label: locale === "en" ? "Cycle Reasoning Effort (Off → Low → Medium → High → XHigh)" : "Переключить усилие мышления (Effort)",
+      label: locale === "en" ? "Cycle Reasoning Effort (Off → Auto → Low → Med → High → XHigh → Ultra)" : "Переключить усилие мышления (Effort)",
       keywords: "effort reasoning ultra astra thinking усилие",
       icon: <Sparkles size={14} className="text-violet-400" />,
       run: () => {
         if (!settings?.activeSelection) return;
-        const order: Array<ReasoningEffort | null> = [null, "low", "medium", "high", "xhigh"];
+        const order: Array<ReasoningEffort | null> = ["none", null, "low", "medium", "high", "xhigh", "max"];
         const cur = settings.activeSelection.reasoningEffort ?? null;
         const next = order[(order.indexOf(cur) + 1) % order.length];
+        const st = useWorkstationStore.getState();
+        st.updateChatEffortLocally(st.activeChatId, next);
         void saveSettings({
           ...settings,
           activeSelection: { ...settings.activeSelection, reasoningEffort: next },
         });
-        showToast(`Effort: ${next ?? "Off"}`);
+        if (st.activeChatId) {
+          void window.kx3.chats.updateChat(st.activeChatId, { reasoningEffort: next }, st.chatFilter === "incognito");
+        }
+        showToast(`Effort: ${next ?? "Auto"}`);
       },
     },
     {
       id: "cycle-3d",
-      label: locale === "en" ? "Cycle 3D Landing Stage (Astra / Nebula / Grid / Off)" : "Сменить 3D-сцену (Astra / Nebula / Grid / Выкл)",
-      keywords: "3d threejs landing animation stage 3д сцена анимация",
-      icon: <Box size={14} className="text-indigo-300" />,
+      label: locale === "en" ? "Cycle Landing Stage (Red Eye / Astra 3D / Nebula / Grid / Off)" : "Сменить сцену (Красный Глаз / Astra 3D / Nebula / Grid / Выкл)",
+      keywords: "3d threejs eye ascii landing animation stage 3д глаз сцена анимация",
+      icon: <Box size={14} className="text-rose-400" />,
       run: () => {
         if (!settings) return;
-        const presets: Landing3dPreset[] = ["astra_core", "nebula_field", "kinetic_grid", "off"];
-        const cur = settings.ui.landing3dPreset ?? "astra_core";
+        const presets: Landing3dPreset[] = ["ascii_eye", "astra_core", "nebula_field", "kinetic_grid", "off"];
+        const cur = settings.ui.landing3dPreset ?? "ascii_eye";
         const next = presets[(presets.indexOf(cur) + 1) % presets.length];
         void saveSettings({ ...settings, ui: { ...settings.ui, landing3dPreset: next } });
-        showToast(`3D Stage: ${next}`);
+        showToast(`Landing Stage: ${next}`);
       },
     },
     {
@@ -251,8 +266,8 @@ export const CommandPalette: React.FC = () => {
       onClick={() => setOpen(false)}
     >
       <div
-        className="w-full max-w-[600px] overflow-hidden rounded-xl border border-[var(--kx-hairline)] shadow-2xl"
-        style={{ background: "var(--kx-surface)" }}
+        className="kx-iridescent-frame w-full max-w-[600px] overflow-hidden rounded-xl shadow-2xl"
+        style={{ background: "rgba(15, 15, 20, 0.96)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 border-b border-[var(--kx-hairline)] px-4 py-3">
@@ -450,8 +465,8 @@ export const QuickSummonOverlay: React.FC = () => {
       onClick={() => setOpen(false)}
     >
       <div
-        className="w-full max-w-[640px] rounded-2xl border border-[var(--kx-primary)]/40 p-3 shadow-2xl"
-        style={{ background: "var(--kx-surface)" }}
+        className="kx-iridescent-frame w-full max-w-[640px] rounded-2xl p-3 shadow-2xl"
+        style={{ background: "rgba(15, 15, 20, 0.96)" }}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between px-1 text-[11px] text-[var(--kx-text-muted)]">

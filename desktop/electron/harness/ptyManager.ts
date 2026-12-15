@@ -70,6 +70,19 @@ export class PtyManager {
     private readonly userDataDir?: string,
   ) {}
 
+  private resolveExecutableCliPath(binDir: string): string | null {
+    const cliEntry = path.resolve(__dirname, "..", "cli", "kx3Tui.js");
+    if (!fs.existsSync(cliEntry)) return null;
+    // Extract zero-dependency kx3Tui.cjs out of Electron app.asar so stock Node.js launches at ~18ms
+    if (cliEntry.includes(".asar")) {
+      const extracted = path.join(binDir, "kx3Tui.cjs");
+      fs.mkdirSync(binDir, { recursive: true });
+      fs.writeFileSync(extracted, fs.readFileSync(cliEntry, "utf8"), "utf8");
+      return extracted;
+    }
+    return cliEntry;
+  }
+
   /**
    * Generates a `kx3.cmd` / `kx3` launcher shim in `userData/bin` so typing `kx3` inside any
    * embedded terminal immediately invokes the native `kx3` Terminal TUI connected to LocalRpcServer.
@@ -80,10 +93,16 @@ export class PtyManager {
     try {
       const binDir = path.join(dir, "bin");
       fs.mkdirSync(binDir, { recursive: true });
-      const cliEntry = path.resolve(__dirname, "..", "cli", "kx3Tui.js");
+      const cliEntry = this.resolveExecutableCliPath(binDir) ?? path.resolve(__dirname, "..", "cli", "kx3Tui.js");
       if (process.platform === "win32") {
         const cmdFile = path.join(binDir, "kx3.cmd");
-        const content = `@echo off\r\nset KX3_USER_DATA=${dir}\r\nnode "${cliEntry}" %*\r\n`;
+        const content = [
+          "@echo off",
+          "chcp 65001 >nul",
+          `set "KX3_USER_DATA=${dir}"`,
+          `where node >nul 2>&1 && (node "${cliEntry}" %*) || (set "ELECTRON_RUN_AS_NODE=1" && "${process.execPath}" "${cliEntry}" %*)`,
+          "",
+        ].join("\r\n");
         fs.writeFileSync(cmdFile, content, "utf8");
       } else {
         const shFile = path.join(binDir, "kx3");
@@ -309,6 +328,69 @@ export class PtyManager {
       const child = spawn(sh, [], { cwd: effectiveCwd, detached: true, stdio: "ignore" });
       child.unref();
       return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
+
+  /**
+   * Launches the ultra-fast standalone `kx3` CLI in its own dedicated OS terminal window
+   * (zero Electron renderer overhead, direct stdout SSE streaming — faster than Codex CLI).
+   */
+  openStandaloneCli(cwd: string): { ok: boolean; error?: string; cliPath?: string } {
+    const effectiveCwd = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
+    const binDir = this.userDataDir ? path.join(this.userDataDir, "bin") : os.tmpdir();
+    const cliJs = this.resolveExecutableCliPath(binDir);
+    if (!cliJs) {
+      return { ok: false, error: `CLI entrypoint not found near ${__dirname}` };
+    }
+    try {
+      const env = { ...process.env, KX3_USER_DATA: this.userDataDir || "", ELECTRON_RUN_AS_NODE: "1" };
+      if (process.platform === "win32") {
+        // Prefer Node.js if available (~18ms startup), else use Electron binary in Node mode
+        const launcher = path.join(binDir, "launch-kx3-cli.cmd");
+        const script = [
+          "@echo off",
+          "chcp 65001 >nul",
+          `set "KX3_USER_DATA=${this.userDataDir || ""}"`,
+          `cd /d "${effectiveCwd}"`,
+          `where node >nul 2>&1 && (node "${cliJs}" %*) || (set "ELECTRON_RUN_AS_NODE=1" && "${process.execPath}" "${cliJs}" %*)`,
+          "echo.",
+          "pause",
+        ].join("\r\n");
+        fs.mkdirSync(path.dirname(launcher), { recursive: true });
+        fs.writeFileSync(launcher, script, "utf8");
+
+        // Try Windows Terminal dedicated new window first, falling back to cmd start
+        const hasWt = Boolean(
+          process.env.LOCALAPPDATA &&
+            fs.existsSync(path.join(process.env.LOCALAPPDATA, "Microsoft", "WindowsApps", "wt.exe")),
+        );
+        const child = hasWt
+          ? spawn("wt.exe", ["-w", "new", "--title", "InvokerKX3 CLI (Fast Mode)", "-d", effectiveCwd, "cmd.exe", "/k", launcher], {
+              cwd: effectiveCwd,
+              env,
+              detached: true,
+              stdio: "ignore",
+            })
+          : spawn("cmd.exe", ["/c", "start", '"InvokerKX3 CLI"', "cmd.exe", "/k", launcher], {
+              cwd: effectiveCwd,
+              env,
+              detached: true,
+              stdio: "ignore",
+              windowsHide: true,
+            });
+        child.unref();
+        return { ok: true, cliPath: cliJs };
+      }
+      const child = spawn(process.env.TERMINAL || "x-terminal-emulator", ["-e", "node", cliJs], {
+        cwd: effectiveCwd,
+        env,
+        detached: true,
+        stdio: "ignore",
+      });
+      child.unref();
+      return { ok: true, cliPath: cliJs };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

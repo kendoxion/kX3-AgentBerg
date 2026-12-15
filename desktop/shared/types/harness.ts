@@ -207,3 +207,21 @@ export interface GitWorktreeInfo {
   head: string;
   isMain: boolean;
 }
+
+export type OrchestratorStrategy = "parallel_swarm" | "council_synthesis" | "coder_critic";
+
+export interface OrchestratorModelTarget {
+  providerId: string;
+  modelId: string;
+  role: "architect" | "coder" | "reviewer" | "researcher" | "synthesizer";
+}
+
+export interface MultiModelRunRequest {
+  chatId: string;
+  prompt: string;
+  strategy: OrchestratorStrategy;
+  targets: OrchestratorModelTarget[];
+  incognito?: boolean;
+  harnessMode?: import("./entities").HarnessMode;
+  folderId?: string | null;
+}

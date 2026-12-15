@@ -9,8 +9,11 @@ import type {
   ArtifactPayload,
   AskUserRequest,
   AskUserResponse,
+  MultiModelRunRequest,
+  OrchestratorModelTarget,
   ReasoningBlock,
   StreamDraftUpdate,
+  SubagentRole,
   SubagentRun,
   TokenUsage,
 } from "../../shared/types/harness";
@@ -82,6 +85,8 @@ interface PendingAsk {
 
 export class ConversationRunner {
   private readonly activeControllers = new Map<string, AbortController>();
+  private readonly startingChats = new Set<string>();
+  private readonly canceledBeforeStart = new Set<string>();
   private readonly queues = new Map<string, Array<{ text: string; attachments: Attachment[]; harnessMode?: HarnessMode }>>();
   private readonly pendingApprovals = new Map<string, PendingApproval>();
   private readonly pendingAsks = new Map<string, PendingAsk>();
@@ -207,6 +212,9 @@ export class ConversationRunner {
 
   cancel(chatId: string): void {
     this.queues.delete(chatId);
+    if (this.startingChats.has(chatId) && !this.activeControllers.has(chatId)) {
+      this.canceledBeforeStart.add(chatId);
+    }
     this.subagents.cancelByParentChat(chatId);
     for (const [reqId, pending] of Array.from(this.pendingApprovals.entries())) {
       if (pending.chatId === chatId) {
@@ -224,6 +232,18 @@ export class ConversationRunner {
     if (ctrl) {
       ctrl.abort();
       this.activeControllers.delete(chatId);
+    } else {
+      this.callbacks.onStreamUpdate({
+        chatId,
+        messageId: "",
+        content: "",
+        reasoning: "",
+        toolCalls: [],
+        activeToolName: null,
+        awaitingApprovalId: null,
+        status: "done",
+        errorText: "Cancelled",
+      });
     }
   }
 
@@ -244,6 +264,8 @@ export class ConversationRunner {
   }): Promise<void> {
     const incognito = Boolean(input.incognito);
     const store = this.storeFor(incognito);
+    this.startingChats.add(input.chatId);
+    this.canceledBeforeStart.delete(input.chatId);
     if (!incognito) {
       this.settings.recordUserRequest();
     }
@@ -310,6 +332,392 @@ export class ConversationRunner {
     this.callbacks.onChatChanged(input.chatId);
 
     void this.runReplyLoop(input.chatId, incognito);
+  }
+
+  async runMultiModelOrchestration(req: MultiModelRunRequest): Promise<void> {
+    const incognito = Boolean(req.incognito);
+    const store = this.storeFor(incognito);
+    const chatId = req.chatId;
+    this.startingChats.add(chatId);
+    this.canceledBeforeStart.delete(chatId);
+    if (!incognito) {
+      this.settings.recordUserRequest();
+    }
+
+    if (this.activeControllers.has(chatId)) {
+      this.cancel(chatId);
+    }
+
+    const curSettings = this.settings.get();
+    const fallbackSel = this.resolveModel(chatId, curSettings, incognito) ?? this.resolveDefaultModel(curSettings);
+    const effectiveTargets = this.resolveOrchestratorTargets(req.targets, curSettings, fallbackSel);
+    if (effectiveTargets.length === 0 || !fallbackSel) {
+      this.startingChats.delete(chatId);
+      store.appendMessage({
+        chatId,
+        role: "ASSISTANT",
+        content: "",
+        reasoning: null,
+        status: "ERROR",
+        errorText: "Orchestrator: нет настроенных моделей. Добавьте API-ключ или включите God Mode.",
+        modelId: null,
+        toolCallsJson: null,
+        toolCallId: null,
+        attachmentsJson: null,
+        finishedAt: Date.now(),
+        promptTokens: null,
+        completionTokens: null,
+        cachedTokens: null,
+        contextNote: null,
+        reasoningTraceJson: null,
+        costUsd: null,
+      });
+      this.callbacks.onChatChanged(chatId);
+      return;
+    }
+
+    const patch: Partial<import("../../shared/types/entities").ChatEntity> = {};
+    if (req.harnessMode) patch.harnessMode = req.harnessMode;
+    if (!incognito && req.folderId) patch.folderId = req.folderId;
+    const existingChat = store.getChat(chatId);
+    if (existingChat && existingChat.titleSource === "FIRST_MESSAGE" && existingChat.title === "New Conversation") {
+      patch.title = `[Orch] ${req.prompt.trim().replace(/\s+/g, " ").slice(0, 52)}`;
+    }
+    if (Object.keys(patch).length > 0) {
+      store.updateChat(chatId, patch);
+    }
+
+    const strategyLabel =
+      req.strategy === "council_synthesis"
+        ? "Council Synthesis"
+        : req.strategy === "coder_critic"
+          ? "Coder + Critic"
+          : "Parallel Swarm";
+
+    store.appendMessage({
+      chatId,
+      role: "USER",
+      content: req.prompt,
+      reasoning: null,
+      status: "COMPLETE",
+      errorText: null,
+      modelId: null,
+      toolCallsJson: null,
+      toolCallId: null,
+      attachmentsJson: null,
+      finishedAt: Date.now(),
+      promptTokens: null,
+      completionTokens: null,
+      cachedTokens: null,
+      contextNote: `orchestrator:${req.strategy}:${effectiveTargets.length}`,
+      reasoningTraceJson: null,
+      costUsd: null,
+    });
+    this.callbacks.onChatChanged(chatId);
+
+    const controller = new AbortController();
+    this.activeControllers.set(chatId, controller);
+    this.startingChats.delete(chatId);
+    if (this.canceledBeforeStart.delete(chatId)) {
+      controller.abort();
+      this.activeControllers.delete(chatId);
+      this.callbacks.onStreamUpdate({
+        chatId,
+        messageId: "",
+        content: "",
+        reasoning: "",
+        toolCalls: [],
+        activeToolName: null,
+        awaitingApprovalId: null,
+        status: "done",
+        errorText: "Cancelled",
+      });
+      return;
+    }
+
+    const modelSummaryTag = `orchestrator:${req.strategy} · ${effectiveTargets.map((t) => t.modelId).join(" + ")}`;
+    const assistantMsg = store.appendMessage({
+      chatId,
+      role: "ASSISTANT",
+      content: "",
+      reasoning: null,
+      status: "STREAMING",
+      errorText: null,
+      modelId: modelSummaryTag,
+      toolCallsJson: null,
+      toolCallId: null,
+      attachmentsJson: null,
+      finishedAt: null,
+      promptTokens: null,
+      completionTokens: null,
+      cachedTokens: null,
+      contextNote: JSON.stringify({
+        orchestrator: req.strategy,
+        models: effectiveTargets.map((t) => ({ providerId: t.providerId, modelId: t.modelId, role: t.role })),
+      }),
+      reasoningTraceJson: null,
+      costUsd: null,
+    });
+    this.callbacks.onChatChanged(chatId);
+
+    const baseWorkspace = this.resolveWorkspaceForChat(chatId, incognito);
+    let progressReasoning = `Orchestrator [${strategyLabel}] launched ${effectiveTargets.length} models:\n${effectiveTargets
+      .map((t, i) => `  ${i + 1}. [${t.role.toUpperCase()}] ${t.modelId}`)
+      .join("\n")}\n`;
+
+    const emitOrch = (
+      status: StreamDraftUpdate["status"],
+      contentText: string,
+      activeToolName: string | null = null,
+      errorText?: string,
+    ) => {
+      this.callbacks.onStreamUpdate({
+        chatId,
+        messageId: assistantMsg.id,
+        content: contentText,
+        reasoning: progressReasoning,
+        toolCalls: [],
+        activeToolName,
+        awaitingApprovalId: null,
+        status,
+        errorText,
+      });
+    };
+
+    const mapToSubagentRole = (r: OrchestratorModelTarget["role"]): SubagentRole => {
+      if (r === "reviewer") return "reviewer";
+      if (r === "researcher") return "researcher";
+      if (r === "architect") return "designer";
+      return "coder";
+    };
+
+    const roleDirective = (role: OrchestratorModelTarget["role"]): string => {
+      switch (role) {
+        case "architect":
+          return "Focus on system architecture, invariants, edge cases, file boundaries, and optimal design.";
+        case "coder":
+          return "Focus on concrete, complete, compile-ready implementation and file verification.";
+        case "reviewer":
+          return "Act as a strict senior code reviewer: find bugs, race conditions, security gaps, and missing cleanup.";
+        case "researcher":
+          return "Focus on deep codebase investigation, exact API facts, dependencies, and performance evidence.";
+        default:
+          return "Produce a clear, structured, actionable solution.";
+      }
+    };
+
+    try {
+      emitOrch("running_tools", "", `Orchestrator: ${strategyLabel} (${effectiveTargets.length} models)`);
+
+      let runs: SubagentRun[] = [];
+      if (req.strategy === "coder_critic" && effectiveTargets.length >= 2) {
+        const coderTarget = effectiveTargets[0];
+        const criticTargets = effectiveTargets.slice(1);
+        progressReasoning += `\nPhase 1/2: Primary Coder (${coderTarget.modelId}) implementing...\n`;
+        emitOrch("running_tools", "", `Coder: ${coderTarget.modelId}`);
+        const coderRun = await this.subagents.runSingle(
+          {
+            parentChatId: chatId,
+            parentMessageId: assistantMsg.id,
+            agentId: "special_tinker",
+            role: "coder",
+            task: `${roleDirective(coderTarget.role)}\n\nUser Task:\n${req.prompt}`,
+            useWorktree: false,
+            modelOverride: `${coderTarget.providerId}::${coderTarget.modelId}`,
+            baseWorkspace,
+            fallbackSelection: fallbackSel,
+          },
+          controller.signal,
+        );
+        runs.push(coderRun);
+
+        if (!controller.signal.aborted) {
+          progressReasoning += `Phase 2/2: Critic review by ${criticTargets.map((c) => c.modelId).join(", ")}...\n`;
+          emitOrch("running_tools", "", `Critic: ${criticTargets[0].modelId}`);
+          const criticRuns = await this.subagents.runParallel(
+            criticTargets.map((ct) => ({
+              parentChatId: chatId,
+              parentMessageId: assistantMsg.id,
+              agentId: "special_oracle",
+              role: "reviewer" as SubagentRole,
+              task:
+                `${roleDirective("reviewer")}\n\nOriginal User Task:\n${req.prompt}\n\n` +
+                `Primary Coder (${coderTarget.modelId}) Result:\n${coderRun.summary.slice(0, 6000)}\n\n` +
+                "Audit the solution thoroughly and provide concrete fixes or improvements.",
+              useWorktree: false,
+              modelOverride: `${ct.providerId}::${ct.modelId}`,
+              baseWorkspace,
+              fallbackSelection: fallbackSel,
+            })),
+            controller.signal,
+          );
+          runs = [coderRun, ...criticRuns];
+        }
+      } else {
+        runs = await this.subagents.runParallel(
+          effectiveTargets.map((t, idx) => ({
+            parentChatId: chatId,
+            parentMessageId: assistantMsg.id,
+            agentId: idx === 0 ? "special_tinker" : idx === 1 ? "special_oracle" : "special_rubick",
+            role: mapToSubagentRole(t.role),
+            task:
+              `You are participant #${idx + 1} (Role: ${t.role.toUpperCase()}) in a Multi-Model ${strategyLabel}.\n` +
+              `${roleDirective(t.role)}\n\nUser Task:\n${req.prompt}`,
+            useWorktree: false,
+            modelOverride: `${t.providerId}::${t.modelId}`,
+            baseWorkspace,
+            fallbackSelection: fallbackSel,
+          })),
+          controller.signal,
+        );
+      }
+
+      if (controller.signal.aborted) {
+        const partial = runs
+          .map((r) => `### ${r.modelId ?? r.agentName} (${r.status})\n${r.summary}`)
+          .join("\n\n");
+        store.updateMessage(assistantMsg.id, {
+          content: partial || "(Оркестрация отменена пользователем)",
+          reasoning: progressReasoning,
+          status: "CANCELLED",
+          errorText: "Cancelled",
+          finishedAt: Date.now(),
+        });
+        emitOrch("done", partial, null, "Cancelled");
+        this.callbacks.onChatChanged(chatId);
+        return;
+      }
+
+      progressReasoning +=
+        `\nCompleted ${runs.length} parallel workers:\n` +
+        runs.map((r) => `  - ${r.modelId ?? r.agentName}: ${r.status} (${r.toolSteps ?? 0} tool steps)`).join("\n") +
+        `\n\nSynthesizing final answer with ${fallbackSel.modelId}...\n`;
+      emitOrch("streaming", "", `Synthesizing (${fallbackSel.modelId})`);
+
+      const workerDigest = runs
+        .map(
+          (r, i) =>
+            `=== MODEL #${i + 1}: ${r.modelId ?? r.agentName} (role=${r.role ?? "coder"}, status=${r.status}, tools=${r.toolSteps ?? 0}) ===\n` +
+            `${r.summary.slice(0, 6500)}`,
+        )
+        .join("\n\n");
+
+      const leadTarget = effectiveTargets.find((t) => t.role === "synthesizer");
+      const leadProvider = leadTarget
+        ? curSettings.providers.find((p) => p.id === leadTarget.providerId) ?? fallbackSel.provider
+        : fallbackSel.provider;
+      const leadModelId = leadTarget?.modelId ?? fallbackSel.modelId;
+
+      const synthTurns: ChatTurn[] = [
+        {
+          role: "system",
+          content:
+            `You are the Lead Synthesizer of InvokerKX3 Multi-Model Orchestrator (${strategyLabel}). ` +
+            "You received independent results from multiple AI models below. " +
+            "Synthesize ONE authoritative, complete, high-signal final answer in the same language as the user's request. " +
+            "Resolve disagreements explicitly, keep verified code/paths/commands intact, and conclude with a compact 1-line summary of what each model contributed.",
+        },
+        {
+          role: "user",
+          content: `Original Request:\n${req.prompt}\n\nModel Outputs:\n${workerDigest}`,
+        },
+      ];
+
+      let content = "";
+      let usage: TokenUsage | null = null;
+      let lastEmit = 0;
+
+      try {
+        for await (const ev of this.completions.stream(
+          leadProvider,
+          {
+            model: leadModelId,
+            turns: synthTurns,
+            tools: [],
+            reasoningEffort: fallbackSel.reasoningEffort,
+          },
+          controller.signal,
+        )) {
+          if (ev.type === "content") {
+            content += ev.text;
+            const now = Date.now();
+            if (lastEmit === 0 || now - lastEmit >= 16) {
+              lastEmit = now;
+              emitOrch("streaming", content, null);
+            }
+          } else if (ev.type === "reasoning") {
+            progressReasoning += ev.text;
+          } else if (ev.type === "usage") {
+            usage = ev.usage;
+          }
+        }
+      } catch (synthErr) {
+        if (!controller.signal.aborted) {
+          progressReasoning += `\nSynthesizer fallback (${synthErr instanceof Error ? synthErr.message : String(synthErr)})\n`;
+        }
+      }
+
+      if (!content.trim()) {
+        content =
+          `## Multi-Model ${strategyLabel} Results\n\n` +
+          runs
+            .map((r, i) => `### ${i + 1}. ${r.modelId ?? r.agentName} (${r.role ?? "coder"} · ${r.status})\n${r.summary}`)
+            .join("\n\n");
+      }
+
+      store.updateMessage(assistantMsg.id, {
+        content,
+        reasoning: progressReasoning,
+        status: controller.signal.aborted ? "CANCELLED" : "COMPLETE",
+        errorText: controller.signal.aborted ? "Cancelled" : null,
+        finishedAt: Date.now(),
+        promptTokens: usage?.promptTokens ?? null,
+        completionTokens: usage?.completionTokens ?? null,
+        cachedTokens: usage?.cachedTokens ?? null,
+        costUsd: usage?.costUsd ?? null,
+      });
+      emitOrch("done", content, null, controller.signal.aborted ? "Cancelled" : undefined);
+      this.callbacks.onChatChanged(chatId);
+    } finally {
+      this.activeControllers.delete(chatId);
+    }
+  }
+
+  private resolveOrchestratorTargets(
+    requested: OrchestratorModelTarget[],
+    curSettings: AppSettings,
+    fallbackSel: { provider: ProviderProfile; modelId: string } | null,
+  ): OrchestratorModelTarget[] {
+    const valid = requested.filter((t) => curSettings.providers.some((p) => p.id === t.providerId) && t.modelId.trim().length > 0);
+    if (valid.length > 0) return valid.slice(0, 5);
+    const auto: OrchestratorModelTarget[] = [];
+    const seen = new Set<string>();
+    const pushTarget = (providerId: string, modelId: string, role: OrchestratorModelTarget["role"]) => {
+      const k = `${providerId}::${modelId}`;
+      if (seen.has(k) || auto.length >= 3) return;
+      seen.add(k);
+      auto.push({ providerId, modelId, role });
+    };
+    if (fallbackSel) {
+      pushTarget(fallbackSel.provider.id, fallbackSel.modelId, "coder");
+    }
+    for (const fav of curSettings.favoriteModels ?? []) {
+      if (curSettings.providers.some((p) => p.id === fav.providerId)) {
+        pushTarget(fav.providerId, fav.modelId, auto.length === 1 ? "architect" : "reviewer");
+      }
+    }
+    for (const p of curSettings.providers) {
+      if (auto.length >= 3) break;
+      if (!p.apiKey.trim() && !p.chatGptAuth?.accessToken && p.id !== "kx3ag-cloud-gateway") continue;
+      const rem = curSettings.rememberedModels[p.id]?.modelId;
+      if (rem) {
+        pushTarget(p.id, rem, auto.length === 1 ? "architect" : "reviewer");
+      }
+    }
+    if (auto.length === 1 && fallbackSel) {
+      auto.push({ providerId: fallbackSel.provider.id, modelId: fallbackSel.modelId, role: "reviewer" });
+    }
+    return auto;
   }
 
   async editAndResend(chatId: string, messageId: string, newText: string, incognito = false): Promise<void> {
@@ -640,6 +1048,21 @@ export class ConversationRunner {
   }
 
   private async runReplyLoop(chatId: string, incognito: boolean): Promise<void> {
+    this.startingChats.delete(chatId);
+    if (this.canceledBeforeStart.delete(chatId)) {
+      this.callbacks.onStreamUpdate({
+        chatId,
+        messageId: "",
+        content: "",
+        reasoning: "",
+        toolCalls: [],
+        activeToolName: null,
+        awaitingApprovalId: null,
+        status: "done",
+        errorText: "Cancelled",
+      });
+      return;
+    }
     const controller = new AbortController();
     this.activeControllers.set(chatId, controller);
     const store = this.storeFor(incognito);
@@ -685,7 +1108,42 @@ export class ConversationRunner {
           : [];
 
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-        if (controller.signal.aborted) break;
+        if (controller.signal.aborted) {
+          if (round === 0) {
+            store.appendMessage({
+              chatId,
+              role: "ASSISTANT",
+              content: "",
+              reasoning: null,
+              status: "CANCELLED",
+              errorText: "Cancelled",
+              modelId: resolved.modelId,
+              toolCallsJson: null,
+              toolCallId: null,
+              attachmentsJson: null,
+              finishedAt: Date.now(),
+              promptTokens: null,
+              completionTokens: null,
+              cachedTokens: null,
+              contextNote: null,
+              reasoningTraceJson: null,
+              costUsd: null,
+            });
+            this.callbacks.onStreamUpdate({
+              chatId,
+              messageId: "",
+              content: "",
+              reasoning: "",
+              toolCalls: [],
+              activeToolName: null,
+              awaitingApprovalId: null,
+              status: "done",
+              errorText: "Cancelled",
+            });
+            this.callbacks.onChatChanged(chatId);
+          }
+          break;
+        }
         const freshSettings = this.settings.get();
         const chat = store.getChat(chatId);
         const agent =
@@ -694,6 +1152,40 @@ export class ConversationRunner {
           freshSettings.agents.agents[0];
         const workspaceDir = this.resolveWorkspaceForChat(chatId, incognito);
         const gitBranch = await getGitBranch(workspaceDir);
+        if (controller.signal.aborted) {
+          store.appendMessage({
+            chatId,
+            role: "ASSISTANT",
+            content: "",
+            reasoning: null,
+            status: "CANCELLED",
+            errorText: "Cancelled",
+            modelId: resolved.modelId,
+            toolCallsJson: null,
+            toolCallId: null,
+            attachmentsJson: null,
+            finishedAt: Date.now(),
+            promptTokens: null,
+            completionTokens: null,
+            cachedTokens: null,
+            contextNote: null,
+            reasoningTraceJson: null,
+            costUsd: null,
+          });
+          this.callbacks.onStreamUpdate({
+            chatId,
+            messageId: "",
+            content: "",
+            reasoning: "",
+            toolCalls: [],
+            activeToolName: null,
+            awaitingApprovalId: null,
+            status: "done",
+            errorText: "Cancelled",
+          });
+          this.callbacks.onChatChanged(chatId);
+          break;
+        }
         const harnessMode: HarnessMode = chat?.harnessMode ?? "chat";
         const level = evaluateProfile(freshSettings.profile.totalRequests, freshSettings.profile.totalXp).level;
 

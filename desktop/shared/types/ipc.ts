@@ -22,6 +22,7 @@ import type {
   GitWorktreeDiffStats,
   GitWorktreeInfo,
   McpRuntimeState,
+  MultiModelRunRequest,
   RevisionDiffPayload,
   SkillEntry,
   StreamDraftUpdate,
@@ -110,6 +111,7 @@ export interface Kx3DesktopApi {
       harnessMode?: HarnessMode;
       folderId?: string | null;
     }) => Promise<void>;
+    runMultiModel: (req: MultiModelRunRequest) => Promise<void>;
     editMessage: (chatId: string, messageId: string, text: string, incognito?: boolean) => Promise<void>;
     regenerateMessage: (chatId: string, messageId: string, incognito?: boolean) => Promise<void>;
     cancelStream: (chatId: string) => Promise<void>;
@@ -170,6 +172,7 @@ export interface Kx3DesktopApi {
     kill: (id: string) => Promise<void>;
     handBackToAgent: (id: string) => Promise<boolean>;
     openExternalTerminal: (cwd: string, shell?: string) => Promise<{ ok: boolean; error?: string }>;
+    openStandaloneCli: (cwd: string) => Promise<{ ok: boolean; error?: string; cliPath?: string }>;
     onData: (cb: (payload: { id: string; data: string }) => void) => () => void;
     onExit: (cb: (payload: { id: string; exitCode: number }) => void) => () => void;
     onHandover: (cb: (payload: { id: string; pending: boolean; prompt?: string }) => void) => () => void;

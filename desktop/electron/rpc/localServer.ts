@@ -277,6 +277,30 @@ export class LocalRpcServer {
         return;
       }
 
+      const chatOrchMatch = /^\/v1\/chats\/([^/]+)\/orchestrate$/.exec(pathname);
+      if (method === "POST" && chatOrchMatch) {
+        const chatId = decodeURIComponent(chatOrchMatch[1]);
+        const body = await this.readJsonBody(req);
+        const prompt = String(body.prompt ?? "").trim();
+        const strategy = (body.strategy as "parallel_swarm" | "council_synthesis" | "coder_critic" | undefined) ?? "parallel_swarm";
+        const targets = Array.isArray(body.targets)
+          ? (body.targets as Array<{ providerId: string; modelId: string; role: "architect" | "coder" | "reviewer" | "researcher" | "synthesizer" }>)
+          : [];
+        if (!prompt) {
+          this.sendJson(res, 400, { error: "prompt is required" });
+          return;
+        }
+        void this.deps.runner.runMultiModelOrchestration({
+          chatId,
+          prompt,
+          strategy,
+          targets,
+          harnessMode: (body.harnessMode as HarnessMode | undefined) ?? "ultra_codex",
+        });
+        this.sendJson(res, 202, { ok: true, chatId, strategy, targetsCount: targets.length });
+        return;
+      }
+
       const chatCancelMatch = /^\/v1\/chats\/([^/]+)\/cancel$/.exec(pathname);
       if (method === "POST" && chatCancelMatch) {
         const chatId = decodeURIComponent(chatCancelMatch[1]);

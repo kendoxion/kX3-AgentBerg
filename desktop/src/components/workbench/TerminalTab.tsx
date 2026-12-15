@@ -257,10 +257,23 @@ export const TerminalTab: React.FC = () => {
           <button
             onClick={() => void spawnTerminal(shellChoice, "kx3", false)}
             className="flex items-center gap-1 rounded border border-[var(--kx-primary)]/40 bg-[var(--kx-primary-container)]/40 px-1.5 py-0.5 text-[10.5px] font-medium text-[var(--kx-primary)] hover:bg-[var(--kx-primary-container)]/70"
-            title="Launch native kx3 Terminal TUI (with live model selector)"
+            title="Launch native kx3 Terminal TUI inside embedded pane"
           >
             <Sparkles size={10} />
             <span>kx3</span>
+          </button>
+
+          <button
+            onClick={() =>
+              void window.kx3.pty.openStandaloneCli(workspaceRoot || ".").then((r) => {
+                showToast(r.ok ? "Standalone Fast kx3 CLI window opened" : r.error ?? "Failed to open CLI");
+              })
+            }
+            className="kx-iridescent-pill flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-semibold text-white hover:brightness-110"
+            title="Pop out standalone fast kx3 CLI window (zero-overhead streaming)"
+          >
+            <ExternalLink size={10} className="text-rose-400" />
+            <span>CLI Window</span>
           </button>
 
           <button

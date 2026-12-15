@@ -214,7 +214,7 @@ export type AppThemePreset =
 
 export type AppLocale = "ru" | "uk" | "en";
 export type UiFontPreset = "onest" | "golos" | "manrope" | "plex" | "exo2" | "custom";
-export type Landing3dPreset = "astra_core" | "nebula_field" | "kinetic_grid" | "off";
+export type Landing3dPreset = "ascii_eye" | "astra_core" | "nebula_field" | "kinetic_grid" | "off";
 
 export interface CustomFontEntry {
   id: string;

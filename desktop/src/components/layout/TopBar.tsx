@@ -100,7 +100,7 @@ export const TopBar: React.FC = () => {
 
   return (
     <header
-      className="drag-region flex h-[38px] shrink-0 select-none items-center justify-between gap-2 px-2.5"
+      className="kx-iridescent-bar drag-region flex h-[38px] shrink-0 select-none items-center justify-between gap-2 px-2.5"
       style={{
         background: "var(--kx-bg)",
         borderBottom: "1px solid var(--kx-hairline)",
@@ -212,6 +212,20 @@ export const TopBar: React.FC = () => {
             <RotateCcw size={11} />
           </button>
         )}
+
+        {/* 1-Click Standalone Fast kx3 CLI Window */}
+        <button
+          onClick={() =>
+            void window.kx3.pty.openStandaloneCli(activeFolder?.workspacePath ?? ".").then((res) => {
+              showToast(res.ok ? "Открыто окно kx3 CLI (Fast Mode)" : res.error ?? "Не удалось открыть CLI");
+            })
+          }
+          className="kx-iridescent-pill flex h-6 items-center gap-1 rounded-full border px-2 text-[10.5px] font-semibold text-white transition hover:brightness-110"
+          title={locale === "en" ? "Open Standalone Fast kx3 CLI Window" : "Открыть быстрое отдельное окно kx3 CLI"}
+        >
+          <Terminal size={11} className="text-rose-400" />
+          <span className="hidden lg:inline">CLI</span>
+        </button>
 
         {/* Quick Built-in VPN Status Pill */}
         <button

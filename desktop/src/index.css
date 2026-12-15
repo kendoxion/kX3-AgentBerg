@@ -158,6 +158,149 @@ pre,
   clip-path: polygon(6px 0, 100% 0, 100% calc(100% - 6px), calc(100% - 6px) 100%, 0 100%, 0 6px);
 }
 
+/* ============================================================================
+   v4.1 Iridescent Obsidian Liquid-Glass System (Restrained Luxury Shimmer)
+   ============================================================================ */
+@property --kx-irid-angle {
+  syntax: "<angle>";
+  initial-value: 120deg;
+  inherits: false;
+}
+
+@keyframes kx-irid-rotate {
+  0% {
+    --kx-irid-angle: 0deg;
+  }
+  100% {
+    --kx-irid-angle: 360deg;
+  }
+}
+
+@keyframes kx-irid-flow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.kx-iridescent-frame {
+  position: relative;
+  border: 1px solid transparent !important;
+  background-clip: padding-box;
+}
+
+.kx-iridescent-frame::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1px;
+  pointer-events: none;
+  background: conic-gradient(
+    from var(--kx-irid-angle),
+    rgba(255, 42, 85, 0.42),
+    rgba(155, 114, 255, 0.36),
+    rgba(94, 196, 255, 0.32),
+    rgba(255, 255, 255, 0.14),
+    rgba(255, 42, 85, 0.42)
+  );
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  animation: kx-irid-rotate 9s linear infinite;
+}
+
+.kx-iridescent-card {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: linear-gradient(
+    135deg,
+    rgba(22, 22, 28, 0.88) 0%,
+    rgba(16, 16, 21, 0.92) 55%,
+    rgba(26, 17, 24, 0.88) 100%
+  );
+  transition: border-color 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.kx-iridescent-card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    rgba(255, 46, 84, 0.10) 42%,
+    rgba(155, 114, 255, 0.13) 54%,
+    rgba(94, 196, 255, 0.10) 66%,
+    transparent 82%
+  );
+  background-size: 220% 220%;
+  transition: opacity 260ms ease;
+}
+
+.kx-iridescent-card:hover {
+  border-color: rgba(255, 78, 120, 0.34);
+  transform: translateY(-1px);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45), 0 0 24px rgba(155, 114, 255, 0.10);
+}
+
+.kx-iridescent-card:hover::after {
+  opacity: 1;
+  animation: kx-irid-flow 3.4s ease infinite;
+}
+
+.kx-iridescent-pill {
+  background: linear-gradient(
+    110deg,
+    rgba(255, 42, 85, 0.18) 0%,
+    rgba(155, 114, 255, 0.22) 50%,
+    rgba(94, 196, 255, 0.18) 100%
+  );
+  background-size: 220% 220%;
+  border-color: rgba(182, 140, 255, 0.42);
+  animation: kx-irid-flow 6.5s ease infinite;
+}
+
+.kx-iridescent-bar {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 42, 85, 0.55) 22%,
+    rgba(155, 114, 255, 0.65) 50%,
+    rgba(94, 196, 255, 0.55) 78%,
+    transparent 100%
+  );
+  background-size: 200% 100%;
+  animation: kx-irid-flow 7s ease infinite;
+}
+
+.kx-iridescent-text {
+  background: linear-gradient(95deg, #ff5e7e 0%, #c09eff 48%, #7ed4ff 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: kx-irid-flow 6s ease infinite;
+}
+
+.kx-ambient-iridescent {
+  background:
+    radial-gradient(620px 260px at 50% 0%, rgba(255, 28, 68, 0.085), transparent 72%),
+    radial-gradient(520px 300px at 84% 18%, rgba(139, 92, 246, 0.065), transparent 74%),
+    radial-gradient(480px 280px at 14% 78%, rgba(56, 189, 248, 0.055), transparent 76%),
+    var(--kx-canvas);
+}
+
 /* Subtle native-feeling desktop scrollbars */
 ::-webkit-scrollbar {
   width: 6px;

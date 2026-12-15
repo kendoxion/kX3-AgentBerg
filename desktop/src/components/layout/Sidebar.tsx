@@ -215,7 +215,7 @@ export const Sidebar: React.FC = () => {
                   onClick={() => void navigate(item.id)}
                   className={`flex items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] transition ${
                     active
-                      ? "bg-[var(--kx-surface-high)] font-medium text-[var(--kx-primary)]"
+                      ? "kx-iridescent-pill border font-medium text-white"
                       : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
                   }`}
                 >
@@ -318,7 +318,7 @@ export const Sidebar: React.FC = () => {
                               key={chat.id}
                               className={`group rounded-lg px-2 py-1.5 transition ${
                                 active
-                                  ? "bg-[var(--kx-surface-high)] text-[var(--kx-text)]"
+                                  ? "kx-iridescent-pill border text-[var(--kx-text)]"
                                   : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
                               }`}
                             >
@@ -361,7 +361,7 @@ export const Sidebar: React.FC = () => {
                         key={chat.id}
                         className={`group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-[12px] transition ${
                           active
-                            ? "bg-[var(--kx-surface-high)] text-[var(--kx-text)]"
+                            ? "kx-iridescent-pill border text-[var(--kx-text)]"
                             : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
                         }`}
                       >
@@ -406,7 +406,7 @@ export const Sidebar: React.FC = () => {
                   key={chat.id}
                   className={`group rounded-lg px-2 py-1.5 transition ${
                     active
-                      ? "bg-[var(--kx-surface-high)] text-[var(--kx-text)]"
+                      ? "kx-iridescent-pill border text-[var(--kx-text)]"
                       : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
                   }`}
                 >

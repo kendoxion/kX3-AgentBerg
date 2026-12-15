@@ -43,12 +43,19 @@ export function resolveModelOverride(
   const raw = (override ?? "").trim();
   if (!raw) return fallback;
 
-  // Explicit `providerId/modelId` or `providerId::modelId`
-  const sep = raw.includes("::") ? "::" : raw.includes(":") ? ":" : null;
-  if (sep) {
-    const [pid, mid] = raw.split(sep);
+  // Explicit `providerId::modelId` (preferred — preserves `/` in OpenRouter IDs and `:` in Ollama tags)
+  if (raw.includes("::")) {
+    const idx = raw.indexOf("::");
+    const pid = raw.slice(0, idx).trim();
+    const mid = raw.slice(idx + 2).trim();
     const prov = settings.providers.find((p) => p.id === pid || p.name.toLowerCase() === pid.toLowerCase());
-    if (prov && mid) return { provider: prov, modelId: mid.trim(), reasoningEffort: fallback.reasoningEffort };
+    if (prov && mid) return { provider: prov, modelId: mid, reasoningEffort: fallback.reasoningEffort };
+  } else if (raw.includes(":")) {
+    const idx = raw.indexOf(":");
+    const pid = raw.slice(0, idx).trim();
+    const mid = raw.slice(idx + 1).trim();
+    const prov = settings.providers.find((p) => p.id === pid || p.name.toLowerCase() === pid.toLowerCase());
+    if (prov && mid) return { provider: prov, modelId: mid, reasoningEffort: fallback.reasoningEffort };
   }
 
   // Shorthand aliases like @opus, @sonnet, @deepseek, @gemini, @gpt, @codex

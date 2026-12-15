@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import type { PermissionMode, ScheduleCadence } from "../../shared/types/claudeCode";
 import type { ChatEntity, HarnessMode, MemoryTier } from "../../shared/types/entities";
-import type { ApprovalDecision, AskUserResponse, FileTreeNode } from "../../shared/types/harness";
+import type { ApprovalDecision, AskUserResponse, FileTreeNode, MultiModelRunRequest } from "../../shared/types/harness";
 import type { AppSettings, EngineMode, McpServerConfig, ModelSelection, ProviderProfile, VpnNodeConfig, VpnSettings } from "../../shared/types/settings";
 import {
   applyEngineModeSwitch,
@@ -379,6 +379,7 @@ export function registerIpcHandlers(svc: IpcServices): void {
     return { ok: true, path: res.filePath };
   });
   ipcMain.handle("chats:sendMessage", (_, input) => svc.runner.send(input));
+  ipcMain.handle("chats:runMultiModel", (_, req: MultiModelRunRequest) => svc.runner.runMultiModelOrchestration(req));
   ipcMain.handle("chats:editMessage", (_, chatId: string, messageId: string, text: string, incognito?: boolean) =>
     svc.runner.editAndResend(chatId, messageId, text, incognito),
   );
@@ -496,6 +497,7 @@ export function registerIpcHandlers(svc: IpcServices): void {
   ipcMain.handle("pty:kill", (_, id: string) => svc.pty.kill(id));
   ipcMain.handle("pty:handBackToAgent", (_, id: string) => svc.pty.handBackToAgent(id));
   ipcMain.handle("pty:openExternalTerminal", (_, cwd: string, shellName?: string) => svc.pty.openExternalTerminal(cwd, shellName));
+  ipcMain.handle("pty:openStandaloneCli", (_, cwd: string) => svc.pty.openStandaloneCli(cwd));
 
   // ---- Remote SSH / SFTP ----
   ipcMain.handle("ssh:importLocalConfig", () => {

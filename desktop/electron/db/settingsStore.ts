@@ -171,7 +171,7 @@ export function createDefaultSettings(): AppSettings {
       uiFontSizePx: 14,
       lineHeight: 1.62,
       motionLevel: "full",
-      landing3dPreset: "astra_core",
+      landing3dPreset: "ascii_eye",
       customFonts: [],
       groupSidebarByProject: true,
       showBackendStatus: true,

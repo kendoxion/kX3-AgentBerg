@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowUp, Ban, Camera, ChevronDown, FolderGit2, Mic, MicOff, Paperclip, ShieldAlert, ShieldCheck, Sparkles, Star, X, Zap } from "lucide-react";
+import { ArrowUp, Ban, Camera, ChevronDown, FolderGit2, Layers, Mic, MicOff, Paperclip, ShieldAlert, ShieldCheck, Sparkles, Star, X, Zap } from "lucide-react";
 import { PERMISSION_MODES, type PermissionMode } from "@shared/types/claudeCode";
 import type { HarnessMode, ReasoningEffort } from "@shared/types/entities";
+import type { OrchestratorModelTarget, OrchestratorStrategy } from "@shared/types/harness";
 import type { EngineMode } from "@shared/types/settings";
 import { specialKindOf } from "@shared/types/agents";
 import { HERO_VISUALS } from "@shared/domain/dotaHeroStats";
@@ -19,6 +20,7 @@ import {
   SlashPopup,
 } from "./ComposerPopups";
 import { NEBULA_EFFORT_STOPS, NebulaEffortPopover } from "./NebulaEffortPopover";
+import { OrchestratorPopover } from "./OrchestratorPopover";
 
 const HARNESS_MODES: Array<{ id: HarnessMode; label: string }> = [
   { id: "chat", label: "Chat" },
@@ -40,6 +42,7 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   const skills = useWorkstationStore((s) => s.skills);
   const messages = useWorkstationStore((s) => s.messages);
   const streamingDraft = useWorkstationStore((s) => (s.activeChatId ? s.streamingDrafts[s.activeChatId] : undefined));
+  const pendingChat = useWorkstationStore((s) => (s.activeChatId ? s.pendingChats[s.activeChatId] : undefined));
   const draftAttachments = useWorkstationStore((s) => s.draftAttachments);
   const addDraftAttachments = useWorkstationStore((s) => s.addDraftAttachments);
   const removeDraftAttachment = useWorkstationStore((s) => s.removeDraftAttachment);
@@ -56,6 +59,9 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   const setWorkbenchTab = useWorkstationStore((s) => s.setWorkbenchTab);
   const setHarnessModeForActiveChat = useWorkstationStore((s) => s.setHarnessModeForActiveChat);
   const toggleFavoriteModel = useWorkstationStore((s) => s.toggleFavoriteModel);
+  const markChatPending = useWorkstationStore((s) => s.markChatPending);
+  const clearChatPending = useWorkstationStore((s) => s.clearChatPending);
+  const updateChatEffortLocally = useWorkstationStore((s) => s.updateChatEffortLocally);
   const cancelActiveAction = useWorkstationStore((s) => s.cancelActiveAction);
   const setPermissionMode = useWorkstationStore((s) => s.setPermissionMode);
   const setUsageModalOpen = useWorkstationStore((s) => s.setUsageModalOpen);
@@ -67,11 +73,16 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   const [text, setText] = useState("");
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [thinkingPickerOpen, setThinkingPickerOpen] = useState(false);
+  const [orchestratorOpen, setOrchestratorOpen] = useState(false);
+  const [orchestratorEnabled, setOrchestratorEnabled] = useState(false);
+  const [orchestratorStrategy, setOrchestratorStrategy] = useState<OrchestratorStrategy>("parallel_swarm");
+  const [orchestratorTargets, setOrchestratorTargets] = useState<OrchestratorModelTarget[]>([]);
   const [permPickerOpen, setPermPickerOpen] = useState(false);
   const [folderPickerOpen, setFolderPickerOpen] = useState(false);
   const [popupIndex, setPopupIndex] = useState(0);
   const [recording, setRecording] = useState(false);
   const [localHarness, setLocalHarness] = useState<HarnessMode>("chat");
+  const isRunning = Boolean(streamingDraft || pendingChat);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -209,44 +220,85 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
       targetChatId = created.id;
     }
 
-    // Automatic Task-Based Model Router when enabled
-    if (settings?.chat.autoTaskRouting && autoRoutePreview?.pick) {
-      const pick = autoRoutePreview.pick;
-      await window.kx3.chats.updateChat(
-        targetChatId,
-        {
-          providerId: pick.providerId,
-          modelId: pick.model.id,
-          reasoningEffort: activeSelection?.reasoningEffort ?? null,
-        },
-        chatFilter === "incognito",
-      );
+    const slashOrchMatch = /^\/orch(?:\s+([\s\S]+))?$/i.exec(trimmed);
+    const shouldOrchestrate = Boolean(slashOrchMatch) || (orchestratorEnabled && orchestratorTargets.length >= 2);
+    const effectivePrompt = slashOrchMatch ? (slashOrchMatch[1] ?? "").trim() : trimmed;
+    if (slashOrchMatch && !effectivePrompt) {
+      setOrchestratorOpen(true);
+      setText("");
+      return;
     }
+
+    // Immediate 0ms preemptive cancel indicator BEFORE awaiting IPC
+    markChatPending(
+      targetChatId,
+      shouldOrchestrate
+        ? locale === "en"
+          ? `Orchestrator launching ${Math.max(2, orchestratorTargets.length)} models…`
+          : `Оркестратор запускает ${Math.max(2, orchestratorTargets.length)} модели…`
+        : locale === "en"
+          ? "Connecting to model…"
+          : "Подключение к модели…",
+    );
 
     const atts = [...draftAttachments];
     setText("");
     clearDraftAttachments();
-    await window.kx3.chats.sendMessage({
-      chatId: targetChatId,
-      text: trimmed,
-      attachments: atts,
-      incognito: chatFilter === "incognito",
-      harnessMode,
-      folderId: activeFolder?.id ?? null,
-    });
+
+    try {
+      if (shouldOrchestrate) {
+        await window.kx3.chats.runMultiModel({
+          chatId: targetChatId,
+          prompt: effectivePrompt,
+          strategy: orchestratorStrategy,
+          targets: orchestratorTargets,
+          incognito: chatFilter === "incognito",
+          harnessMode: harnessMode === "chat" ? "ultra_codex" : harnessMode,
+          folderId: activeFolder?.id ?? null,
+        });
+        return;
+      }
+
+      // Automatic Task-Based Model Router when enabled
+      if (settings?.chat.autoTaskRouting && autoRoutePreview?.pick) {
+        const pick = autoRoutePreview.pick;
+        await window.kx3.chats.updateChat(
+          targetChatId,
+          {
+            providerId: pick.providerId,
+            modelId: pick.model.id,
+            reasoningEffort: activeSelection?.reasoningEffort ?? null,
+          },
+          chatFilter === "incognito",
+        );
+      }
+
+      await window.kx3.chats.sendMessage({
+        chatId: targetChatId,
+        text: trimmed,
+        attachments: atts,
+        incognito: chatFilter === "incognito",
+        harnessMode,
+        folderId: activeFolder?.id ?? null,
+      });
+    } catch (err) {
+      clearChatPending(targetChatId);
+      showToast(err instanceof Error ? err.message : String(err));
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Escape") {
-      if (modelPickerOpen || thinkingPickerOpen || permPickerOpen || folderPickerOpen) {
+      if (modelPickerOpen || thinkingPickerOpen || orchestratorOpen || permPickerOpen || folderPickerOpen) {
         e.preventDefault();
         setModelPickerOpen(false);
         setThinkingPickerOpen(false);
+        setOrchestratorOpen(false);
         setPermPickerOpen(false);
         setFolderPickerOpen(false);
         return;
       }
-      if (streamingDraft) {
+      if (isRunning) {
         e.preventDefault();
         void cancelActiveAction();
         return;
@@ -365,13 +417,21 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   };
 
   const setReasoningEffort = async (val: string) => {
-    if (!settings) return;
     const effort = (val || null) as ReasoningEffort | null;
-    if (activeSelection) {
-      await saveSettings({ ...settings, activeSelection: { ...activeSelection, reasoningEffort: effort } });
+    // Update Zustand synchronously so the slider & pill respond with 0ms latency!
+    updateChatEffortLocally(activeChatId, effort);
+    const cur = useWorkstationStore.getState().settings;
+    if (cur) {
+      const sel = activeSelection ?? cur.activeSelection;
+      if (sel) {
+        await saveSettings({ ...cur, activeSelection: { ...sel, reasoningEffort: effort } });
+      }
     }
-    if (activeChatId) await window.kx3.chats.updateChat(activeChatId, { reasoningEffort: effort }, chatFilter === "incognito");
-    showToast(`Размышления модели: ${val || "Авто"}`);
+    if (activeChatId) {
+      await window.kx3.chats.updateChat(activeChatId, { reasoningEffort: effort }, chatFilter === "incognito");
+    }
+    const stop = NEBULA_EFFORT_STOPS.find((s) => s.value === val);
+    showToast(`Усилие мышления: ${stop?.tierWord ?? (val || "Auto")}`);
   };
 
   const changeAgent = async (agentId: string) => {
@@ -418,6 +478,21 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           onChangeEffort={(val) => void setReasoningEffort(val)}
           onOpenModelPicker={() => setModelPickerOpen(true)}
           onClose={() => setThinkingPickerOpen(false)}
+        />
+      )}
+      {orchestratorOpen && settings && (
+        <OrchestratorPopover
+          settings={settings}
+          modelsByProvider={modelsByProvider}
+          enabled={orchestratorEnabled}
+          strategy={orchestratorStrategy}
+          targets={orchestratorTargets}
+          locale={locale}
+          onSetEnabled={setOrchestratorEnabled}
+          onSetStrategy={setOrchestratorStrategy}
+          onSetTargets={setOrchestratorTargets}
+          onLoadProvider={(id) => void loadModelsForProvider(id)}
+          onClose={() => setOrchestratorOpen(false)}
         />
       )}
       {permPickerOpen && (
@@ -469,10 +544,10 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
         />
       )}
 
-      {/* Fluid Left-Aligned Composer Capsule */}
+      {/* Fluid Left-Aligned Iridescent Obsidian Composer Capsule */}
       <div
-        className="w-full max-w-[1120px] rounded-2xl border border-[var(--kx-hairline)] transition focus-within:border-[var(--kx-primary)]/45"
-        style={{ background: "var(--kx-surface)" }}
+        className="kx-iridescent-frame w-full max-w-[1120px] rounded-2xl transition"
+        style={{ background: "rgba(15, 15, 20, 0.94)" }}
         onDragOver={(e) => e.preventDefault()}
         onDrop={async (e) => {
           e.preventDefault();
@@ -681,17 +756,42 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
               onClick={() => {
                 setModelPickerOpen(false);
                 setPermPickerOpen(false);
+                setOrchestratorOpen(false);
                 setThinkingPickerOpen(!thinkingPickerOpen);
               }}
               className={`ml-0.5 flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition ${
                 activeSelection?.reasoningEffort && activeSelection.reasoningEffort !== "none"
-                  ? "border-[#A78BFA]/55 bg-[#A78BFA]/15 text-[#C4B5FD]"
+                  ? "kx-iridescent-pill text-white"
                   : "border-[var(--kx-hairline)] bg-white/[0.03] text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
               }`}
               title="Cosmic Effort Slider"
             >
-              <Zap size={11} className="fill-current text-[#A78BFA]" />
+              <Zap size={11} className="fill-current text-[#C4B5FD]" />
               <span>{thinkingLabel}</span>
+              <ChevronDown size={11} className="opacity-65" />
+            </button>
+
+            {/* Multi-Model Orchestrator Pill */}
+            <button
+              onClick={() => {
+                setModelPickerOpen(false);
+                setPermPickerOpen(false);
+                setThinkingPickerOpen(false);
+                setOrchestratorOpen(!orchestratorOpen);
+              }}
+              className={`ml-0.5 flex h-7 items-center gap-1.5 rounded-full border px-2.5 text-[11.5px] font-medium transition ${
+                orchestratorEnabled && orchestratorTargets.length >= 2
+                  ? "kx-iridescent-pill text-white"
+                  : "border-[var(--kx-hairline)] bg-white/[0.03] text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
+              }`}
+              title={locale === "en" ? "Multi-Model Orchestrator (Swarm / Council / Coder+Critic)" : "Оркестратор нескольких моделей"}
+            >
+              <Layers size={11} className={orchestratorEnabled ? "text-rose-400" : "text-violet-300"} />
+              <span>
+                {orchestratorEnabled && orchestratorTargets.length >= 2
+                  ? `Orch ×${orchestratorTargets.length}`
+                  : "Orch"}
+              </span>
               <ChevronDown size={11} className="opacity-65" />
             </button>
           </div>
@@ -716,11 +816,11 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
               {recording ? <MicOff size={15} /> : <Mic size={15} />}
             </button>
 
-            {streamingDraft ? (
+            {isRunning ? (
               <button
                 onClick={() => void cancelActiveAction()}
-                className="flex h-8 items-center gap-1.5 rounded-lg border border-red-400/45 bg-red-500/20 px-3 text-xs font-medium text-red-100 transition hover:bg-red-500/35"
-                title="Отменить действие (Esc)"
+                className="flex h-8 items-center gap-1.5 rounded-lg border border-rose-400/60 bg-rose-500/25 px-3 text-xs font-semibold text-rose-100 shadow-[0_0_18px_rgba(244,63,94,0.28)] transition hover:bg-rose-500/40"
+                title="Преждевременно отменить запрос (Esc)"
               >
                 <Ban size={13} />
                 <span>{locale === "en" ? "Cancel" : "Отменить"}</span>
