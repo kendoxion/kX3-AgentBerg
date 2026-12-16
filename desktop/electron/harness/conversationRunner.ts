@@ -23,6 +23,8 @@ import { evaluateProfile } from "../../shared/domain/profileProgress";
 import { expandSlashPrompt } from "../../shared/domain/slashCommands";
 import { renderSystemPromptParts } from "../../shared/domain/systemPrompt";
 import { classifyTaskPrompt } from "../../shared/domain/taskModelRouter";
+import { evaluatePermissionRules } from "../../shared/domain/permissionRules";
+import { loadWorkspacePermissionRules } from "./permissionRuleLoader";
 import type { ChatStore } from "../db/chatStore";
 import type { MemoryStore } from "../db/memoryStore";
 import type { SettingsStore } from "../db/settingsStore";
@@ -1137,6 +1139,7 @@ export class ConversationRunner {
 
       let usedHybridFallback = false;
       let advisorChecked = false;
+      let autoCompactedThisTurn = false;
       const recentErrorSigs: string[] = [];
       const executedToolNames: string[] = [];
       let stuckRecoveryNote: string | null = null;
@@ -1437,6 +1440,20 @@ export class ConversationRunner {
         });
         this.callbacks.onChatChanged(chatId);
 
+        // Context Budget Auto-Compact Guard when enabled and promptTokens exceeds configured threshold
+        const compactLimit = freshSettings.chat.compactSuggestAt || 80_000;
+        if (
+          !controller.signal.aborted &&
+          !autoCompactedThisTurn &&
+          freshSettings.chat.autoCompact &&
+          usage?.promptTokens &&
+          usage.promptTokens >= compactLimit &&
+          toolCalls.length === 0
+        ) {
+          autoCompactedThisTurn = true;
+          void this.compact(chatId, incognito).catch(() => undefined);
+        }
+
         if (toolCalls.length === 0 || controller.signal.aborted) {
           // Ultra Codex Advisor/Critic gate: run secondary diff review once before stopping
           if (
@@ -1504,17 +1521,36 @@ export class ConversationRunner {
 
         let endedTurn = false;
         const permMode = freshSettings.tools.permissionMode ?? "default";
+        const workspaceRules = loadWorkspacePermissionRules(workspaceDir);
+        const combinedPermRules = [...workspaceRules, ...(freshSettings.tools.permissionRules ?? [])];
         for (const call of toolCalls) {
           if (controller.signal.aborted) break;
+          let parsedCallArgs: Record<string, unknown> = {};
+          try { parsedCallArgs = JSON.parse(call.arguments || "{}") as Record<string, unknown>; } catch { /* ignore */ }
+
+          const ruleEval = evaluatePermissionRules(combinedPermRules, call.name, parsedCallArgs, workspaceDir);
           const perm = this.tools.permissionOf(call.name, freshSettings, agent.toolPermissions);
           const autoByMode =
             perm !== "OFF" &&
             (permMode === "bypassPermissions" ||
               (permMode === "acceptEdits" && EDIT_TOOLS.has(call.name)) ||
               (permMode === "auto" && (AUTO_SAFE_TOOLS.has(call.name) || call.name.startsWith("mcp_"))));
-          let allowed = perm === "AUTO" || autoByMode || this.tools.isSessionApproved(chatId, call.name);
 
-          if (!allowed && perm === "ASK") {
+          let allowed = false;
+          let ruleDenyReason: string | null = null;
+
+          if (ruleEval?.action === "deny") {
+            allowed = false;
+            ruleDenyReason = `Blocked by permission rule "${ruleEval.matchedRule.pattern}"`;
+          } else if (ruleEval?.action === "allow" && perm !== "OFF") {
+            allowed = true;
+          } else if (ruleEval?.action === "ask" && perm !== "OFF") {
+            allowed = this.tools.isSessionApproved(chatId, call.name);
+          } else {
+            allowed = perm === "AUTO" || autoByMode || this.tools.isSessionApproved(chatId, call.name);
+          }
+
+          if (!allowed && !ruleDenyReason && (perm === "ASK" || ruleEval?.action === "ask")) {
             const reqId = crypto.randomUUID().slice(0, 8);
             emitDraft("awaiting_approval", { awaitingApprovalId: reqId, activeToolName: call.name }, true);
             const decision = await new Promise<ApprovalDecision>((resolve) => {
@@ -1537,8 +1573,6 @@ export class ConversationRunner {
           }
 
           // Run Claude Code PreToolUse hooks (exit code 2 blocks execution cleanly)
-          let parsedCallArgs: Record<string, unknown> = {};
-          try { parsedCallArgs = JSON.parse(call.arguments || "{}") as Record<string, unknown>; } catch { /* ignore */ }
           const preHook = allowed && (freshSettings.tools.hooks?.length ?? 0) > 0
             ? await this.hooks.runEvent(freshSettings.tools.hooks, {
                 event: "PreToolUse",
@@ -1551,24 +1585,26 @@ export class ConversationRunner {
 
           emitDraft("running_tools", { activeToolName: call.name, awaitingApprovalId: null }, true);
           executedToolNames.push(call.name);
-          const outcome = preHook.blocked
-            ? { output: `Blocked by PreToolUse hook: ${preHook.reason ?? "denied"}`, isError: true }
-            : allowed
-              ? await this.tools.run(
-                  call.name,
-                  call.arguments,
-                  {
-                    chatId,
-                    toolCallId: call.id,
-                    workspaceRoot: workspaceDir,
-                    harnessMode: permMode === "plan" ? "plan" : harnessMode,
-                    settings: freshSettings,
-                    signal: controller.signal,
-                    emitArtifact: (artifact) => this.callbacks.onArtifact(chatId, artifact),
-                  },
-                  agent.toolPermissions,
-                )
-              : { output: `User denied permission to run tool "${call.name}".`, isError: true };
+          const outcome = ruleDenyReason
+            ? { output: ruleDenyReason, isError: true }
+            : preHook.blocked
+              ? { output: `Blocked by PreToolUse hook: ${preHook.reason ?? "denied"}`, isError: true }
+              : allowed
+                ? await this.tools.run(
+                    call.name,
+                    call.arguments,
+                    {
+                      chatId,
+                      toolCallId: call.id,
+                      workspaceRoot: workspaceDir,
+                      harnessMode: permMode === "plan" ? "plan" : harnessMode,
+                      settings: freshSettings,
+                      signal: controller.signal,
+                      emitArtifact: (artifact) => this.callbacks.onArtifact(chatId, artifact),
+                    },
+                    agent.toolPermissions,
+                  )
+                : { output: `User denied permission to run tool "${call.name}".`, isError: true };
 
           if (!preHook.blocked && allowed && (freshSettings.tools.hooks?.length ?? 0) > 0) {
             void this.hooks.runEvent(freshSettings.tools.hooks, {

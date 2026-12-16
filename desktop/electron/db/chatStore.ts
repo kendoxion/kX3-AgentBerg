@@ -392,6 +392,67 @@ export class ChatStore {
     this.db.prepare("UPDATE chats SET leafId = ?, updatedAt = ? WHERE id = ?").run(anchorMessageId, Date.now(), chatId);
   }
 
+  /**
+   * Fork a conversation cleanly from any message in its active branch into a brand-new chat,
+   * preserving the original chat and all its messages completely untouched.
+   */
+  forkChatFromMessage(chatId: string, anchorMessageId?: string | null): ChatEntity | null {
+    const orig = this.getChat(chatId);
+    if (!orig) return null;
+    const branch = this.getActiveBranch(chatId);
+    let slice = branch;
+    if (anchorMessageId) {
+      const idx = branch.findIndex((m) => m.id === anchorMessageId);
+      if (idx < 0) return null;
+      slice = branch.slice(0, idx + 1);
+    }
+
+    const baseTitle = orig.title.replace(/\s+\(fork\)$/i, "");
+    const forked = this.createChat({
+      title: `${baseTitle} (fork)`,
+      folderId: orig.folderId,
+      agentId: orig.agentId,
+      selection:
+        orig.providerId && orig.modelId
+          ? {
+              providerId: orig.providerId,
+              modelId: orig.modelId,
+              reasoningEffort: orig.reasoningEffort,
+            }
+          : null,
+      harnessMode: orig.harnessMode,
+    });
+    this.updateChat(forked.id, { titleSource: "USER" });
+
+    let prevId: string | null = null;
+    for (const m of slice) {
+      const inserted = this.appendMessage({
+        chatId: forked.id,
+        role: m.role,
+        content: m.content,
+        reasoning: m.reasoning,
+        status: m.status,
+        errorText: m.errorText,
+        createdAt: m.createdAt,
+        modelId: m.modelId,
+        toolCallsJson: m.toolCallsJson,
+        toolCallId: m.toolCallId,
+        attachmentsJson: m.attachmentsJson,
+        finishedAt: m.finishedAt,
+        promptTokens: m.promptTokens,
+        completionTokens: m.completionTokens,
+        cachedTokens: m.cachedTokens,
+        contextNote: m.contextNote,
+        reasoningTraceJson: m.reasoningTraceJson,
+        parentId: prevId,
+        costUsd: m.costUsd,
+      });
+      prevId = inserted.id;
+    }
+
+    return this.getChat(forked.id);
+  }
+
   searchMessages(query: string, limit = 30): SearchHit[] {
     const trimmed = query.trim();
     if (!trimmed) return [];

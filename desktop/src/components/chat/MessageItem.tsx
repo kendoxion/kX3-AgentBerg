@@ -6,8 +6,10 @@ import {
   ChevronRight,
   Copy,
   Edit3,
+  GitFork,
   MessageSquareDashed,
   RefreshCw,
+  RotateCcw,
   Volume2,
   Wrench,
 } from "lucide-react";
@@ -53,6 +55,8 @@ export const MessageItem: React.FC<Props> = React.memo(
     const openFileInWorkbench = useWorkstationStore((s) => s.openFileInWorkbench);
     const setSideChatOpen = useWorkstationStore((s) => s.setSideChatOpen);
     const navigate = useWorkstationStore((s) => s.navigate);
+    const selectChat = useWorkstationStore((s) => s.selectChat);
+    const refreshFoldersAndChats = useWorkstationStore((s) => s.refreshFoldersAndChats);
     const showToast = useWorkstationStore((s) => s.showToast);
 
     const viewMode = settings?.chat.viewMode ?? "normal";
@@ -63,6 +67,7 @@ export const MessageItem: React.FC<Props> = React.memo(
     const [userToggledThinking, setUserToggledThinking] = useState<boolean | null>(null);
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(message.content);
+    const [rewindOpen, setRewindOpen] = useState(false);
     const [liveSeconds, setLiveSeconds] = useState(0);
 
     const autoExpand = settings?.chat.autoExpandReasoning !== false;
@@ -221,22 +226,89 @@ export const MessageItem: React.FC<Props> = React.memo(
                   )}
                 </div>
               )}
-              <div className="mt-1.5 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
+              <div className="mt-1.5 flex flex-wrap items-center gap-1 opacity-0 transition group-hover:opacity-100">
                 <button
                   onClick={() => { setEditText(content); setEditing(true); }}
                   className="rounded p-1 text-[var(--kx-text-muted)] hover:bg-white/10 hover:text-[var(--kx-text)]"
-                  title="Редактировать"
+                  title={locale === "en" ? "Edit & branch" : "Редактировать"}
                 >
                   <Edit3 size={12} />
                 </button>
                 <button
-                  onClick={() => { void navigator.clipboard.writeText(content); showToast("Скопировано"); }}
+                  onClick={() => { void navigator.clipboard.writeText(content); showToast(locale === "en" ? "Copied" : "Скопировано"); }}
                   className="rounded p-1 text-[var(--kx-text-muted)] hover:bg-white/10 hover:text-[var(--kx-text)]"
-                  title="Копировать"
+                  title={locale === "en" ? "Copy" : "Копировать"}
                 >
                   <Copy size={12} />
                 </button>
+                <button
+                  onClick={() => setRewindOpen((v) => !v)}
+                  className={`rounded p-1 transition hover:bg-white/10 hover:text-[var(--kx-text)] ${
+                    rewindOpen ? "bg-white/10 text-[var(--kx-primary)]" : "text-[var(--kx-text-muted)]"
+                  }`}
+                  title={locale === "en" ? "Rewind checkpoint" : "Откатить к точке"}
+                >
+                  <RotateCcw size={12} />
+                </button>
+                <button
+                  onClick={async () => {
+                    const forked = await window.kx3.chats.forkChat(message.chatId, message.id, chatFilter === "incognito");
+                    if (forked) {
+                      await refreshFoldersAndChats();
+                      await navigate("chat", forked.id);
+                      showToast(locale === "en" ? "Session forked" : "Сессия ответвлена (fork)");
+                    }
+                  }}
+                  className="rounded p-1 text-[var(--kx-text-muted)] hover:bg-white/10 hover:text-[var(--kx-text)]"
+                  title={locale === "en" ? "Fork session here" : "Ответвить сессию (Fork)"}
+                >
+                  <GitFork size={12} />
+                </button>
               </div>
+              {rewindOpen && (
+                <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-lg border border-white/[0.08] bg-[var(--kx-surface-1)] px-2.5 py-1.5 text-[11px]">
+                  <span className="text-zinc-400">{locale === "en" ? "Rewind:" : "Откат:"}</span>
+                  {(
+                    [
+                      { scope: "both", en: "Code + Chat", ru: "Код + Чат" },
+                      { scope: "code", en: "Code only", ru: "Только код" },
+                      { scope: "conversation", en: "Chat only", ru: "Только чат" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.scope}
+                      onClick={async () => {
+                        setRewindOpen(false);
+                        const res = await window.kx3.chats.rewindChat({
+                          chatId: message.chatId,
+                          messageId: message.id,
+                          scope: opt.scope,
+                          incognito: chatFilter === "incognito",
+                        });
+                        if (res.ok) {
+                          await selectChat(message.chatId);
+                          showToast(
+                            locale === "en"
+                              ? `Rewound (${opt.en}${res.rolledBackFiles ? `, ${res.rolledBackFiles} file(s)` : ""})`
+                              : `Откат выполнен (${opt.ru}${res.rolledBackFiles ? `, файлов: ${res.rolledBackFiles}` : ""})`,
+                          );
+                        } else if (res.error) {
+                          showToast(res.error);
+                        }
+                      }}
+                      className="kx-btn rounded-md px-2 py-0.5 text-[10.5px] text-zinc-200"
+                    >
+                      {locale === "en" ? opt.en : opt.ru}
+                    </button>
+                  ))}
+                  <button
+                    onClick={() => setRewindOpen(false)}
+                    className="ml-auto text-[10.5px] text-zinc-500 hover:text-zinc-200"
+                  >
+                    {locale === "en" ? "Cancel" : "Отмена"}
+                  </button>
+                </div>
+              )}
             </>
           )}
         </div>

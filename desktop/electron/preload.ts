@@ -82,6 +82,8 @@ const api: Kx3DesktopApi = {
     stopSubagent: (runId) => ipcRenderer.invoke("chats:stopSubagent", runId),
     sendSubagentFollowUp: (runId, instruction) => ipcRenderer.invoke("chats:sendSubagentFollowUp", runId, instruction),
     askSideQuestion: (chatId, question, incognito) => ipcRenderer.invoke("chats:askSideQuestion", chatId, question, incognito),
+    rewindChat: (input) => ipcRenderer.invoke("chats:rewind", input),
+    forkChat: (chatId, messageId, incognito) => ipcRenderer.invoke("chats:fork", chatId, messageId, incognito),
   },
   claude: {
     getHookLogs: () => ipcRenderer.invoke("claude:getHookLogs"),

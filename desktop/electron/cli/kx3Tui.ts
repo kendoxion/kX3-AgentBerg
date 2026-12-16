@@ -201,14 +201,52 @@ function resolveHeadlessLauncher(): { execPath: string; args: string[] } | null 
   return null;
 }
 
+export interface TuiPrefs {
+  themeIdx: number;
+  showSidebar: boolean;
+  policyFilter: "all" | "uncensored" | "censored" | "local";
+}
+
+export function loadTuiPrefs(userDataDir: string): TuiPrefs {
+  const defaults: TuiPrefs = { themeIdx: 0, showSidebar: true, policyFilter: "all" };
+  if (!userDataDir) return defaults;
+  try {
+    const file = path.join(userDataDir, "tui-prefs.json");
+    if (!fs.existsSync(file)) return defaults;
+    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as Partial<TuiPrefs>;
+    const themeIdx =
+      typeof raw.themeIdx === "number" && raw.themeIdx >= 0 && raw.themeIdx < CRUSH_THEMES.length
+        ? Math.floor(raw.themeIdx)
+        : 0;
+    const showSidebar = typeof raw.showSidebar === "boolean" ? raw.showSidebar : true;
+    const policyFilter =
+      raw.policyFilter === "all" || raw.policyFilter === "uncensored" || raw.policyFilter === "censored" || raw.policyFilter === "local"
+        ? raw.policyFilter
+        : "all";
+    return { themeIdx, showSidebar, policyFilter };
+  } catch {
+    return defaults;
+  }
+}
+
+export function saveTuiPrefs(userDataDir: string, prefs: TuiPrefs): void {
+  if (!userDataDir) return;
+  try {
+    fs.mkdirSync(userDataDir, { recursive: true });
+    fs.writeFileSync(path.join(userDataDir, "tui-prefs.json"), JSON.stringify(prefs, null, 2), "utf8");
+  } catch {
+    // non-fatal prefs save failure
+  }
+}
+
 /**
  * Fully autonomous RPC discovery: attaches immediately if InvokerKX3 Desktop is running,
  * OR automatically spawns `InvokerKX3.exe --headless` in the background (zero GUI window, full DPAPI vault!).
  */
-async function ensureLiveEndpoint(): Promise<{ baseUrl: string; token: string; autoStarted: boolean }> {
+async function ensureLiveEndpoint(): Promise<{ baseUrl: string; token: string; userDataDir: string; autoStarted: boolean }> {
   const existing = readEndpointCandidate();
   if (existing && (await isRpcAlive(existing.baseUrl, existing.token))) {
-    return { baseUrl: existing.baseUrl, token: existing.token, autoStarted: false };
+    return { baseUrl: existing.baseUrl, token: existing.token, userDataDir: existing.dir, autoStarted: false };
   }
 
   const launcher = resolveHeadlessLauncher();
@@ -231,7 +269,7 @@ async function ensureLiveEndpoint(): Promise<{ baseUrl: string; token: string; a
       const cand = readEndpointCandidate();
       if (cand && (await isRpcAlive(cand.baseUrl, cand.token))) {
         process.stderr.write("                                              \r");
-        return { baseUrl: cand.baseUrl, token: cand.token, autoStarted: true };
+        return { baseUrl: cand.baseUrl, token: cand.token, userDataDir: cand.dir, autoStarted: true };
       }
     }
   }
@@ -479,6 +517,9 @@ const PERMISSION_MODES = [
 
 const SLASH_SUGGESTIONS: Array<{ cmd: string; desc: string }> = [
   { cmd: "/rewind", desc: "Rewind conversation & code edits (Claude Code style)" },
+  { cmd: "/fork", desc: "Fork current session into a new branch chat" },
+  { cmd: "/map", desc: "Print compact Rust structural repo_map outline" },
+  { cmd: "/rules", desc: "List or add declarative permission rules (/rules deny read_file(.env*))" },
   { cmd: "/diff", desc: "Inspect edited files & 1-click Undo / Redo" },
   { cmd: "/undo", desc: "Undo last file edit" },
   { cmd: "/redo", desc: "Redo last undone file edit" },
@@ -681,7 +722,7 @@ function copyTextToClipboard(text: string): boolean {
 
 async function runMain(): Promise<void> {
   const parsed = parseKx3CliArgs(process.argv.slice(2));
-  const { baseUrl, token, autoStarted } = await ensureLiveEndpoint();
+  const { baseUrl, token, userDataDir, autoStarted } = await ensureLiveEndpoint();
   const headers = buildRpcAuthHeaders(token);
 
   const apiGet = async <T>(p: string): Promise<T> => {
@@ -795,13 +836,16 @@ async function runMain(): Promise<void> {
   // FULL-SCREEN AUTONOMOUS CRUSH × OPENCODE × CLAUDE-CODE HIGH-SPEED TUI
   // ============================================================================
   const isAdmin = detectElevatedPrivilege();
-  let themeIdx = 0;
-  let showSidebar = true;
+  const savedPrefs = loadTuiPrefs(userDataDir);
+  let themeIdx = savedPrefs.themeIdx;
+  let showSidebar = savedPrefs.showSidebar;
   let activeProviderId = "";
   let activeModelId = "default";
   let activeEffort: string = "";
   let permissionMode = "acceptEdits";
-  let policyFilter: "all" | "uncensored" | "censored" | "local" = parsed.policy ?? "all";
+  let policyFilter: "all" | "uncensored" | "censored" | "local" =
+    parsed.policy && parsed.policy !== "all" ? parsed.policy : savedPrefs.policyFilter;
+  const persistPrefs = () => saveTuiPrefs(userDataDir, { themeIdx, showSidebar, policyFilter });
 
   let orchEnabled = false;
   let orchStrategyIdx = 1;
@@ -1454,12 +1498,22 @@ async function runMain(): Promise<void> {
     out.push(row(`${fg(th.accent)}⚙${RST}${bgS} ${fg(th.text)}${currentMode} ${fg(th.subtle)}(S+Tab)${RST}`));
     out.push(row(`${fg(th.secondary)}◈${RST}${bgS} ${orchEnabled ? `${fg(th.success)}ON (${orchTargets.length}·${strat.label.split(" ")[0]})` : `${fg(th.muted)}Orch OFF`}${RST}`));
 
-    // Context usage meter (Claude Code / OpenCode style)
+    // Context usage meter + cache hit % (Claude Code / OpenCode style)
     const ctxPct = Math.min(100, Math.round((chatStats.promptTokens / 200_000) * 100));
+    const cachePct =
+      chatStats.promptTokens > 0 && chatStats.cachedTokens > 0
+        ? Math.min(100, Math.round((chatStats.cachedTokens / chatStats.promptTokens) * 100))
+        : 0;
     const fillCells = Math.round((ctxPct / 100) * 8);
     const ctxBarCol = ctxPct >= 75 ? th.danger : ctxPct >= 45 ? th.warning : th.success;
     const ctxBar = `${fg(ctxBarCol)}${"█".repeat(fillCells)}${fg(th.subtle)}${"░".repeat(8 - fillCells)}`;
-    out.push(row(`${fg(th.muted)}ctx  ${ctxBar} ${fg(th.text)}${Math.round(chatStats.promptTokens / 1000)}k${RST}`));
+    out.push(
+      row(
+        `${fg(th.muted)}ctx  ${ctxBar} ${fg(th.text)}${Math.round(chatStats.promptTokens / 1000)}k` +
+          (cachePct > 0 ? ` ${fg(th.success)}${cachePct}%` : "") +
+          RST,
+      ),
+    );
     out.push(row(`${fg(th.muted)}edits ${fg(th.success)}+${totalAdd} ${fg(th.danger)}-${totalDel} ${fg(th.muted)}(${revisionList.length})${RST}`));
     out.push(row(`${fg(th.muted)}mcp ${fg(th.accent)}${mcpConnectedCount} ${fg(th.muted)}· skills ${fg(th.text)}${skillList.filter((s) => s.enabled).length}${RST}`));
     out.push(row(""));
@@ -2092,6 +2146,74 @@ async function runMain(): Promise<void> {
     }
     if (line === "/doctor") return void runDoctorReport();
     if (line === "/rewind") return void openRewindModal();
+    if (line === "/fork") {
+      try {
+        const res = await apiPost<{ ok: boolean; chat: { id: string; title: string } }>(
+          `/v1/chats/${encodeURIComponent(chatId)}/fork`,
+          {},
+        );
+        if (res.ok && res.chat) {
+          chatId = res.chat.id;
+          setNotice(`Forked → ${res.chat.title} (${chatId.slice(0, 8)})`);
+        }
+      } catch (err) {
+        setNotice(`Fork failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
+    if (line === "/map" || line.startsWith("/map ")) {
+      const budget = Math.max(512, Math.min(12000, Number(line.slice(4).trim()) || 4096));
+      try {
+        const res = await apiGet<{ engine: string; included_files: number; total_files: number; text: string }>(
+          `/v1/workspace/repo-map?cwd=${encodeURIComponent(process.cwd())}&maxBytes=${budget}`,
+        );
+        entries.push({
+          id: Date.now(),
+          role: "system",
+          text: `[repo_map · ${res.engine} · ${res.included_files}/${res.total_files} files]\n${res.text}`,
+          meta: "/map",
+        });
+        scrollOffset = 0;
+        render();
+      } catch (err) {
+        setNotice(`/map failed: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
+    if (line === "/rules" || line.startsWith("/rules ")) {
+      const rest = line.slice(6).trim();
+      try {
+        if (!rest) {
+          const data = await apiGet<{ rules: Array<{ id: string; action: string; pattern: string }> }>("/v1/settings/rules");
+          const lines =
+            data.rules.length === 0
+              ? "(no custom permission rules — add with `/rules allow run_command(npm test*)` or `/rules deny read_file(.env*)`)"
+              : data.rules.map((r) => `  [${r.action.toUpperCase()}] ${r.pattern}  (id: ${r.id})`).join("\n");
+          entries.push({ id: Date.now(), role: "system", text: `Permission Rules (deny > allow > ask):\n${lines}`, meta: "/rules" });
+          scrollOffset = 0;
+          render();
+          return;
+        }
+        const parts = rest.split(/\s+/);
+        const op = parts[0].toLowerCase();
+        if ((op === "del" || op === "rm" || op === "remove") && parts[1]) {
+          await apiPost("/v1/settings/rules", { op: "remove", id: parts[1] });
+          setNotice(`Removed rule ${parts[1]}`);
+          return;
+        }
+        if (op === "allow" || op === "ask" || op === "deny") {
+          const pattern = parts.slice(1).join(" ").trim();
+          if (!pattern) return setNotice("Usage: /rules allow|ask|deny <tool(pattern)>");
+          await apiPost("/v1/settings/rules", { op: "add", action: op, pattern });
+          setNotice(`Rule added: ${op.toUpperCase()} ${pattern}`);
+          return;
+        }
+        setNotice("Usage: /rules | /rules allow|ask|deny <pattern> | /rules del <id>");
+      } catch (err) {
+        setNotice(`/rules error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      return;
+    }
     if (line === "/sys" || line.startsWith("/sys ")) {
       const rest = line.slice(4).trim().split(/\s+/);
       const topic = rest[0] || "overview";
@@ -2400,6 +2522,7 @@ async function runMain(): Promise<void> {
     }
     if (modal === "theme") {
       themeIdx = modalIndex;
+      persistPrefs();
       closeModal();
       setNotice(`Theme → ${CRUSH_THEMES[themeIdx].name}`);
       return;
@@ -2605,6 +2728,7 @@ async function runMain(): Promise<void> {
     if (key.ctrl && key.name === "x" && modal === "none" && !streamingNow) return openExternalEditor();
     if (key.ctrl && key.name === "b") {
       showSidebar = !showSidebar;
+      persistPrefs();
       forceNextFullRender = true;
       render();
       return;
@@ -2696,6 +2820,7 @@ async function runMain(): Promise<void> {
       if (key.name === "tab") {
         if (modal === "models") {
           policyFilter = POLICIES[(POLICIES.indexOf(policyFilter) + 1) % POLICIES.length];
+          persistPrefs();
           modalIndex = 0;
           render();
         } else if (modal === "orch") {

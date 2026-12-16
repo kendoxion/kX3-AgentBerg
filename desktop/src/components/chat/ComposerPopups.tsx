@@ -17,13 +17,20 @@ export const THINKING_LEVELS: Array<{ value: ReasoningEffort | ""; labelRu: stri
 ];
 
 export const MENTION_ITEMS = [
-  { token: "@file ", desc: "Указать файл проекта для чтения" },
-  { token: "@folder ", desc: "Ограничить контекст директорией" },
-  { token: "@symbol ", desc: "Найти класс или функцию через .kx3-index.json" },
   { token: "@git ", desc: "Добавить git status, ветку и diff" },
+  { token: "@diff ", desc: "Вставить текущий рабочий git diff" },
+  { token: "@errors ", desc: "Прикрепить ошибки LSP / сборки" },
+  { token: "@tree ", desc: "Вставить карту репозитория (repo_map)" },
   { token: "@memory ", desc: "Поиск по 2 уровням памяти" },
   { token: "@web ", desc: "Выполнить живой веб-поиск" },
 ];
+
+export interface MentionCandidate {
+  token: string;
+  label: string;
+  desc: string;
+  kind: "preset" | "file";
+}
 
 export const SlashPopup: React.FC<{
   matches: Array<{ name: string; desc: string }>;
@@ -53,35 +60,34 @@ export const SlashPopup: React.FC<{
 };
 
 export const MentionPopup: React.FC<{
-  query: string | null;
+  matches: MentionCandidate[];
   activeIndex: number;
   onPick: (token: string) => void;
-}> = ({ query, activeIndex, onPick }) => {
-  const matches = useMemo(() => {
-    if (query === null) return [];
-    const q = query.toLowerCase();
-    return MENTION_ITEMS.filter((m) => m.token.slice(1).toLowerCase().startsWith(q));
-  }, [query]);
-
+}> = ({ matches, activeIndex, onPick }) => {
   if (matches.length === 0) return null;
   return (
     <div
-      className="absolute bottom-full left-6 right-6 z-30 mb-2 max-w-[520px] overflow-hidden rounded-xl border border-[var(--kx-hairline)] p-1.5 shadow-2xl"
-      style={{ background: "var(--kx-surface-high)" }}
+      className="kx-surface-pop absolute bottom-full left-6 right-6 z-30 mb-2 max-w-[540px] overflow-hidden rounded-xl p-1.5"
     >
-      <div className="px-3 py-1 text-[11px] font-medium text-[var(--kx-text-muted)]">Упоминания контекста</div>
-      {matches.map((m, idx) => (
-        <button
-          key={m.token}
-          onClick={() => onPick(m.token)}
-          className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-xs transition ${
-            idx === activeIndex ? "bg-white/[0.1]" : "hover:bg-white/[0.06]"
-          }`}
-        >
-          <span className="font-mono font-semibold text-[var(--kx-tertiary)]">{m.token.trim()}</span>
-          <span className="truncate text-[var(--kx-text-muted)]">{m.desc}</span>
-        </button>
-      ))}
+      <div className="px-2.5 py-0.5 text-[10.5px] font-medium text-[var(--kx-text-muted)]">
+        @ Context & Files
+      </div>
+      <div className="max-h-60 overflow-y-auto">
+        {matches.map((m, idx) => (
+          <button
+            key={m.token}
+            onClick={() => onPick(m.token)}
+            className={`flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+              idx === activeIndex ? "bg-white/[0.1]" : "hover:bg-white/[0.06]"
+            }`}
+          >
+            <span className={`truncate font-mono font-medium ${m.kind === "file" ? "text-zinc-100" : "text-[var(--kx-tertiary)]"}`}>
+              {m.label}
+            </span>
+            <span className="shrink-0 truncate text-[11px] text-[var(--kx-text-muted)]">{m.desc}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 };

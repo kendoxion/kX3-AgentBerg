@@ -405,6 +405,46 @@ export function registerIpcHandlers(svc: IpcServices): void {
   ipcMain.handle("chats:askSideQuestion", (_, chatId: string | null, question: string, incognito?: boolean) =>
     svc.runner.askSideQuestion(chatId, question, Boolean(incognito)),
   );
+  ipcMain.handle(
+    "chats:rewind",
+    (
+      _,
+      input: {
+        chatId: string;
+        messageId: string;
+        scope: "both" | "conversation" | "code";
+        overwrite?: boolean;
+        incognito?: boolean;
+      },
+    ) => {
+      const store = storeFor(input.incognito);
+      const branch = store.getActiveBranch(input.chatId);
+      const targetMsg = branch.find((m) => m.id === input.messageId);
+      if (!targetMsg) return { ok: false, error: "Checkpoint message not found" };
+      let rolledBackFiles = 0;
+      if (input.scope === "code" || input.scope === "both") {
+        const toUndo = svc.revisions
+          .listForChat(input.chatId)
+          .filter((r) => !r.rolledBack && r.createdAt >= targetMsg.createdAt)
+          .map((r) => r.id);
+        if (toUndo.length > 0) {
+          const outcomes = svc.revisions.rollback(toUndo, "undo", Boolean(input.overwrite));
+          rolledBackFiles = outcomes.filter((o) => o.status === "done").length;
+        }
+      }
+      if (input.scope === "conversation" || input.scope === "both") {
+        store.updateChat(input.chatId, { leafId: targetMsg.id });
+      }
+      return { ok: true, rewoundTo: targetMsg.id, rolledBackFiles };
+    },
+  );
+  ipcMain.handle(
+    "chats:fork",
+    (_, chatId: string, messageId?: string | null, incognito?: boolean) => {
+      const store = storeFor(incognito);
+      return store.forkChatFromMessage(chatId, messageId);
+    },
+  );
 
   // ---- Claude Code Hooks & Scheduled Tasks ----
   ipcMain.handle("claude:getHookLogs", () => svc.runner.getHookLogs());

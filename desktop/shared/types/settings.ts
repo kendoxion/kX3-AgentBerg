@@ -1,6 +1,7 @@
 import type { ReasoningEffort } from "./entities";
 import type { AgentSettings } from "./agents";
 import type { HookRule, PermissionMode, ViewDensityMode } from "./claudeCode";
+import type { PermissionRule } from "../domain/permissionRules";
 
 export type ApiFormat =
   | "OPENAI"
@@ -134,6 +135,7 @@ export interface MemorySettings {
 export interface ToolSettings {
   permissions: Record<string, ToolPermission>;
   permissionMode: PermissionMode;
+  permissionRules?: PermissionRule[];
   hooks: HookRule[];
   weather: { forecastUrl: string; geocodingUrl: string };
   search: { backend: SearchBackend; searxngUrl: string; apiKey: string; custom: CustomSearch };
@@ -171,6 +173,7 @@ export interface ChatSettings {
   charsPerSecond: number;
   contextWindows: Record<string, number>;
   compactSuggestAt: number;
+  autoCompact?: boolean;
   promptProfile?: PromptProfileMode;
   autoTaskRouting?: boolean;
   sampling?: SamplingSettings;

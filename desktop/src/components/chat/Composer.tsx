@@ -10,6 +10,7 @@ import { inferVendorKey, pickBestModelForPrompt } from "@shared/domain/taskModel
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 import {
   MENTION_ITEMS,
+  type MentionCandidate,
   MentionPopup,
   ModelPickerPopover,
   PermissionModePopover,
@@ -198,15 +199,51 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   }, [text, skills, locale]);
 
   const mentionQuery = useMemo(() => {
-    const match = /(?:^|\s)@([a-zA-Z]*)$/.exec(text);
+    const match = /(?:^|\s)@([^\s@]*)$/.exec(text);
     return match ? match[1] : null;
   }, [text]);
 
-  const mentionMatches = useMemo(() => {
+  const [fileMentionResults, setFileMentionResults] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (mentionQuery === null) {
+      setFileMentionResults([]);
+      return;
+    }
+    let cancelled = false;
+    const root = activeFolder?.workspacePath ?? "";
+    void window.kx3.workspace
+      .searchFiles(root, mentionQuery, 10)
+      .then((files) => {
+        if (!cancelled) setFileMentionResults(files);
+      })
+      .catch(() => {
+        if (!cancelled) setFileMentionResults([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [mentionQuery, activeFolder?.workspacePath]);
+
+  const mentionMatches = useMemo<MentionCandidate[]>(() => {
     if (mentionQuery === null) return [];
     const q = mentionQuery.toLowerCase();
-    return MENTION_ITEMS.filter((m) => m.token.slice(1).toLowerCase().startsWith(q));
-  }, [mentionQuery]);
+    const presets: MentionCandidate[] = MENTION_ITEMS.filter((m) =>
+      m.token.slice(1).toLowerCase().includes(q),
+    ).map((m) => ({
+      token: m.token,
+      label: m.token.trim(),
+      desc: m.desc,
+      kind: "preset",
+    }));
+    const files: MentionCandidate[] = fileMentionResults.map((fp) => ({
+      token: `@${fp} `,
+      label: `@${fp}`,
+      desc: "file",
+      kind: "file",
+    }));
+    return [...files, ...presets].slice(0, 12);
+  }, [mentionQuery, fileMentionResults]);
 
   const handleSend = async () => {
     const trimmed = text.trim();
@@ -372,7 +409,7 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
       if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
         e.preventDefault();
         const picked = mentionMatches[popupIndex % mentionMatches.length];
-        if (picked) setText((prev) => prev.replace(/@[a-zA-Z]*$/, picked.token));
+        if (picked) setText((prev) => prev.replace(/@[^\s@]*$/, picked.token));
         setPopupIndex(0);
         return;
       }
@@ -517,9 +554,9 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
         </div>
       )}
       <MentionPopup
-        query={mentionQuery}
+        matches={mentionMatches}
         activeIndex={popupIndex % Math.max(1, mentionMatches.length)}
-        onPick={(token) => setText((prev) => prev.replace(/@[a-zA-Z]*$/, token))}
+        onPick={(token) => setText((prev) => prev.replace(/@[^\s@]*$/, token))}
       />
 
       {/* Calm Obsidian Carbon Composer Card */}

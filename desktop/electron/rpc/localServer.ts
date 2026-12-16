@@ -378,6 +378,41 @@ export class LocalRpcServer {
         return;
       }
 
+      if (method === "GET" && pathname === "/v1/settings/rules") {
+        const s = this.deps.settings.get();
+        this.sendJson(res, 200, { rules: s.tools.permissionRules ?? [] });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/v1/settings/rules") {
+        const body = await this.readJsonBody(req);
+        const op = typeof body.op === "string" ? body.op : "add";
+        const curRules = this.deps.settings.get().tools.permissionRules ?? [];
+        if (op === "remove" && typeof body.id === "string") {
+          const next = curRules.filter((r) => r.id !== body.id);
+          this.deps.settings.update((cur) => ({ ...cur, tools: { ...cur.tools, permissionRules: next } }));
+          this.sendJson(res, 200, { ok: true, rules: next });
+          return;
+        }
+        const action: "allow" | "ask" | "deny" | null =
+          body.action === "allow" || body.action === "ask" || body.action === "deny" ? body.action : null;
+        const pattern = typeof body.pattern === "string" ? body.pattern.trim() : "";
+        if (!action || !pattern) {
+          this.sendJson(res, 400, { error: "action (allow|ask|deny) and pattern are required" });
+          return;
+        }
+        const rule = {
+          id: `rule_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
+          action,
+          pattern,
+          note: typeof body.note === "string" ? body.note : undefined,
+        };
+        const next = [...curRules, rule];
+        this.deps.settings.update((cur) => ({ ...cur, tools: { ...cur.tools, permissionRules: next } }));
+        this.sendJson(res, 201, { ok: true, rule, rules: next });
+        return;
+      }
+
       if (method === "GET" && pathname === "/v1/models") {
         const s = this.deps.settings.get();
         const providerId = url.searchParams.get("providerId");
@@ -445,6 +480,20 @@ export class LocalRpcServer {
         };
         this.deps.runner.resolveAskUser(requestId, response);
         this.sendJson(res, 200, { ok: true, id: requestId });
+        return;
+      }
+
+      const chatForkMatch = /^\/v1\/chats\/([^/]+)\/fork$/.exec(pathname);
+      if (method === "POST" && chatForkMatch) {
+        const chatId = decodeURIComponent(chatForkMatch[1]);
+        const body = await this.readJsonBody(req);
+        const messageId = typeof body.messageId === "string" && body.messageId.trim() ? body.messageId.trim() : null;
+        const forked = this.deps.chats.forkChatFromMessage(chatId, messageId);
+        if (!forked) {
+          this.sendJson(res, 404, { error: "Chat or target message not found" });
+          return;
+        }
+        this.sendJson(res, 201, { ok: true, chat: forked });
         return;
       }
 

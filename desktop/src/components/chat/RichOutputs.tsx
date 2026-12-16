@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, Copy, ExternalLink, ShieldAlert, X } from "lucide-react";
 import type { ApprovalDecision, ApprovalRequest, AskUserRequest, AskUserResponse } from "@shared/types/harness";
+import { buildScopedRulePattern } from "@shared/domain/permissionRules";
 import { t } from "@/i18n/dict";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
@@ -179,12 +180,36 @@ export const QuickReplyBar: React.FC<{ rawArgs: string; onSendText: (txt: string
 };
 
 export const ApprovalBanner: React.FC<{ req: ApprovalRequest }> = ({ req }) => {
-  const locale = useWorkstationStore((s) => s.settings?.ui.locale ?? "ru");
+  const settings = useWorkstationStore((s) => s.settings);
+  const saveSettings = useWorkstationStore((s) => s.saveSettings);
+  const showToast = useWorkstationStore((s) => s.showToast);
+  const locale = settings?.ui.locale ?? "ru";
   const removeApproval = useWorkstationStore((s) => s._removeApproval);
+  const scopedRule = buildScopedRulePattern(req.toolName, req.argumentsJson);
 
   const decide = async (d: ApprovalDecision) => {
     removeApproval(req.id);
     await window.kx3.chats.resolveApproval(req.id, d);
+  };
+
+  const allowAndSaveRule = async () => {
+    if (settings) {
+      const existing = settings.tools.permissionRules ?? [];
+      if (!existing.some((r) => r.action === "allow" && r.pattern === scopedRule)) {
+        await saveSettings({
+          ...settings,
+          tools: {
+            ...settings.tools,
+            permissionRules: [
+              ...existing,
+              { id: `rule_${Date.now().toString(36)}`, action: "allow", pattern: scopedRule },
+            ],
+          },
+        });
+      }
+      showToast(`Rule saved: allow ${scopedRule}`);
+    }
+    await decide("allow");
   };
 
   return (
@@ -213,6 +238,13 @@ export const ApprovalBanner: React.FC<{ req: ApprovalRequest }> = ({ req }) => {
           className="rounded-lg bg-[var(--kx-primary-container)] px-3 py-1 text-xs font-medium text-[var(--kx-primary)] hover:opacity-90"
         >
           {t(locale, "alwaysSession")}
+        </button>
+        <button
+          onClick={() => void allowAndSaveRule()}
+          className="kx-btn rounded-lg px-2.5 py-1 font-mono text-[11px] text-zinc-200"
+          title={`Save permanent allow rule: ${scopedRule}`}
+        >
+          + Rule ({scopedRule.length > 26 ? `${scopedRule.slice(0, 25)}…` : scopedRule})
         </button>
         <button
           onClick={() => void decide("deny")}

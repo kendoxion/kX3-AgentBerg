@@ -129,6 +129,14 @@ export interface Kx3DesktopApi {
     stopSubagent: (runId: string) => Promise<boolean>;
     sendSubagentFollowUp: (runId: string, instruction: string) => Promise<SubagentRun | null>;
     askSideQuestion: (chatId: string | null, question: string, incognito?: boolean) => Promise<{ ok: boolean; answer?: string; error?: string }>;
+    rewindChat: (input: {
+      chatId: string;
+      messageId: string;
+      scope: "both" | "conversation" | "code";
+      overwrite?: boolean;
+      incognito?: boolean;
+    }) => Promise<{ ok: boolean; rewoundTo?: string; rolledBackFiles?: number; error?: string }>;
+    forkChat: (chatId: string, messageId?: string | null, incognito?: boolean) => Promise<ChatEntity | null>;
   };
   claude: {
     getHookLogs: () => Promise<HookExecutionLog[]>;

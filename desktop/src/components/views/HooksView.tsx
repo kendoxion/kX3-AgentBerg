@@ -7,6 +7,8 @@ import {
   type HookExecutionLog,
   type HookRule,
 } from "@shared/types/claudeCode";
+import type { PermissionRule, PermissionRuleAction } from "@shared/domain/permissionRules";
+import { GlassSwitch } from "@/components/ui/GlassSwitch";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
 const HOOK_EVENTS: HookEventName[] = ["PreToolUse", "PostToolUse", "UserPromptSubmit", "Stop", "SessionStart", "Notification"];
@@ -22,6 +24,8 @@ export const HooksView: React.FC = () => {
   const [matcher, setMatcher] = useState("run_command");
   const [kind, setKind] = useState<"command" | "http">("command");
   const [commandOrUrl, setCommandOrUrl] = useState("");
+  const [ruleAction, setRuleAction] = useState<PermissionRuleAction>("allow");
+  const [rulePattern, setRulePattern] = useState("");
   const [logs, setLogs] = useState<HookExecutionLog[]>([]);
 
   const loadLogs = () => void window.kx3.claude.getHookLogs().then(setLogs);
@@ -29,10 +33,28 @@ export const HooksView: React.FC = () => {
 
   if (!settings) return null;
   const hooks = settings.tools.hooks ?? [];
+  const permRules = settings.tools.permissionRules ?? [];
   const currentPermMode = settings.tools.permissionMode ?? "acceptEdits";
 
   const updateHooks = async (next: HookRule[]) => {
     await saveSettings({ ...settings, tools: { ...settings.tools, hooks: next } });
+  };
+
+  const updatePermRules = async (next: PermissionRule[]) => {
+    await saveSettings({ ...settings, tools: { ...settings.tools, permissionRules: next } });
+  };
+
+  const addPermRule = async (action: PermissionRuleAction, pattern: string) => {
+    const clean = pattern.trim();
+    if (!clean) return;
+    if (permRules.some((r) => r.action === action && r.pattern === clean)) {
+      showToast("Такое правило уже существует");
+      return;
+    }
+    const next: PermissionRule = { id: `rule_${Date.now().toString(36)}`, action, pattern: clean };
+    await updatePermRules([...permRules, next]);
+    setRulePattern("");
+    showToast(`Правило: ${action.toUpperCase()} ${clean}`);
   };
 
   const addHook = async () => {
@@ -109,6 +131,108 @@ export const HooksView: React.FC = () => {
               );
             })}
           </div>
+        </div>
+
+        {/* Declarative Glob Permission Rules (Claude Code / OpenCode style: deny > allow > ask) */}
+        <div className="rounded-xl border border-[var(--kx-hairline)] bg-[var(--kx-surface-low)] p-4 text-xs">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div className="text-[13px] font-semibold text-[var(--kx-text)]">
+                Правила доступа инструментов (deny &gt; allow &gt; ask)
+              </div>
+              <div className="mt-0.5 text-[11.5px] text-[var(--kx-text-muted)]">
+                Синтаксис <code className="font-mono">tool(glob)</code> — проверяется до режима разрешений. Также подгружается <code className="font-mono">.kx3/permissions.json</code> из корня проекта.
+              </div>
+            </div>
+            <div className="flex items-center gap-2 rounded-lg border border-white/[0.08] bg-black/25 px-2.5 py-1.5">
+              <span className="text-[11px] text-[var(--kx-text-muted)]">Auto-compact (&ge;{Math.round((settings.chat.compactSuggestAt || 80000) / 1000)}k)</span>
+              <GlassSwitch
+                checked={Boolean(settings.chat.autoCompact)}
+                onChange={(checked) =>
+                  void saveSettings({ ...settings, chat: { ...settings.chat, autoCompact: checked } })
+                }
+                label="Auto-compact context"
+              />
+            </div>
+          </div>
+
+          <div className="mb-2.5 flex flex-wrap gap-1.5">
+            {(
+              [
+                { action: "deny" as const, pattern: "read_file(.env*)", label: "Deny .env*" },
+                { action: "allow" as const, pattern: "run_command(npm test*)", label: "Allow npm test*" },
+                { action: "allow" as const, pattern: "run_command(git status*)", label: "Allow git status" },
+                { action: "ask" as const, pattern: "run_command(rm *)", label: "Ask on rm *" },
+              ]
+            ).map((preset) => (
+              <button
+                key={`${preset.action}:${preset.pattern}`}
+                onClick={() => void addPermRule(preset.action, preset.pattern)}
+                className="kx-btn rounded-md px-2 py-1 font-mono text-[10.5px]"
+              >
+                + {preset.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={ruleAction}
+              onChange={(e) => setRuleAction(e.target.value as PermissionRuleAction)}
+              className="rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-2.5 py-1.5 font-mono uppercase outline-none"
+            >
+              <option value="allow" className="bg-[#141418]">allow</option>
+              <option value="ask" className="bg-[#141418]">ask</option>
+              <option value="deny" className="bg-[#141418]">deny</option>
+            </select>
+            <input
+              value={rulePattern}
+              onChange={(e) => setRulePattern(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void addPermRule(ruleAction, rulePattern); }}
+              placeholder="run_command(npm test*), write_file(src/**), read_file(.env*)"
+              className="min-w-[240px] flex-1 rounded-lg border border-[var(--kx-hairline)] bg-black/30 px-3 py-1.5 font-mono outline-none"
+            />
+            <button
+              onClick={() => void addPermRule(ruleAction, rulePattern)}
+              disabled={!rulePattern.trim()}
+              className="kx-btn-primary flex items-center gap-1 rounded-lg px-3 py-1.5 font-medium disabled:opacity-40"
+            >
+              <Plus size={12} /> Добавить
+            </button>
+          </div>
+
+          {permRules.length > 0 && (
+            <div className="mt-3 space-y-1.5">
+              {permRules.map((r) => (
+                <div
+                  key={r.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.07] bg-black/30 px-3 py-1.5 font-mono text-[11px]"
+                >
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase ${
+                        r.action === "deny"
+                          ? "bg-rose-500/20 text-rose-300"
+                          : r.action === "allow"
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-amber-500/20 text-amber-300"
+                      }`}
+                    >
+                      {r.action}
+                    </span>
+                    <span className="text-zinc-200">{r.pattern}</span>
+                  </div>
+                  <button
+                    onClick={() => void updatePermRules(permRules.filter((x) => x.id !== r.id))}
+                    className="rounded p-1 text-zinc-500 hover:bg-rose-500/15 hover:text-rose-300"
+                    title="Удалить правило"
+                  >
+                    <Trash2 size={12} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* Quick Starter Hook Presets */}
