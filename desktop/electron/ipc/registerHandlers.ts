@@ -46,6 +46,7 @@ import {
   saveDesignCaptureBundle,
 } from "../harness/browserDesignExtractor";
 import type { LearningEngine } from "../harness/learningEngine";
+import type { NativeCoreBridge } from "../harness/nativeCoreBridge";
 import type { ImageGenRequest, MediaGenClient, VideoGenRequest } from "../llm/mediaGenClient";
 import type { PtyManager } from "../harness/ptyManager";
 import type { SchedulerService } from "../harness/schedulerService";
@@ -82,6 +83,7 @@ export interface IpcServices {
   learning: LearningEngine;
   browserBridge: BrowserBridgeState;
   media: MediaGenClient;
+  nativeCore?: NativeCoreBridge;
   emitMediaProgress: (p: { jobId: string; status: string; progressPct: number; message: string; error?: string }) => void;
   paths: { userData: string; uploads: string; workspace: string; rgBinary: string | null };
 }
@@ -441,6 +443,20 @@ export function registerIpcHandlers(svc: IpcServices): void {
   ipcMain.handle("workspace:getIndex", (_, rootPath: string) => {
     const f = path.join(rootPath, ".kx3-index.json");
     return { raw: fs.existsSync(f) ? fs.readFileSync(f, "utf8") : null };
+  });
+  ipcMain.handle("workspace:searchFiles", async (_, rootPath: string, query = "", limit = 60) => {
+    const dir = rootPath && fs.existsSync(rootPath) ? rootPath : svc.paths.workspace;
+    if (svc.nativeCore) {
+      return svc.nativeCore.searchFiles(dir, query, limit);
+    }
+    return [];
+  });
+  ipcMain.handle("workspace:getRepoMap", async (_, rootPath: string, maxBytes = 4096) => {
+    const dir = rootPath && fs.existsSync(rootPath) ? rootPath : svc.paths.workspace;
+    if (svc.nativeCore) {
+      return svc.nativeCore.generateRepoMap(dir, 4_000, maxBytes);
+    }
+    return { engine: "ts-fallback", root: dir, total_files: 0, included_files: 0, text: "" };
   });
   ipcMain.handle("workspace:getProgressMd", (_, rootPath: string) => {
     const f = path.join(rootPath, "PROGRESS.md");

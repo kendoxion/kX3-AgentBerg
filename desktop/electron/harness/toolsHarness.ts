@@ -5,6 +5,7 @@ import { promisify } from "node:util";
 import { createTwoFilesPatch } from "diff";
 import type { SkillManager } from "../mcp/skillManager";
 import { createGitWorktree, listGitWorktrees, runGit } from "./gitManager";
+import { NativeCoreBridge } from "./nativeCoreBridge";
 import { type AgentTool, resolveSafePath } from "./toolRegistry";
 
 const execFileAsync = promisify(execFile);
@@ -36,7 +37,11 @@ function isBinaryBuffer(buf: Buffer): boolean {
   return false;
 }
 
-export function createHarnessTools(skills: SkillManager, rgBinaryPath: string | null): AgentTool[] {
+export function createHarnessTools(
+  skills: SkillManager,
+  rgBinaryPath: string | null,
+  nativeCore?: NativeCoreBridge,
+): AgentTool[] {
   const indexProject: AgentTool = {
     defaultPermission: "AUTO",
     readOnly: true,
@@ -63,51 +68,81 @@ export function createHarnessTools(skills: SkillManager, rgBinaryPath: string | 
       const manifests: string[] = [];
       let totalLines = 0;
 
-      const queue: string[] = [root];
-      while (queue.length > 0 && indexed.length < maxFiles) {
-        const dir = queue.shift()!;
-        let entries: fs.Dirent[];
-        try {
-          entries = fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name));
-        } catch {
-          continue;
-        }
-        for (const e of entries) {
-          const full = path.join(dir, e.name);
-          if (e.isDirectory()) {
-            if (!IGNORED_DIRS.has(e.name) && !e.name.startsWith(".")) queue.push(full);
-          } else if (e.isFile()) {
-            if (indexed.length >= maxFiles) break;
-            if (e.name === ".kx3-index.json") continue;
-            const rel = path.relative(root, full).replace(/\\/g, "/");
-            const ext = path.extname(e.name).slice(1).toLowerCase() || "other";
-            langCounts.set(ext, (langCounts.get(ext) ?? 0) + 1);
-            if (KEY_MANIFESTS.has(e.name)) manifests.push(rel);
+      if (nativeCore) {
+        // Non-blocking persistent Rust kx3-core --stdio accelerator (or async TS fallback)
+        const nativeIdx = await nativeCore.indexWorkspace(root, maxFiles);
+        const files = nativeIdx.files.filter((f) => path.posix.basename(f.rel_path) !== ".kx3-index.json").slice(0, maxFiles);
+        for (const f of files) {
+          const base = path.posix.basename(f.rel_path);
+          const ext = path.posix.extname(base).slice(1).toLowerCase() || "other";
+          langCounts.set(ext, (langCounts.get(ext) ?? 0) + 1);
+          if (KEY_MANIFESTS.has(base)) manifests.push(f.rel_path);
 
-            let lines = 0;
-            let symbols: string[] = [];
+          let lines = 0;
+          let symbols: string[] = [];
+          if (f.size > 0 && f.size <= 256 * 1024 && CODE_EXTS.has(ext)) {
             try {
-              const st = fs.statSync(full);
-              if (st.size > 0 && st.size <= 256 * 1024 && CODE_EXTS.has(ext)) {
-                const buf = fs.readFileSync(full);
-                if (!isBinaryBuffer(buf)) {
-                  const text = buf.toString("utf8");
-                  lines = text.split(/\r?\n/).length;
-                  totalLines += lines;
-                  symbols = extractSymbols(text);
-                }
+              const buf = await fs.promises.readFile(f.path);
+              if (!isBinaryBuffer(buf)) {
+                const text = buf.toString("utf8");
+                lines = text.split(/\r?\n/).length;
+                totalLines += lines;
+                const outline = await nativeCore.extractOutline(f.path);
+                symbols = outline.symbols.slice(0, 10).map((s) => `${s.kind} ${s.name}`);
               }
             } catch {
-              // skip unreadable
+              // skip unreadable file
             }
-            indexed.push({ path: rel, lang: ext, lines, symbols });
+          }
+          indexed.push({ path: f.rel_path, lang: ext, lines, symbols });
+        }
+      } else {
+        const queue: string[] = [root];
+        while (queue.length > 0 && indexed.length < maxFiles) {
+          const dir = queue.shift()!;
+          let entries: fs.Dirent[];
+          try {
+            entries = (await fs.promises.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+          } catch {
+            continue;
+          }
+          for (const e of entries) {
+            const full = path.join(dir, e.name);
+            if (e.isDirectory()) {
+              if (!IGNORED_DIRS.has(e.name) && !e.name.startsWith(".")) queue.push(full);
+            } else if (e.isFile()) {
+              if (indexed.length >= maxFiles) break;
+              if (e.name === ".kx3-index.json") continue;
+              const rel = path.relative(root, full).replace(/\\/g, "/");
+              const ext = path.extname(e.name).slice(1).toLowerCase() || "other";
+              langCounts.set(ext, (langCounts.get(ext) ?? 0) + 1);
+              if (KEY_MANIFESTS.has(e.name)) manifests.push(rel);
+
+              let lines = 0;
+              let symbols: string[] = [];
+              try {
+                const st = await fs.promises.stat(full);
+                if (st.size > 0 && st.size <= 256 * 1024 && CODE_EXTS.has(ext)) {
+                  const buf = await fs.promises.readFile(full);
+                  if (!isBinaryBuffer(buf)) {
+                    const text = buf.toString("utf8");
+                    lines = text.split(/\r?\n/).length;
+                    totalLines += lines;
+                    symbols = extractSymbols(text);
+                  }
+                }
+              } catch {
+                // skip unreadable
+              }
+              indexed.push({ path: rel, lang: ext, lines, symbols });
+            }
           }
         }
       }
 
       if (saveCache) {
         try {
-          fs.writeFileSync(
+          await fs.promises.writeFile(
             path.join(root, ".kx3-index.json"),
             JSON.stringify({ root, fileCount: indexed.length, totalLines, manifests, files: indexed }, null, 2),
             "utf8",
@@ -525,5 +560,34 @@ export function createHarnessTools(skills: SkillManager, rgBinaryPath: string | 
     },
   };
 
-  return [indexProject, grepFiles, gitDiff, autoDebug, progressTracker, todoWrite, useSkill, createSkill];
+  const repoMap: AgentTool = {
+    defaultPermission: "AUTO",
+    readOnly: true,
+    spec: {
+      name: "repo_map",
+      description:
+        "Aider-style ultra-fast repository symbol map powered by Rust kx3-core (parallel rayon): returns ranked manifests and top-level classes/functions/types in one compact snapshot.",
+      parameters: {
+        type: "object",
+        properties: {
+          path: { type: "string", description: "Workspace folder path (defaults to bound project root)" },
+          max_bytes: { type: "integer", description: "Max output budget in bytes (512..16384, default 4096)" },
+        },
+      },
+    },
+    async execute(args, ctx) {
+      const allowAll = ctx.settings.tools.access.fileScope === "ALL_FILES";
+      const root = resolveSafePath(ctx.workspaceRoot, args.path as string | undefined, allowAll);
+      const maxBytes = Math.max(512, Math.min(16_384, Number(args.max_bytes ?? 4_096)));
+      if (nativeCore) {
+        const res = await nativeCore.generateRepoMap(root, 4_000, maxBytes);
+        return { output: `[repo_map · ${res.engine} · ${res.included_files}/${res.total_files} files]\n${res.text}` };
+      }
+      const tmpBridge = new NativeCoreBridge(null);
+      const res = await tmpBridge.generateRepoMap(root, 2_000, maxBytes);
+      return { output: `[repo_map · ${res.engine} · ${res.included_files}/${res.total_files} files]\n${res.text}` };
+    },
+  };
+
+  return [indexProject, repoMap, grepFiles, gitDiff, autoDebug, progressTracker, todoWrite, useSkill, createSkill];
 }

@@ -22,6 +22,7 @@ import { ConversationRunner } from "./harness/conversationRunner";
 import { HookEngine } from "./harness/hookEngine";
 import { LearningEngine } from "./harness/learningEngine";
 import { LspManager } from "./harness/lspManager";
+import { NativeCoreBridge } from "./harness/nativeCoreBridge";
 import { EmbeddingService } from "./harness/offlineEmbeddings";
 import { PtyManager } from "./harness/ptyManager";
 import { SchedulerService } from "./harness/schedulerService";
@@ -55,6 +56,7 @@ let ptyManager: PtyManager | null = null;
 let schedulerService: SchedulerService | null = null;
 let mcpManager: McpManager | null = null;
 let lspManager: LspManager | null = null;
+let nativeCore: NativeCoreBridge | null = null;
 let rpcServer: LocalRpcServer | null = null;
 let vpnManager: VpnManager | null = null;
 let sshManager: SshManager | null = null;
@@ -215,6 +217,7 @@ if (!gotLock) {
     const skills = new SkillManager(skillsDir, http);
     mcpManager = new McpManager();
     lspManager = new LspManager();
+    nativeCore = new NativeCoreBridge();
     const rgBinary = resolveRgBinary();
 
     ptyManager = new PtyManager(
@@ -266,7 +269,7 @@ if (!gotLock) {
           media: mediaClient,
           onVideoProgress: (p) => sendToRenderer("media:videoProgress", p),
         }),
-        ...createHarnessTools(skills, rgBinary),
+        ...createHarnessTools(skills, rgBinary, nativeCore),
         ...createWebTools(http, gateway),
         ...createSystemTools({
           captureScreen: captureScreenFn,
@@ -331,6 +334,7 @@ if (!gotLock) {
       revisions,
       skills,
       mcp: mcpManager,
+      nativeCore,
     });
 
     schedulerService = new SchedulerService(path.join(userData, "scheduled-tasks.json"), async (task) => {
@@ -375,6 +379,7 @@ if (!gotLock) {
       learning: learningEngine,
       browserBridge,
       media: mediaClient,
+      nativeCore,
       emitMediaProgress: (p) => sendToRenderer("media:videoProgress", p),
       paths: { userData, uploads, workspace, rgBinary },
     });
@@ -520,6 +525,7 @@ if (!gotLock) {
       ptyManager?.killAll();
       sshManager?.disconnectAll();
       lspManager?.shutdownAll();
+      nativeCore?.dispose();
       vpnManager?.disconnect();
       void rpcServer?.stop();
       void mcpManager?.closeAll();

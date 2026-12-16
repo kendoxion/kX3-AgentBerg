@@ -52,6 +52,8 @@ interface WorkstationState {
 
   // Isolated high-frequency SSE streaming map (prevents tree-wide re-renders!)
   streamingDrafts: Record<string, StreamDraftUpdate>;
+  activeStreamingChatIds: string[];
+  streamingStartedAt: Record<string, number>;
   pendingChats: Record<string, { startedAt: number; label: string }>;
   completedChats: Record<string, { finishedAt: number; unread: boolean }>;
   pendingApprovals: ApprovalRequest[];
@@ -167,7 +169,89 @@ interface WorkstationState {
   _onSubagent: (run: SubagentRun) => void;
 }
 
-export const useWorkstationStore = create<WorkstationState>((set, get) => ({
+const pendingStreamUpdates = new Map<string, StreamDraftUpdate>();
+let streamRafId: number | null = null;
+const chatChangedTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+export const useWorkstationStore = create<WorkstationState>((set, get) => {
+  const applyStreamBatch = (batch: StreamDraftUpdate[]) => {
+    if (batch.length === 0) return;
+    let anyDone = false;
+
+    set((s) => {
+      let nextDrafts = s.streamingDrafts;
+      let nextPending = s.pendingChats;
+      let nextCompleted = s.completedChats;
+      let nextStartedAt = s.streamingStartedAt;
+      let activeIdsChanged = false;
+      const activeSet = new Set(s.activeStreamingChatIds);
+
+      for (const upd of batch) {
+        if (nextPending[upd.chatId]) {
+          if (nextPending === s.pendingChats) nextPending = { ...s.pendingChats };
+          delete nextPending[upd.chatId];
+        }
+
+        if (upd.status === "done" || upd.status === "error") {
+          if (upd.status === "done") anyDone = true;
+          if (upd.chatId in nextDrafts) {
+            if (nextDrafts === s.streamingDrafts) nextDrafts = { ...s.streamingDrafts };
+            delete nextDrafts[upd.chatId];
+          }
+          if (activeSet.delete(upd.chatId)) {
+            activeIdsChanged = true;
+          }
+          if (upd.chatId in nextStartedAt) {
+            if (nextStartedAt === s.streamingStartedAt) nextStartedAt = { ...s.streamingStartedAt };
+            delete nextStartedAt[upd.chatId];
+          }
+          if (nextCompleted === s.completedChats) nextCompleted = { ...s.completedChats };
+          if (upd.status === "done" && upd.errorText !== "Cancelled") {
+            nextCompleted[upd.chatId] = { finishedAt: Date.now(), unread: upd.chatId !== s.activeChatId };
+          } else {
+            delete nextCompleted[upd.chatId];
+          }
+        } else {
+          if (nextDrafts === s.streamingDrafts) nextDrafts = { ...s.streamingDrafts };
+          nextDrafts[upd.chatId] = upd;
+          if (!activeSet.has(upd.chatId)) {
+            activeSet.add(upd.chatId);
+            activeIdsChanged = true;
+          }
+          if (!(upd.chatId in nextStartedAt)) {
+            if (nextStartedAt === s.streamingStartedAt) nextStartedAt = { ...s.streamingStartedAt };
+            nextStartedAt[upd.chatId] = upd.reasoningStartedAt ?? Date.now();
+          }
+          if (nextCompleted[upd.chatId]) {
+            if (nextCompleted === s.completedChats) nextCompleted = { ...s.completedChats };
+            delete nextCompleted[upd.chatId];
+          }
+        }
+      }
+
+      return {
+        streamingDrafts: nextDrafts,
+        activeStreamingChatIds: activeIdsChanged ? Array.from(activeSet) : s.activeStreamingChatIds,
+        streamingStartedAt: nextStartedAt,
+        pendingChats: nextPending,
+        completedChats: nextCompleted,
+      };
+    });
+
+    if (anyDone) {
+      void get().refreshSettings();
+    }
+  };
+
+  const flushQueuedStreams = () => {
+    streamRafId = null;
+    if (pendingStreamUpdates.size === 0) return;
+    const batch = Array.from(pendingStreamUpdates.values());
+    pendingStreamUpdates.clear();
+    applyStreamBatch(batch);
+  };
+
+  return {
   ready: false,
   settings: null,
   folders: [],
@@ -180,6 +264,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   revisions: [],
 
   streamingDrafts: {},
+  activeStreamingChatIds: [],
+  streamingStartedAt: {},
   pendingChats: {},
   completedChats: {},
   pendingApprovals: [],
@@ -559,15 +645,21 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     const approvals = get().pendingApprovals.filter((a) => a.chatId === cid);
     const asks = get().pendingAsks.filter((a) => a.chatId === cid);
     // Clear UI immediately (0ms perceived cancel latency) before awaiting IPC
+    pendingStreamUpdates.delete(cid);
     set((s) => {
       const nextDrafts = { ...s.streamingDrafts };
       delete nextDrafts[cid];
+      const nextStartedAt = { ...s.streamingStartedAt };
+      delete nextStartedAt[cid];
       const nextPending = { ...s.pendingChats };
       delete nextPending[cid];
       const nextCompleted = { ...s.completedChats };
       delete nextCompleted[cid];
+      const hasActive = s.activeStreamingChatIds.includes(cid);
       return {
         streamingDrafts: nextDrafts,
+        activeStreamingChatIds: hasActive ? s.activeStreamingChatIds.filter((id) => id !== cid) : s.activeStreamingChatIds,
+        streamingStartedAt: nextStartedAt,
         pendingChats: nextPending,
         completedChats: nextCompleted,
         pendingApprovals: s.pendingApprovals.filter((a) => a.chatId !== cid),
@@ -612,39 +704,43 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   },
 
   _onStreamUpdate: (upd) => {
-    set((s) => {
-      const nextPending = s.pendingChats[upd.chatId] ? { ...s.pendingChats } : s.pendingChats;
-      if (nextPending !== s.pendingChats) delete nextPending[upd.chatId];
+    const isTerminalOrFirst =
+      upd.status === "done" ||
+      upd.status === "error" ||
+      upd.status === "awaiting_approval" ||
+      !get().streamingDrafts[upd.chatId];
 
-      if (upd.status === "done" || upd.status === "error") {
-        const next = { ...s.streamingDrafts };
-        delete next[upd.chatId];
-        const nextCompleted = { ...s.completedChats };
-        if (upd.status === "done" && upd.errorText !== "Cancelled") {
-          nextCompleted[upd.chatId] = { finishedAt: Date.now(), unread: upd.chatId !== s.activeChatId };
-        } else {
-          delete nextCompleted[upd.chatId];
-        }
-        return { streamingDrafts: next, pendingChats: nextPending, completedChats: nextCompleted };
+    if (isTerminalOrFirst || typeof requestAnimationFrame !== "function") {
+      // Flush any queued update for this chat along with this immediate event (0ms TTFT / terminal flush)
+      pendingStreamUpdates.set(upd.chatId, upd);
+      if (streamRafId !== null && typeof cancelAnimationFrame === "function") {
+        cancelAnimationFrame(streamRafId);
+        streamRafId = null;
       }
-      const nextCompleted = s.completedChats[upd.chatId] ? { ...s.completedChats } : s.completedChats;
-      if (nextCompleted !== s.completedChats) delete nextCompleted[upd.chatId];
-      return {
-        streamingDrafts: { ...s.streamingDrafts, [upd.chatId]: upd },
-        pendingChats: nextPending,
-        completedChats: nextCompleted,
-      };
-    });
-    if (upd.status === "done") {
-      void get().refreshSettings();
+      flushQueuedStreams();
+      return;
+    }
+
+    pendingStreamUpdates.set(upd.chatId, upd);
+    if (streamRafId === null) {
+      streamRafId = requestAnimationFrame(flushQueuedStreams);
     }
   },
 
   _onChatChanged: async (chatId) => {
-    await get().refreshFoldersAndChats();
-    if (get().activeChatId === chatId) {
-      await get().selectChat(chatId);
-    }
+    const existing = chatChangedTimers.get(chatId);
+    if (existing) clearTimeout(existing);
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(async () => {
+        chatChangedTimers.delete(chatId);
+        await get().refreshFoldersAndChats();
+        if (get().activeChatId === chatId) {
+          await get().selectChat(chatId);
+        }
+        resolve();
+      }, 80);
+      chatChangedTimers.set(chatId, timer);
+    });
   },
 
   _onApproval: (req) => set((s) => ({ pendingApprovals: [...s.pendingApprovals, req] })),
@@ -662,4 +758,5 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
     set((s) => ({
       subagents: [run, ...s.subagents.filter((r) => r.id !== run.id)].slice(0, 20),
     })),
-}));
+};
+});

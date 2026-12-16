@@ -130,6 +130,102 @@ function sanitizeRawHtml(text: string): string {
     .replace(/\s+on[a-z][\w:-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "");
 }
 
+export interface SplitMarkdownBlocks {
+  stableBlocks: string[];
+  tailBlock: string;
+}
+
+/**
+ * Split streaming markdown into completed top-level blocks and the active tail block.
+ * Never splits inside an open fenced code block (``` / ~~~) or open $$ display-math block,
+ * allowing completed blocks to stay memoized at O(1) while only the tail re-parses.
+ */
+export function splitStableMarkdownBlocks(md: string): SplitMarkdownBlocks {
+  if (!md) return { stableBlocks: [], tailBlock: "" };
+
+  const lines = md.split("\n");
+  const blocks: string[] = [];
+  let current: string[] = [];
+
+  let fenceChar: string | null = null;
+  let fenceLen = 0;
+  let fenceQuoteDepth = 0;
+  let fenceStartsList = false;
+  let inDisplayMath = false;
+
+  const openingFenceRe = /^((?:[ \t]{0,3}>[ \t]?)*)[ \t]{0,3}(?:([-+*]|\d+[.)])[ \t]+)?(`{3,}|~{3,})[^\r\n]*$/;
+
+  const flushCurrent = () => {
+    const joined = current.join("\n").trimEnd();
+    if (joined.trim().length > 0) {
+      blocks.push(joined);
+    }
+    current = [];
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const clean = line.endsWith("\r") ? line.slice(0, -1) : line;
+
+    if (fenceChar) {
+      current.push(line);
+      const quotePrefix = `(?:[ \\t]{0,3}>[ \\t]?){${fenceQuoteDepth}}`;
+      const indentLimit = fenceStartsList ? 6 : 3;
+      const closeRe = new RegExp(`^${quotePrefix}[ \\t]{0,${indentLimit}}${fenceChar}{${fenceLen},}[ \\t]*$`);
+      if (closeRe.test(clean)) {
+        fenceChar = null;
+        fenceLen = 0;
+        fenceQuoteDepth = 0;
+        fenceStartsList = false;
+      }
+      continue;
+    }
+
+    if (inDisplayMath) {
+      current.push(line);
+      if (/^[ \t]*\$\$[ \t]*$/.test(clean)) {
+        inDisplayMath = false;
+      }
+      continue;
+    }
+
+    const fenceMatch = clean.match(openingFenceRe);
+    if (fenceMatch) {
+      fenceChar = fenceMatch[3][0];
+      fenceLen = fenceMatch[3].length;
+      fenceQuoteDepth = (fenceMatch[1].match(/>/g) ?? []).length;
+      fenceStartsList = Boolean(fenceMatch[2]);
+      current.push(line);
+      continue;
+    }
+
+    if (/^[ \t]*\$\$[ \t]*$/.test(clean)) {
+      inDisplayMath = true;
+      current.push(line);
+      continue;
+    }
+
+    if (clean.trim().length === 0) {
+      if (current.length > 0) {
+        flushCurrent();
+      }
+      continue;
+    }
+
+    current.push(line);
+  }
+
+  // If the stream ends right after a blank line (current is empty), keep the last block in tailBlock
+  // unless we want completed blocks frozen. Actually if current is empty and we have blocks,
+  // all blocks are already closed by a trailing blank line, so tailBlock is "".
+  if (current.length > 0) {
+    const tail = current.join("\n");
+    return { stableBlocks: blocks, tailBlock: tail };
+  }
+
+  return { stableBlocks: blocks, tailBlock: "" };
+}
+
 /** Render markdown while keeping math/mark transforms out of code and raw HTML inert. */
 export function renderMarkdownWithKatex(md: string): string {
   let nonce = 0;

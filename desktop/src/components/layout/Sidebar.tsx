@@ -50,7 +50,8 @@ export const Sidebar: React.FC = () => {
   const chats = useWorkstationStore((s) => s.chats);
   const chatFilter = useWorkstationStore((s) => s.chatFilter);
   const setChatFilter = useWorkstationStore((s) => s.setChatFilter);
-  const streamingDrafts = useWorkstationStore((s) => s.streamingDrafts);
+  const activeStreamingChatIds = useWorkstationStore((s) => s.activeStreamingChatIds);
+  const streamingStartedAt = useWorkstationStore((s) => s.streamingStartedAt);
   const completedChats = useWorkstationStore((s) => s.completedChats);
   const pendingApprovals = useWorkstationStore((s) => s.pendingApprovals);
   const scheduledTasks = useWorkstationStore((s) => s.scheduledTasks);
@@ -71,13 +72,13 @@ export const Sidebar: React.FC = () => {
   const [settledCollapsed, setSettledCollapsed] = useState(true);
   const [nowTick, setNowTick] = useState(Date.now());
 
-  const workingIds = useMemo(() => Object.keys(streamingDrafts), [streamingDrafts]);
+  const activeStreamingSet = useMemo(() => new Set(activeStreamingChatIds), [activeStreamingChatIds]);
 
   useEffect(() => {
-    if (workingIds.length === 0) return;
+    if (activeStreamingChatIds.length === 0) return;
     const id = setInterval(() => setNowTick(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [workingIds.length]);
+  }, [activeStreamingChatIds.length]);
 
   const locale = settings?.ui.locale ?? "ru";
   const groupByProject = settings?.ui.groupSidebarByProject !== false;
@@ -97,8 +98,8 @@ export const Sidebar: React.FC = () => {
     [filteredChats],
   );
   const workingChats = useMemo(
-    () => chats.filter((c) => Boolean(streamingDrafts[c.id])),
-    [chats, streamingDrafts],
+    () => chats.filter((c) => activeStreamingSet.has(c.id)),
+    [chats, activeStreamingSet],
   );
   const settledCount = Math.max(0, chats.length - workingChats.length);
 
@@ -135,7 +136,7 @@ export const Sidebar: React.FC = () => {
     if (pendingApprovals.some((a) => a.chatId === chatId)) {
       return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-white shadow-[0_0_8px_#fff]" title="Awaiting approval" />;
     }
-    if (streamingDrafts[chatId]) {
+    if (activeStreamingSet.has(chatId)) {
       return <Loader2 size={10} className="shrink-0 animate-spin text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.7)]" />;
     }
     if (completedChats[chatId]) {
@@ -435,9 +436,9 @@ export const Sidebar: React.FC = () => {
         {workingChats.length > 0 && (
           <div className="mt-1 space-y-1">
             {workingChats.slice(0, 3).map((wc) => {
-              const draft = streamingDrafts[wc.id];
+              const startedAt = streamingStartedAt[wc.id] ?? wc.updatedAt;
               const folder = folders.find((f) => f.id === wc.folderId);
-              const secs = Math.max(1, Math.floor((nowTick - (draft?.reasoningStartedAt ?? wc.updatedAt)) / 1000));
+              const secs = Math.max(1, Math.floor((nowTick - startedAt) / 1000));
               return (
                 <button
                   key={wc.id}

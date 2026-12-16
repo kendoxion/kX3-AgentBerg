@@ -91,6 +91,7 @@ export class ConversationRunner {
   private readonly pendingApprovals = new Map<string, PendingApproval>();
   private readonly pendingAsks = new Map<string, PendingAsk>();
   private readonly gitBranchCache = new Map<string, { branch: string | null; at: number }>();
+  private readonly workspaceRulesCache = new Map<string, { content: string | null; at: number }>();
   public readonly subagents: SubagentOrchestrator;
 
   constructor(
@@ -959,17 +960,25 @@ export class ConversationRunner {
   }
 
   private readWorkspaceRules(workspaceDir: string): string | null {
+    const now = Date.now();
+    const cached = this.workspaceRulesCache.get(workspaceDir);
+    if (cached && now - cached.at < 5_000) {
+      return cached.content;
+    }
+    let content: string | null = null;
     for (const name of ["AGENTS.md", "CLAUDE.md", path.join(".kx3", "rules.md")]) {
       const full = path.join(workspaceDir, name);
       if (fs.existsSync(full) && fs.statSync(full).isFile()) {
         try {
-          return fs.readFileSync(full, "utf8");
+          content = fs.readFileSync(full, "utf8");
+          break;
         } catch {
           // ignore
         }
       }
     }
-    return null;
+    this.workspaceRulesCache.set(workspaceDir, { content, at: now });
+    return content;
   }
 
   private resolveModel(
@@ -1118,6 +1127,7 @@ export class ConversationRunner {
         this.learning && latestUserPrompt
           ? await this.learning.retrieveFewShotHints(latestUserPrompt, 2).catch(() => [])
           : [];
+      let turnSkills = this.skills.list();
 
       for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
         if (controller.signal.aborted) {
@@ -1221,7 +1231,7 @@ export class ConversationRunner {
           projectRulesMd: this.readWorkspaceRules(workspaceDir),
           harnessMode,
           instantMemories: this.memories.list(["INSTANT"]),
-          skills: this.skills.list(),
+          skills: turnSkills,
           mcpPlugins: this.tools.listConnectedMcpSummary(),
           accessNotes: [
             `ACTIVE PROJECT DIRECTORY: ${workspaceDir}`,
@@ -1589,6 +1599,9 @@ export class ConversationRunner {
             recentErrorSigs.length = 0;
           }
 
+          if (call.name === "create_skill" && !outcome.isError) {
+            turnSkills = this.skills.list();
+          }
           if (this.tools.endsTurn(call.name)) endedTurn = true;
         }
 

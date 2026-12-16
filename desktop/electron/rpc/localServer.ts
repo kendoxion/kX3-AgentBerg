@@ -9,6 +9,7 @@ import type { RevisionStore } from "../db/revisionStore";
 import type { SettingsStore } from "../db/settingsStore";
 import type { ConversationRunner } from "../harness/conversationRunner";
 import { getGitBranch, runGit } from "../harness/gitManager";
+import type { NativeCoreBridge } from "../harness/nativeCoreBridge";
 import { inspectWindowsSystemSnapshot, type SystemInspectTopic } from "../harness/toolsSystem";
 import type { ModelCatalogService } from "../llm/modelCatalog";
 import type { McpManager } from "../mcp/mcpManager";
@@ -91,6 +92,7 @@ export interface LocalRpcDeps {
   revisions?: RevisionStore;
   skills?: SkillManager;
   mcp?: McpManager;
+  nativeCore?: NativeCoreBridge;
   port?: number;
 }
 
@@ -652,8 +654,29 @@ export class LocalRpcServer {
       if (method === "GET" && pathname === "/v1/workspace/files") {
         const cwd = url.searchParams.get("cwd") || process.cwd();
         const q = url.searchParams.get("q") || "";
-        const files = scanWorkspaceFiles(cwd, q, 120);
+        const files = this.deps.nativeCore
+          ? await this.deps.nativeCore.searchFiles(cwd, q, 120)
+          : scanWorkspaceFiles(cwd, q, 120);
         this.sendJson(res, 200, { cwd, files });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/v1/workspace/repo-map") {
+        const cwd = url.searchParams.get("cwd") || process.cwd();
+        const maxBytes = Number(url.searchParams.get("maxBytes") || 4096);
+        if (this.deps.nativeCore) {
+          const map = await this.deps.nativeCore.generateRepoMap(cwd, 4_000, maxBytes);
+          this.sendJson(res, 200, map);
+        } else {
+          const files = scanWorkspaceFiles(cwd, "", 80);
+          this.sendJson(res, 200, {
+            engine: "ts-fallback",
+            root: cwd,
+            total_files: files.length,
+            included_files: files.length,
+            text: `Repo Map (${files.length} files):\n${files.map((f) => `- ${f}`).join("\n")}`,
+          });
+        }
         return;
       }
 

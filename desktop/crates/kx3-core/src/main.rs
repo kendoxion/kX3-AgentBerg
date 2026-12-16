@@ -42,6 +42,14 @@ struct OutlineSymbol {
     line: usize,
 }
 
+#[derive(Serialize)]
+struct RepoMapResult {
+    root: String,
+    total_files: usize,
+    included_files: usize,
+    text: String,
+}
+
 #[derive(Deserialize)]
 struct RpcRequest {
     id: serde_json::Value,
@@ -203,6 +211,99 @@ fn cmd_outline(file: &Path) -> Result<Vec<OutlineSymbol>, String> {
     Ok(out)
 }
 
+fn is_manifest_name(rel: &str) -> bool {
+    let base = rel.rsplit('/').next().unwrap_or(rel);
+    matches!(
+        base,
+        "package.json"
+            | "Cargo.toml"
+            | "tsconfig.json"
+            | "pyproject.toml"
+            | "go.mod"
+            | "AGENTS.md"
+            | "README.md"
+            | "electron-builder.yml"
+            | "vite.config.ts"
+            | "wrangler.jsonc"
+            | "Dockerfile"
+    )
+}
+
+fn is_code_ext(rel: &str) -> bool {
+    let ext = rel.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "ts" | "tsx" | "js" | "jsx" | "rs" | "py" | "go" | "kt" | "java" | "c" | "cpp" | "h" | "hpp" | "cs" | "lua"
+    )
+}
+
+fn cmd_repo_map(root: &Path, max_files: usize, max_bytes: usize) -> Result<RepoMapResult, String> {
+    let files = cmd_index(root, max_files)?;
+    let total_files = files.len();
+    let fn_re = Regex::new(
+        r"^\s*(?:export\s+)?(?:default\s+)?(?:async\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:fn|function|def|func)\s+([A-Za-z_][A-Za-z0-9_]*)",
+    )
+    .unwrap();
+    let type_re = Regex::new(
+        r"^\s*(?:export\s+)?(?:default\s+)?(?:abstract\s+)?(?:pub(?:\([^)]*\))?\s+)?(?:class|struct|interface|enum|trait|type)\s+([A-Za-z_][A-Za-z0-9_]*)",
+    )
+    .unwrap();
+
+    let mut ranked: Vec<(i64, String, Vec<String>)> = files
+        .par_iter()
+        .filter(|f| is_manifest_name(&f.rel_path) || (is_code_ext(&f.rel_path) && f.size <= 512 * 1024))
+        .map(|f| {
+            let mut syms: Vec<String> = Vec::new();
+            if is_code_ext(&f.rel_path) {
+                if let Ok(text) = fs::read_to_string(&f.path) {
+                    for line in text.lines() {
+                        if let Some(c) = type_re.captures(line).or_else(|| fn_re.captures(line)) {
+                            if let Some(m) = c.get(1) {
+                                let name = m.as_str().to_string();
+                                if !syms.contains(&name) {
+                                    syms.push(name);
+                                    if syms.len() >= 8 {
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            let depth = f.rel_path.matches('/').count() as i64;
+            let manifest_bonus = if is_manifest_name(&f.rel_path) { 1000 } else { 0 };
+            let score = manifest_bonus + (syms.len() as i64) * 12 - depth * 4;
+            (score, f.rel_path.clone(), syms)
+        })
+        .collect();
+
+    ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+
+    let budget = max_bytes.max(512).min(32_768);
+    let mut text = format!("Repo Map ({} files):\n", total_files);
+    let mut included = 0usize;
+    for (_score, rel, syms) in ranked {
+        let entry = if syms.is_empty() {
+            format!("- {}\n", rel)
+        } else {
+            format!("- {}: {}\n", rel, syms.join(", "))
+        };
+        if text.len() + entry.len() > budget {
+            break;
+        }
+        text.push_str(&entry);
+        included += 1;
+    }
+
+    Ok(RepoMapResult {
+        root: root.to_string_lossy().to_string(),
+        total_files,
+        included_files: included,
+        text,
+    })
+}
+
 fn dispatch_rpc(req: RpcRequest) -> RpcResponse {
     let res: Result<serde_json::Value, String> = match req.method.as_str() {
         "index" => {
@@ -223,6 +324,12 @@ fn dispatch_rpc(req: RpcRequest) -> RpcResponse {
         "outline" => {
             let file = req.params.get("path").and_then(|v| v.as_str()).unwrap_or("");
             cmd_outline(Path::new(file)).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
+        }
+        "repo_map" => {
+            let dir = req.params.get("dir").and_then(|v| v.as_str()).unwrap_or(".");
+            let max_files = req.params.get("maxFiles").and_then(|v| v.as_u64()).unwrap_or(4_000) as usize;
+            let max_bytes = req.params.get("maxBytes").and_then(|v| v.as_u64()).unwrap_or(4_096) as usize;
+            cmd_repo_map(Path::new(dir), max_files, max_bytes).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
         }
         other => Err(format!("Unknown method: {}", other)),
     };
@@ -605,6 +712,12 @@ fn main() {
         "outline" => {
             let file = args.get(2).map(|s| s.as_str()).unwrap_or("");
             cmd_outline(Path::new(file)).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
+        }
+        "repo_map" => {
+            let dir = args.get(2).map(|s| s.as_str()).unwrap_or(".");
+            let max_files = args.get(3).and_then(|s| s.parse::<usize>().ok()).unwrap_or(4_000);
+            let max_bytes = args.get(4).and_then(|s| s.parse::<usize>().ok()).unwrap_or(4_096);
+            cmd_repo_map(Path::new(dir), max_files, max_bytes).and_then(|r| serde_json::to_value(r).map_err(|e| e.to_string()))
         }
         _ => Ok(serde_json::json!({
             "name": "kx3-core",

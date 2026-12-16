@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import type { Attachment, MessageEntity, ToolCall } from "@shared/types/entities";
 import { t } from "@/i18n/dict";
-import { parseFileLinkTarget, renderMarkdownWithKatex } from "@/utils/markdownRenderer";
+import { parseFileLinkTarget, renderMarkdownWithKatex, splitStableMarkdownBlocks } from "@/utils/markdownRenderer";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 import { ChartCard, DiagramCard, QuickReplyBar } from "./RichOutputs";
 
@@ -27,6 +27,12 @@ interface Props {
   activeToolName?: string | null;
   onQuickSend: (text: string) => void;
 }
+
+const MemoMarkdownBlock = React.memo<{ block: string }>(({ block }) => {
+  const html = useMemo(() => (block ? renderMarkdownWithKatex(block) : ""), [block]);
+  if (!html) return null;
+  return <div dangerouslySetInnerHTML={{ __html: html }} />;
+});
 
 export const MessageItem: React.FC<Props> = React.memo(
   ({
@@ -94,7 +100,18 @@ export const MessageItem: React.FC<Props> = React.memo(
 
     const deferredContent = useDeferredValue(content);
     const renderSource = isStreaming ? deferredContent : content;
-    const html = useMemo(() => (renderSource ? renderMarkdownWithKatex(renderSource) : ""), [renderSource]);
+    const streamingParts = useMemo(
+      () => (isStreaming && renderSource ? splitStableMarkdownBlocks(renderSource) : null),
+      [isStreaming, renderSource],
+    );
+    const tailHtml = useMemo(
+      () => (streamingParts?.tailBlock ? renderMarkdownWithKatex(streamingParts.tailBlock) : ""),
+      [streamingParts?.tailBlock],
+    );
+    const staticHtml = useMemo(
+      () => (!isStreaming && renderSource ? renderMarkdownWithKatex(renderSource) : ""),
+      [isStreaming, renderSource],
+    );
 
     const handleContentClick = (e: React.MouseEvent<HTMLDivElement>) => {
       const copyButton = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-kx-copy-code]");
@@ -289,8 +306,19 @@ export const MessageItem: React.FC<Props> = React.memo(
           </div>
         )}
 
-        {/* Rendered Markdown + KaTeX */}
-        {html && <div className="kx-prose" onClick={handleContentClick} dangerouslySetInnerHTML={{ __html: html }} />}
+        {/* Rendered Markdown + KaTeX (block-memoized during streaming for O(tail) cost) */}
+        {isStreaming && streamingParts ? (
+          (streamingParts.stableBlocks.length > 0 || tailHtml) && (
+            <div className="kx-prose" onClick={handleContentClick}>
+              {streamingParts.stableBlocks.map((block, idx) => (
+                <MemoMarkdownBlock key={idx} block={block} />
+              ))}
+              {tailHtml && <div dangerouslySetInnerHTML={{ __html: tailHtml }} />}
+            </div>
+          )
+        ) : (
+          staticHtml && <div className="kx-prose" onClick={handleContentClick} dangerouslySetInnerHTML={{ __html: staticHtml }} />
+        )}
 
         {/* Rich inline tool outputs */}
         {toolCalls.map((call) => {

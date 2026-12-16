@@ -151,6 +151,8 @@ export interface Kx3DesktopApi {
     readFile: (filePath: string) => Promise<{ content: string; truncated: boolean }>;
     writeFile: (filePath: string, content: string) => Promise<void>;
     getIndex: (rootPath: string) => Promise<{ raw: string | null }>;
+    searchFiles: (rootPath: string, query?: string, limit?: number) => Promise<string[]>;
+    getRepoMap: (rootPath: string, maxBytes?: number) => Promise<{ engine: string; root: string; total_files: number; included_files: number; text: string }>;
     getProgressMd: (rootPath: string) => Promise<string | null>;
     listRevisions: (chatId: string) => Promise<RevisionEntity[]>;
     getRevisionDiff: (revisionId: string) => Promise<RevisionDiffPayload | null>;
