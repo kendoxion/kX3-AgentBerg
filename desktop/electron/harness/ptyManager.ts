@@ -367,13 +367,13 @@ export class PtyManager {
             fs.existsSync(path.join(process.env.LOCALAPPDATA, "Microsoft", "WindowsApps", "wt.exe")),
         );
         const child = hasWt
-          ? spawn("wt.exe", ["-w", "new", "--title", "InvokerKX3 CLI (Fast Mode)", "-d", effectiveCwd, "cmd.exe", "/k", launcher], {
+          ? spawn("wt.exe", ["-w", "new", "--title", "KX3 Codex · Crush TUI", "-d", effectiveCwd, "cmd.exe", "/k", launcher], {
               cwd: effectiveCwd,
               env,
               detached: true,
               stdio: "ignore",
             })
-          : spawn("cmd.exe", ["/c", "start", '"InvokerKX3 CLI"', "cmd.exe", "/k", launcher], {
+          : spawn("cmd.exe", ["/c", "start", '"KX3 Codex · Crush TUI"', "cmd.exe", "/k", launcher], {
               cwd: effectiveCwd,
               env,
               detached: true,

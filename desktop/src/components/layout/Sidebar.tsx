@@ -133,14 +133,14 @@ export const Sidebar: React.FC = () => {
 
   const renderStatusBadge = (chatId: string) => {
     if (pendingApprovals.some((a) => a.chatId === chatId)) {
-      return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-white" title="Awaiting approval" />;
+      return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-white shadow-[0_0_8px_#fff]" title="Awaiting approval" />;
     }
     if (streamingDrafts[chatId]) {
-      return <Loader2 size={10} className="shrink-0 animate-spin text-zinc-200" />;
+      return <Loader2 size={10} className="shrink-0 animate-spin text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.7)]" />;
     }
     if (completedChats[chatId]) {
       return (
-        <span className="shrink-0 rounded-full border border-white/20 bg-white/[0.08] px-1.5 py-0.2 text-[9px] font-medium text-zinc-200">
+        <span className="shrink-0 rounded-full border border-white/35 bg-white/[0.12] px-1.5 py-0.2 text-[9px] font-medium text-white shadow-[0_0_8px_rgba(255,255,255,0.22)]">
           {locale === "en" ? "Done" : "Готово"}
         </span>
       );
@@ -160,23 +160,19 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className="relative flex h-full shrink-0 select-none flex-col text-zinc-200"
-      style={{
-        width: sidebarWidth,
-        background: "#0A0A0C",
-        borderRight: "1px solid rgba(255, 255, 255, 0.075)",
-      }}
+      className="kx-sidebar-mono relative flex h-full shrink-0 select-none flex-col text-zinc-100"
+      style={{ width: sidebarWidth }}
     >
-      {/* Monochrome Top Search & Compact Actions */}
+      {/* Monochrome Black & White Glow Search & Compact Actions */}
       <div className="p-2 pb-1.5">
         <div className="flex items-center gap-1">
-          <div className="flex h-[26px] flex-1 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2">
-            <Search size={11} className="shrink-0 text-zinc-500" />
+          <div className="kx-mono-search flex h-[26px] flex-1 items-center gap-1.5 rounded-lg px-2">
+            <Search size={11} className="shrink-0 text-zinc-400" />
             <input
               value={sessionFilter}
               onChange={(e) => setSessionFilter(e.target.value)}
               placeholder={locale === "en" ? "Search" : "Поиск…"}
-              className="w-full bg-transparent text-[11.5px] text-zinc-100 outline-none placeholder:text-zinc-500"
+              className="w-full bg-transparent text-[11.5px] text-white outline-none placeholder:text-zinc-500"
             />
           </div>
           <button
@@ -482,11 +478,11 @@ export const Sidebar: React.FC = () => {
           <img
             src={`./assets/heroes/${profile.tier.iconFile}`}
             alt={profile.tier.nameEn}
-            className="h-5 w-5 shrink-0 object-contain grayscale-[25%]"
+            className="h-5 w-5 shrink-0 object-contain grayscale contrast-125 drop-shadow-[0_0_8px_rgba(255,255,255,0.48)]"
           />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between text-[10px]">
-              <span className="font-semibold text-zinc-100">
+              <span className="font-semibold text-white [text-shadow:0_0_8px_rgba(255,255,255,0.3)]">
                 {locale === "en" ? profile.tier.nameEn : profile.tier.nameRu} · Lv.{profile.level}
               </span>
               <span className="font-mono text-[9px] text-zinc-400">
@@ -495,7 +491,7 @@ export const Sidebar: React.FC = () => {
             </div>
             <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-gradient-to-r from-zinc-400 to-white transition-all duration-300"
+                className="kx-mono-glow-bar h-full rounded-full transition-all duration-300"
                 style={{ width: `${Math.round(profile.progressFraction * 100)}%` }}
               />
             </div>

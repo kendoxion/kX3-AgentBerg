@@ -204,7 +204,27 @@ export class LocalRpcServer {
           port: this.actualPort,
           activeSelection: s.activeSelection,
           providersCount: s.providers.length,
+          permissionMode: s.tools.permissionMode ?? "acceptEdits",
+          autoTaskRouting: Boolean(s.chat.autoTaskRouting),
         });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/v1/settings/permission") {
+        const body = await this.readJsonBody(req);
+        const mode = typeof body.permissionMode === "string" ? body.permissionMode : null;
+        if (!mode) {
+          this.sendJson(res, 400, { error: "permissionMode is required" });
+          return;
+        }
+        const saved = this.deps.settings.update((cur) => ({
+          ...cur,
+          tools: {
+            ...cur.tools,
+            permissionMode: mode as import("../../shared/types/claudeCode").PermissionMode,
+          },
+        }));
+        this.sendJson(res, 200, { ok: true, permissionMode: saved.tools.permissionMode });
         return;
       }
 
@@ -306,6 +326,14 @@ export class LocalRpcServer {
         const chatId = decodeURIComponent(chatCancelMatch[1]);
         this.deps.runner.cancel(chatId);
         this.sendJson(res, 200, { ok: true });
+        return;
+      }
+
+      const chatCompactMatch = /^\/v1\/chats\/([^/]+)\/compact$/.exec(pathname);
+      if (method === "POST" && chatCompactMatch) {
+        const chatId = decodeURIComponent(chatCompactMatch[1]);
+        const result = await this.deps.runner.compact(chatId, false);
+        this.sendJson(res, result.ok ? 200 : 400, result);
         return;
       }
 

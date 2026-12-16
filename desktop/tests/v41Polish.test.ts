@@ -19,6 +19,7 @@ import { McpManager } from "../electron/mcp/mcpManager";
 import { SkillManager } from "../electron/mcp/skillManager";
 import { LocalRpcServer } from "../electron/rpc/localServer";
 import { createSecretVault } from "../electron/security/secretVault";
+import { CRUSH_THEMES } from "../electron/cli/kx3Tui";
 import { NEBULA_EFFORT_STOPS } from "../src/components/chat/NebulaEffortPopover";
 import { PATRICK_ASCII_ROWS, PATRICK_COLOR_ROWS, PATRICK_COLS, PATRICK_ROWS } from "../src/components/chat/patrickJaneAsciiData";
 
@@ -59,6 +60,10 @@ describe("InvokerKX3 Desktop v4.1 — Red ASCII Eye, Effort Slider, Multi-Model 
 
     const values = NEBULA_EFFORT_STOPS.map((s) => s.value);
     expect(values).toEqual(["none", "", "low", "medium", "high", "xhigh", "max"]);
+
+    expect(CRUSH_THEMES.length).toBe(5);
+    expect(CRUSH_THEMES[0].id).toBe("charmtone");
+    expect(CRUSH_THEMES.every((t) => /^#[0-9A-Fa-f]{6}$/.test(t.primary) && /^#[0-9A-Fa-f]{6}$/.test(t.secondary))).toBe(true);
   });
 
   it("runs Multi-Model Orchestrator (parallel_swarm & coder_critic) with lineage tracking and lead synthesis", async () => {
