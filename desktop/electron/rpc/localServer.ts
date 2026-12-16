@@ -3,11 +3,83 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import type { HarnessMode, ReasoningEffort } from "../../shared/types/entities";
-import type { StreamDraftUpdate } from "../../shared/types/harness";
+import type { ApprovalDecision, ApprovalRequest, StreamDraftUpdate } from "../../shared/types/harness";
 import type { ChatStore } from "../db/chatStore";
+import type { RevisionStore } from "../db/revisionStore";
 import type { SettingsStore } from "../db/settingsStore";
 import type { ConversationRunner } from "../harness/conversationRunner";
+import { getGitBranch, runGit } from "../harness/gitManager";
 import type { ModelCatalogService } from "../llm/modelCatalog";
+import type { McpManager } from "../mcp/mcpManager";
+import type { SkillManager } from "../mcp/skillManager";
+
+const SKIP_SCAN_DIRS = new Set([
+  ".git",
+  "node_modules",
+  "dist",
+  "dist-renderer",
+  "dist-electron",
+  "release",
+  "target",
+  ".venv",
+  "__pycache__",
+  "build",
+  ".next",
+  ".turbo",
+  "out",
+]);
+
+function scanWorkspaceFiles(rootDir: string, query: string, limit = 120): string[] {
+  if (!rootDir || !fs.existsSync(rootDir)) return [];
+  const q = query.trim().toLowerCase();
+  const matches: Array<{ rel: string; score: number }> = [];
+  const queue: Array<{ dir: string; prefix: string; depth: number }> = [{ dir: rootDir, prefix: "", depth: 0 }];
+  let visited = 0;
+  const MAX_VISITED = 2400;
+
+  while (queue.length > 0 && visited < MAX_VISITED) {
+    const cur = queue.shift()!;
+    let entries: fs.Dirent[];
+    try {
+      entries = fs.readdirSync(cur.dir, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const ent of entries) {
+      if (visited >= MAX_VISITED) break;
+      visited++;
+      if (ent.name.startsWith(".") && ent.name !== ".env" && ent.name !== ".gitignore" && ent.name !== ".github") {
+        if (ent.isDirectory()) continue;
+      }
+      if (ent.isDirectory()) {
+        if (SKIP_SCAN_DIRS.has(ent.name)) continue;
+        if (cur.depth < 6) {
+          queue.push({
+            dir: path.join(cur.dir, ent.name),
+            prefix: cur.prefix ? `${cur.prefix}/${ent.name}` : ent.name,
+            depth: cur.depth + 1,
+          });
+        }
+        continue;
+      }
+      if (!ent.isFile()) continue;
+      const rel = cur.prefix ? `${cur.prefix}/${ent.name}` : ent.name;
+      if (!q) {
+        matches.push({ rel, score: cur.depth });
+      } else {
+        const lower = rel.toLowerCase();
+        const base = ent.name.toLowerCase();
+        if (base === q) matches.push({ rel, score: 0 });
+        else if (base.startsWith(q)) matches.push({ rel, score: 1 });
+        else if (base.includes(q)) matches.push({ rel, score: 2 });
+        else if (lower.includes(q)) matches.push({ rel, score: 3 });
+      }
+    }
+  }
+
+  matches.sort((a, b) => a.score - b.score || a.rel.length - b.rel.length || a.rel.localeCompare(b.rel));
+  return matches.slice(0, limit).map((m) => m.rel);
+}
 
 export interface LocalRpcDeps {
   userDataDir: string;
@@ -15,6 +87,9 @@ export interface LocalRpcDeps {
   settings: SettingsStore;
   runner: ConversationRunner;
   catalog: ModelCatalogService;
+  revisions?: RevisionStore;
+  skills?: SkillManager;
+  mcp?: McpManager;
   port?: number;
 }
 
@@ -23,6 +98,7 @@ export class LocalRpcServer {
   private token = "";
   private actualPort = 0;
   private readonly sseClients = new Map<string, Set<http.ServerResponse>>();
+  private readonly lastStreamState = new Map<string, { messageId: string; contentLen: number; reasoningLen: number }>();
 
   constructor(private readonly deps: LocalRpcDeps) {}
 
@@ -56,8 +132,58 @@ export class LocalRpcServer {
 
   broadcastStreamUpdate(update: StreamDraftUpdate): void {
     const clients = this.sseClients.get(update.chatId);
+    const prev = this.lastStreamState.get(update.chatId);
+    const reset =
+      !prev ||
+      prev.messageId !== update.messageId ||
+      update.content.length < prev.contentLen ||
+      update.reasoning.length < prev.reasoningLen;
+
+    const prevContentLen = reset ? 0 : prev.contentLen;
+    const prevReasoningLen = reset ? 0 : prev.reasoningLen;
+    const delta = update.content.slice(prevContentLen);
+    const reasoningDelta = update.reasoning.slice(prevReasoningLen);
+
+    if (update.status === "done" || update.status === "error") {
+      this.lastStreamState.delete(update.chatId);
+    } else {
+      this.lastStreamState.set(update.chatId, {
+        messageId: update.messageId,
+        contentLen: update.content.length,
+        reasoningLen: update.reasoning.length,
+      });
+    }
+
     if (!clients || clients.size === 0) return;
-    const payload = `event: stream\ndata: ${JSON.stringify(update)}\n\n`;
+
+    // Delta-only SSE wire frame: O(delta) bytes instead of O(N²) full-text resends!
+    const frame = {
+      chatId: update.chatId,
+      messageId: update.messageId,
+      delta,
+      reasoningDelta,
+      contentLen: update.content.length,
+      reasoningLen: update.reasoning.length,
+      reset,
+      activeToolName: update.activeToolName,
+      awaitingApprovalId: update.awaitingApprovalId,
+      status: update.status,
+      errorText: update.errorText,
+    };
+    const payload = `event: stream\ndata: ${JSON.stringify(frame)}\n\n`;
+    for (const res of Array.from(clients)) {
+      if (res.writableEnded || res.destroyed) {
+        clients.delete(res);
+      } else {
+        res.write(payload);
+      }
+    }
+  }
+
+  broadcastApprovalRequest(req: ApprovalRequest): void {
+    const clients = this.sseClients.get(req.chatId);
+    if (!clients || clients.size === 0) return;
+    const payload = `event: approval\ndata: ${JSON.stringify(req)}\n\n`;
     for (const res of Array.from(clients)) {
       if (res.writableEnded || res.destroyed) {
         clients.delete(res);
@@ -231,17 +357,155 @@ export class LocalRpcServer {
       if (method === "GET" && pathname === "/v1/models") {
         const s = this.deps.settings.get();
         const providerId = url.searchParams.get("providerId");
+        const cachedOnly = url.searchParams.get("cached") === "1" || url.searchParams.get("cached") === "true";
+        const forceRefresh = url.searchParams.get("refresh") === "1" || url.searchParams.get("refresh") === "true";
         const providers = providerId ? s.providers.filter((p) => p.id === providerId) : s.providers;
-        const grouped = await Promise.all(
-          providers.map(async (p) => ({
-            providerId: p.id,
-            providerName: p.name,
-            format: p.format,
-            configured: Boolean(p.apiKey.trim() || p.chatGptAuth?.accessToken),
-            models: await this.deps.catalog.listModels(p).catch(() => []),
-          })),
-        );
-        this.sendJson(res, 200, { activeSelection: s.activeSelection, providers: grouped });
+        const grouped = cachedOnly
+          ? providers.map((p) => {
+              const configured = Boolean(p.apiKey.trim() || p.chatGptAuth?.accessToken);
+              // Trigger silent background warm-up for configured providers so next refresh has live remote models
+              if (configured) {
+                void this.deps.catalog.listModels(p).catch(() => undefined);
+              }
+              return {
+                providerId: p.id,
+                providerName: p.name,
+                format: p.format,
+                configured,
+                models: this.deps.catalog.listModelsCached(p),
+              };
+            })
+          : await Promise.all(
+              providers.map(async (p) => ({
+                providerId: p.id,
+                providerName: p.name,
+                format: p.format,
+                configured: Boolean(p.apiKey.trim() || p.chatGptAuth?.accessToken),
+                models: await this.deps.catalog.listModels(p, forceRefresh).catch(() => []),
+              })),
+            );
+        this.sendJson(res, 200, { activeSelection: s.activeSelection, cached: cachedOnly, providers: grouped });
+        return;
+      }
+
+      const approvalMatch = /^\/v1\/approvals\/([^/]+)$/.exec(pathname);
+      if (method === "POST" && approvalMatch) {
+        const requestId = decodeURIComponent(approvalMatch[1]);
+        const body = await this.readJsonBody(req);
+        const rawDecision = String(body.decision ?? "deny");
+        const decision: ApprovalDecision | null =
+          rawDecision === "allow"
+            ? "allow"
+            : rawDecision === "always_session" || rawDecision === "allow_always"
+              ? "always_session"
+              : rawDecision === "deny"
+                ? "deny"
+                : null;
+        if (!decision) {
+          this.sendJson(res, 400, { error: "decision must be allow, always_session, or deny" });
+          return;
+        }
+        this.deps.runner.resolveApproval(requestId, decision);
+        this.sendJson(res, 200, { ok: true, id: requestId, decision });
+        return;
+      }
+
+      const chatRevsMatch = /^\/v1\/chats\/([^/]+)\/revisions$/.exec(pathname);
+      if (method === "GET" && chatRevsMatch) {
+        const chatId = decodeURIComponent(chatRevsMatch[1]);
+        const revisions = this.deps.revisions?.listForChat(chatId) ?? [];
+        this.sendJson(res, 200, { revisions });
+        return;
+      }
+
+      const revDiffMatch = /^\/v1\/revisions\/([^/]+)\/diff$/.exec(pathname);
+      if (method === "GET" && revDiffMatch) {
+        const revId = decodeURIComponent(revDiffMatch[1]);
+        const diff = this.deps.revisions?.getDiffPayload(revId) ?? null;
+        if (!diff) {
+          this.sendJson(res, 404, { error: "Revision not found" });
+          return;
+        }
+        this.sendJson(res, 200, { diff });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/v1/revisions/rollback") {
+        const body = await this.readJsonBody(req);
+        const ids = Array.isArray(body.ids) ? body.ids.map(String) : [];
+        const direction = body.direction === "redo" ? "redo" : "undo";
+        const overwrite = Boolean(body.overwrite);
+        if (ids.length === 0) {
+          this.sendJson(res, 400, { error: "ids array is required" });
+          return;
+        }
+        const outcomes = this.deps.revisions?.rollback(ids, direction, overwrite) ?? [];
+        this.sendJson(res, 200, { ok: true, direction, outcomes });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/v1/skills") {
+        const skills = (this.deps.skills?.list() ?? []).map((s) => ({
+          name: s.name,
+          description: s.description,
+          enabled: s.enabled,
+          source: s.source ?? "local",
+        }));
+        this.sendJson(res, 200, { skills });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/v1/mcp") {
+        this.sendJson(res, 200, {
+          states: this.deps.mcp?.listStates() ?? [],
+          connected: this.deps.mcp?.listConnectedSummary() ?? [],
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/v1/workspace/git") {
+        const cwd = url.searchParams.get("cwd") || process.cwd();
+        const [branch, statusRes] = await Promise.all([
+          getGitBranch(cwd),
+          runGit(cwd, ["status", "--short"], 4_000),
+        ]);
+        const files = statusRes.ok
+          ? statusRes.stdout
+              .split(/\r?\n/)
+              .map((l) => l.trimEnd())
+              .filter(Boolean)
+          : [];
+        this.sendJson(res, 200, { cwd, branch, dirtyCount: files.length, files: files.slice(0, 80) });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/v1/workspace/commit") {
+        const body = await this.readJsonBody(req);
+        const cwd = typeof body.cwd === "string" && body.cwd.trim() ? body.cwd.trim() : process.cwd();
+        const message = typeof body.message === "string" ? body.message.trim() : "";
+        if (!message) {
+          this.sendJson(res, 400, { error: "Commit message is required" });
+          return;
+        }
+        const addRes = await runGit(cwd, ["add", "-A"], 12_000);
+        if (!addRes.ok) {
+          this.sendJson(res, 400, { ok: false, error: addRes.stderr || "git add failed" });
+          return;
+        }
+        const commitRes = await runGit(cwd, ["commit", "-m", message], 15_000);
+        this.sendJson(res, commitRes.ok ? 200 : 400, {
+          ok: commitRes.ok,
+          stdout: commitRes.stdout.trim(),
+          stderr: commitRes.stderr.trim(),
+        });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/v1/workspace/files") {
+        const cwd = url.searchParams.get("cwd") || process.cwd();
+        const q = url.searchParams.get("q") || "";
+        const files = scanWorkspaceFiles(cwd, q, 120);
+        this.sendJson(res, 200, { cwd, files });
         return;
       }
 
@@ -368,11 +632,16 @@ export class LocalRpcServer {
       const chatStreamMatch = /^\/v1\/chats\/([^/]+)\/stream$/.exec(pathname);
       if (method === "GET" && chatStreamMatch) {
         const chatId = decodeURIComponent(chatStreamMatch[1]);
+        // Disable Nagle's algorithm so every streamed token flushes immediately with 0ms TCP buffering!
+        req.socket?.setNoDelay(true);
+        res.socket?.setNoDelay(true);
         res.writeHead(200, {
           "Content-Type": "text/event-stream; charset=utf-8",
           "Cache-Control": "no-cache, no-transform",
           Connection: "keep-alive",
+          "X-Accel-Buffering": "no",
         });
+        res.flushHeaders?.();
         res.write(`event: ready\ndata: ${JSON.stringify({ chatId })}\n\n`);
         let set = this.sseClients.get(chatId);
         if (!set) {
@@ -382,7 +651,10 @@ export class LocalRpcServer {
         set.add(res);
         req.on("close", () => {
           set?.delete(res);
-          if (set && set.size === 0) this.sseClients.delete(chatId);
+          if (set && set.size === 0) {
+            this.sseClients.delete(chatId);
+            this.lastStreamState.delete(chatId);
+          }
         });
         return;
       }

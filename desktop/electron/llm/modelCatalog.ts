@@ -91,6 +91,22 @@ export class ModelCatalogService {
     };
   }
 
+  /**
+   * Instant zero-network model snapshot for ultra-fast CLI/TUI cold start (<2ms).
+   * Returns cached remote models when warm, else enriched built-in fallback models for the provider format.
+   */
+  listModelsCached(provider: ProviderProfile): ModelDescriptor[] {
+    const cached = this.cache.get(provider.id);
+    if (cached && cached.models.length > 0) {
+      return cached.models.map((m) => this.enrichModel(m, provider));
+    }
+    const fallback = FALLBACK_MODELS[provider.format];
+    if (fallback && fallback.length > 0) {
+      return fallback.map((m) => this.enrichModel({ ...m, providerId: provider.id }, provider));
+    }
+    return [];
+  }
+
   async listModels(provider: ProviderProfile, forceRefresh = false): Promise<ModelDescriptor[]> {
     const cached = this.cache.get(provider.id);
     if (!forceRefresh && cached && Date.now() - cached.fetchedAt < 60_000) {

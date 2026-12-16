@@ -43,6 +43,41 @@ const MAX_SCROLLBACK_CHARS = 100_000;
 const INTERACTIVE_PROMPT_REGEX =
   /(password\s*[:?]|passphrase\s*[:?]|\[y\/n\]|\[Y\/n\]|\(yes\/no\)|enter\s+otp|verification\s+code|press any key|continue\?)/i;
 
+export function buildStandaloneCliLauncherScript(opts: {
+  userDataDir: string;
+  binDir: string;
+  cwd: string;
+  cliJs: string;
+  execPath: string;
+}): string {
+  return [
+    "@echo off",
+    "chcp 65001 >nul",
+    "mode con: cols=136 lines=40 2>nul",
+    "title KX3 Codex · Crush TUI",
+    `set "KX3_USER_DATA=${opts.userDataDir}"`,
+    `set "PATH=${opts.binDir};%PATH%"`,
+    "set \"FORCE_COLOR=3\"",
+    "set \"COLORTERM=truecolor\"",
+    "set \"TERM=xterm-256color\"",
+    `cd /d "${opts.cwd}"`,
+    "where node >nul 2>&1",
+    "if %errorlevel%==0 (",
+    `  node "${opts.cliJs}" %*`,
+    ") else (",
+    "  set \"ELECTRON_RUN_AS_NODE=1\"",
+    `  "${opts.execPath}" "${opts.cliJs}" %*`,
+    ")",
+    "set \"KX3_EXIT=%errorlevel%\"",
+    "if not \"%KX3_EXIT%\"==\"0\" (",
+    "  echo.",
+    "  echo [KX3 CLI exited with code %KX3_EXIT%]",
+    "  pause",
+    ")",
+    "",
+  ].join("\r\n");
+}
+
 function resolveShellBinary(preferred?: string): { file: string; args: string[] } {
   if (process.platform === "win32") {
     if (preferred === "cmd") return { file: "cmd.exe", args: [] };
@@ -68,6 +103,7 @@ export class PtyManager {
     private readonly onExit: (id: string, exitCode: number) => void,
     private readonly onHandover?: (payload: { id: string; pending: boolean; prompt?: string }) => void,
     private readonly userDataDir?: string,
+    private readonly defaultWorkspaceDir?: string,
   ) {}
 
   private resolveExecutableCliPath(binDir: string): string | null {
@@ -100,7 +136,16 @@ export class PtyManager {
           "@echo off",
           "chcp 65001 >nul",
           `set "KX3_USER_DATA=${dir}"`,
-          `where node >nul 2>&1 && (node "${cliEntry}" %*) || (set "ELECTRON_RUN_AS_NODE=1" && "${process.execPath}" "${cliEntry}" %*)`,
+          "set \"FORCE_COLOR=3\"",
+          "set \"COLORTERM=truecolor\"",
+          "set \"TERM=xterm-256color\"",
+          "where node >nul 2>&1",
+          "if %errorlevel%==0 (",
+          `  node "${cliEntry}" %*`,
+          ") else (",
+          "  set \"ELECTRON_RUN_AS_NODE=1\"",
+          `  "${process.execPath}" "${cliEntry}" %*`,
+          ")",
           "",
         ].join("\r\n");
         fs.writeFileSync(cmdFile, content, "utf8");
@@ -334,54 +379,77 @@ export class PtyManager {
   }
 
   /**
-   * Launches the ultra-fast standalone `kx3` CLI in its own dedicated OS terminal window
-   * (zero Electron renderer overhead, direct stdout SSE streaming — faster than Codex CLI).
+   * Launches the ultra-fast standalone `kx3` CLI in its own dedicated elevated Administrator `cmd.exe`
+   * window via standard Windows UAC elevation (`Start-Process -Verb RunAs`), falling back cleanly to
+   * a non-elevated `cmd.exe` window if UAC is declined.
    */
-  openStandaloneCli(cwd: string): { ok: boolean; error?: string; cliPath?: string } {
-    const effectiveCwd = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
+  openStandaloneCli(cwd: string, opts?: { elevated?: boolean }): { ok: boolean; error?: string; cliPath?: string; launcherPath?: string; elevated?: boolean } {
+    const trimmedCwd = (cwd ?? "").trim();
+    const fallbackDir =
+      this.defaultWorkspaceDir && fs.existsSync(this.defaultWorkspaceDir) ? this.defaultWorkspaceDir : os.homedir();
+    const candidateCwd = trimmedCwd && trimmedCwd !== "." ? path.resolve(trimmedCwd) : fallbackDir;
+    const effectiveCwd = fs.existsSync(candidateCwd) ? candidateCwd : fallbackDir;
     const binDir = this.userDataDir ? path.join(this.userDataDir, "bin") : os.tmpdir();
     const cliJs = this.resolveExecutableCliPath(binDir);
     if (!cliJs) {
       return { ok: false, error: `CLI entrypoint not found near ${__dirname}` };
     }
+    const wantElevated = opts?.elevated !== false;
     try {
-      const env = { ...process.env, KX3_USER_DATA: this.userDataDir || "", ELECTRON_RUN_AS_NODE: "1" };
+      this.ensureCliShim(this.userDataDir);
+      const env = {
+        ...process.env,
+        KX3_USER_DATA: this.userDataDir || "",
+        ELECTRON_RUN_AS_NODE: "1",
+        FORCE_COLOR: "3",
+        COLORTERM: "truecolor",
+        TERM: "xterm-256color",
+      };
       if (process.platform === "win32") {
-        // Prefer Node.js if available (~18ms startup), else use Electron binary in Node mode
         const launcher = path.join(binDir, "launch-kx3-cli.cmd");
-        const script = [
-          "@echo off",
-          "chcp 65001 >nul",
-          `set "KX3_USER_DATA=${this.userDataDir || ""}"`,
-          `cd /d "${effectiveCwd}"`,
-          `where node >nul 2>&1 && (node "${cliJs}" %*) || (set "ELECTRON_RUN_AS_NODE=1" && "${process.execPath}" "${cliJs}" %*)`,
-          "echo.",
-          "pause",
-        ].join("\r\n");
+        const script = buildStandaloneCliLauncherScript({
+          userDataDir: this.userDataDir || "",
+          binDir,
+          cwd: effectiveCwd,
+          cliJs,
+          execPath: process.execPath,
+        });
         fs.mkdirSync(path.dirname(launcher), { recursive: true });
         fs.writeFileSync(launcher, script, "utf8");
 
-        // Try Windows Terminal dedicated new window first, falling back to cmd start
-        const hasWt = Boolean(
-          process.env.LOCALAPPDATA &&
-            fs.existsSync(path.join(process.env.LOCALAPPDATA, "Microsoft", "WindowsApps", "wt.exe")),
+        const escPs = (v: string) => v.replace(/'/g, "''");
+        const psScript = wantElevated
+          ? [
+              `$l = '${escPs(launcher)}'`,
+              `$w = '${escPs(effectiveCwd)}'`,
+              `$arg = '/k ""' + $l + '""'`,
+              "try {",
+              "  Start-Process -FilePath 'cmd.exe' -ArgumentList $arg -WorkingDirectory $w -Verb RunAs -ErrorAction Stop",
+              "} catch {",
+              "  Start-Process -FilePath 'cmd.exe' -ArgumentList $arg -WorkingDirectory $w",
+              "}",
+            ].join("\n")
+          : [
+              `$l = '${escPs(launcher)}'`,
+              `$w = '${escPs(effectiveCwd)}'`,
+              `$arg = '/k ""' + $l + '""'`,
+              "Start-Process -FilePath 'cmd.exe' -ArgumentList $arg -WorkingDirectory $w",
+            ].join("\n");
+
+        const encoded = Buffer.from(psScript, "utf16le").toString("base64");
+        const child = spawn(
+          "powershell.exe",
+          ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+          {
+            cwd: effectiveCwd,
+            env,
+            detached: true,
+            stdio: "ignore",
+            windowsHide: true,
+          },
         );
-        const child = hasWt
-          ? spawn("wt.exe", ["-w", "new", "--title", "KX3 Codex · Crush TUI", "-d", effectiveCwd, "cmd.exe", "/k", launcher], {
-              cwd: effectiveCwd,
-              env,
-              detached: true,
-              stdio: "ignore",
-            })
-          : spawn("cmd.exe", ["/c", "start", '"KX3 Codex · Crush TUI"', "cmd.exe", "/k", launcher], {
-              cwd: effectiveCwd,
-              env,
-              detached: true,
-              stdio: "ignore",
-              windowsHide: true,
-            });
         child.unref();
-        return { ok: true, cliPath: cliJs };
+        return { ok: true, cliPath: cliJs, launcherPath: launcher, elevated: wantElevated };
       }
       const child = spawn(process.env.TERMINAL || "x-terminal-emulator", ["-e", "node", cliJs], {
         cwd: effectiveCwd,
@@ -390,7 +458,7 @@ export class PtyManager {
         stdio: "ignore",
       });
       child.unref();
-      return { ok: true, cliPath: cliJs };
+      return { ok: true, cliPath: cliJs, elevated: false };
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) };
     }

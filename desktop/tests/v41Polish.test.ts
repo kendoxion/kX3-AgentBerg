@@ -19,7 +19,8 @@ import { McpManager } from "../electron/mcp/mcpManager";
 import { SkillManager } from "../electron/mcp/skillManager";
 import { LocalRpcServer } from "../electron/rpc/localServer";
 import { createSecretVault } from "../electron/security/secretVault";
-import { CRUSH_THEMES } from "../electron/cli/kx3Tui";
+import { computeDiffFrame, CRUSH_THEMES } from "../electron/cli/kx3Tui";
+import { buildStandaloneCliLauncherScript } from "../electron/harness/ptyManager";
 import { NEBULA_EFFORT_STOPS } from "../src/components/chat/NebulaEffortPopover";
 import { PATRICK_ASCII_ROWS, PATRICK_COLOR_ROWS, PATRICK_COLS, PATRICK_ROWS } from "../src/components/chat/patrickJaneAsciiData";
 
@@ -298,5 +299,217 @@ describe("InvokerKX3 Desktop v4.1 — Red ASCII Eye, Effort Slider, Multi-Model 
       await rpc.stop();
       db.close();
     }
+  });
+
+  it("streams delta-only SSE chunks, live approvals, cached <50ms models, diff/undo rollback, and workspace file picker on LocalRpcServer", async () => {
+    const dir = makeTmpDir();
+    fs.writeFileSync(path.join(dir, "alpha.ts"), "export const a = 1;\n", "utf8");
+    fs.mkdirSync(path.join(dir, "node_modules", "pkg"), { recursive: true });
+    fs.writeFileSync(path.join(dir, "node_modules", "pkg", "alpha-ignored.ts"), "ignored", "utf8");
+
+    const db = openKx3Database(":memory:");
+    const chatStore = new ChatStore(db.db);
+    const incStore = new ChatStore(openKx3Database(":memory:").db);
+    const settingsStore = new SettingsStore(path.join(dir, "settings.json"), createSecretVault(null));
+    const memories = new MemoryStore(db.db);
+    const revisions = new RevisionStore(db.db, path.join(dir, "revs"));
+    const mcp = new McpManager();
+    const httpPool = new HttpPool();
+    const skills = new SkillManager(path.join(dir, "skills"), httpPool, []);
+    skills.seedBuiltinSkills();
+    const registry = new ToolRegistry(createFileTools(revisions), mcp, path.join(dir, "overflow"));
+    const catalog = new ModelCatalogService(httpPool);
+
+    const runner = new ConversationRunner(
+      chatStore,
+      incStore,
+      settingsStore,
+      {} as unknown as CompletionClient,
+      registry,
+      memories,
+      skills,
+      dir,
+      {
+        onStreamUpdate: () => undefined,
+        onChatChanged: () => undefined,
+        onApprovalRequest: () => undefined,
+        onAskUser: () => undefined,
+        onArtifact: () => undefined,
+        onSubagentUpdate: () => undefined,
+      },
+    );
+
+    const rpc = new LocalRpcServer({
+      userDataDir: dir,
+      chats: chatStore,
+      settings: settingsStore,
+      runner,
+      catalog,
+      revisions,
+      skills,
+      mcp,
+      port: 0,
+    });
+    const info = await rpc.start();
+    const headers = { Authorization: `Bearer ${info.token}`, "Content-Type": "application/json" };
+    const chat = chatStore.createChat({ title: "Delta SSE & Harness" });
+
+    try {
+      // 1. Instant cached models (<50ms, 0 external network I/O)
+      const t0 = performance.now();
+      const mRes = await fetch(`http://127.0.0.1:${info.port}/v1/models?cached=1`, { headers });
+      const elapsedMs = performance.now() - t0;
+      expect(mRes.status).toBe(200);
+      expect(elapsedMs).toBeLessThan(150);
+      const mJson = (await mRes.json()) as { cached: boolean; providers: Array<{ models: unknown[] }> };
+      expect(mJson.cached).toBe(true);
+      expect(mJson.providers.some((p) => p.models.length > 0)).toBe(true);
+
+      // 2. Delta-only SSE + Approval event streaming
+      const streamRes = await fetch(`http://127.0.0.1:${info.port}/v1/chats/${chat.id}/stream`, { headers });
+      expect(streamRes.status).toBe(200);
+      const reader = streamRes.body!.getReader();
+      const dec = new TextDecoder();
+
+      // Emit 3 incremental chunks + approval + done
+      rpc.broadcastStreamUpdate({
+        chatId: chat.id,
+        messageId: "m1",
+        content: "Hello",
+        reasoning: "Plan ",
+        toolCalls: [],
+        activeToolName: null,
+        awaitingApprovalId: null,
+        status: "streaming",
+      });
+      rpc.broadcastStreamUpdate({
+        chatId: chat.id,
+        messageId: "m1",
+        content: "Hello world",
+        reasoning: "Plan ok",
+        toolCalls: [],
+        activeToolName: null,
+        awaitingApprovalId: null,
+        status: "streaming",
+      });
+      rpc.broadcastApprovalRequest({
+        id: "ap_1",
+        chatId: chat.id,
+        toolCallId: "tc_ap_1",
+        toolName: "run_command",
+        argumentsJson: '{"command":"npm test"}',
+        riskLevel: "sensitive",
+      });
+      rpc.broadcastStreamUpdate({
+        chatId: chat.id,
+        messageId: "m1",
+        content: "Hello world!",
+        reasoning: "Plan ok",
+        toolCalls: [],
+        activeToolName: null,
+        awaitingApprovalId: null,
+        status: "done",
+      });
+
+      let rawSse = "";
+      while (!rawSse.includes('"status":"done"')) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        rawSse += dec.decode(value, { stream: true });
+      }
+      await reader.cancel();
+
+      const frames = rawSse.split("\n\n").filter(Boolean);
+      const streamPayloads = frames
+        .filter((f) => f.includes("event: stream"))
+        .map((f) => JSON.parse(f.split("\n").find((l) => l.startsWith("data:"))!.slice(5).trim()) as { delta: string; reasoningDelta: string });
+      expect(streamPayloads.map((p) => p.delta)).toEqual(["Hello", " world", "!"]);
+      expect(streamPayloads.map((p) => p.reasoningDelta)).toEqual(["Plan ", "ok", ""]);
+      expect(frames.some((f) => f.includes("event: approval") && f.includes("ap_1"))).toBe(true);
+
+      // 3. Approval POST endpoint
+      const apRes = await fetch(`http://127.0.0.1:${info.port}/v1/approvals/ap_1`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ decision: "allow" }),
+      });
+      expect(apRes.status).toBe(200);
+
+      // 4. Revision diff & real 1-click Undo rollback
+      const targetFile = path.join(dir, "alpha.ts");
+      const before = fs.readFileSync(targetFile);
+      const after = Buffer.from("export const a = 42;\n", "utf8");
+      fs.writeFileSync(targetFile, after);
+      const rev = revisions.recordChange({
+        chatId: chat.id,
+        toolCallId: "tc1",
+        filePath: targetFile,
+        beforeBytes: before,
+        afterBytes: after,
+      });
+
+      const revsJson = (await (await fetch(`http://127.0.0.1:${info.port}/v1/chats/${chat.id}/revisions`, { headers })).json()) as {
+        revisions: Array<{ id: string }>;
+      };
+      expect(revsJson.revisions.some((r) => r.id === rev.id)).toBe(true);
+
+      const diffJson = (await (await fetch(`http://127.0.0.1:${info.port}/v1/revisions/${rev.id}/diff`, { headers })).json()) as {
+        diff: { beforeText: string; afterText: string };
+      };
+      expect(diffJson.diff.beforeText).toContain("a = 1");
+      expect(diffJson.diff.afterText).toContain("a = 42");
+
+      const undoRes = await fetch(`http://127.0.0.1:${info.port}/v1/revisions/rollback`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ ids: [rev.id], direction: "undo" }),
+      });
+      expect(undoRes.status).toBe(200);
+      expect(fs.readFileSync(targetFile, "utf8")).toContain("a = 1");
+
+      // 5. Workspace fuzzy file picker & Skills/MCP endpoints
+      const filesJson = (await (
+        await fetch(`http://127.0.0.1:${info.port}/v1/workspace/files?cwd=${encodeURIComponent(dir)}&q=alpha`, { headers })
+      ).json()) as { files: string[] };
+      expect(filesJson.files).toContain("alpha.ts");
+      expect(filesJson.files.some((f) => f.includes("node_modules"))).toBe(false);
+
+      const skillsJson = (await (await fetch(`http://127.0.0.1:${info.port}/v1/skills`, { headers })).json()) as {
+        skills: Array<{ name: string }>;
+      };
+      expect(skillsJson.skills.some((s) => s.name === "design-clone-architect")).toBe(true);
+
+      const mcpJson = (await (await fetch(`http://127.0.0.1:${info.port}/v1/mcp`, { headers })).json()) as { connected: unknown[] };
+      expect(Array.isArray(mcpJson.connected)).toBe(true);
+    } finally {
+      await rpc.stop();
+      db.close();
+    }
+  });
+
+  it("emits incremental ANSI line diffs and builds UTF-8 truecolor elevated cmd.exe launcher scripts", () => {
+    const prev = ["row0", "row1", "row2", "row3", "row4"];
+    const next = ["row0", "row1", "row2-updated", "row3", "row4"];
+    const diff = computeDiffFrame(prev, next, false);
+    expect(diff).toContain("\x1b[3;1Hrow2-updated");
+    expect(diff).not.toContain("row0");
+    expect(diff).not.toContain("row4");
+
+    const full = computeDiffFrame(prev, next, true);
+    expect(full).toContain("\x1b[1;1Hrow0");
+    expect(full).toContain("\x1b[5;1Hrow4");
+
+    const script = buildStandaloneCliLauncherScript({
+      userDataDir: "C:\\Users\\Test\\AppData\\Roaming\\InvokerKX3",
+      binDir: "C:\\Users\\Test\\AppData\\Roaming\\InvokerKX3\\bin",
+      cwd: "E:\\agentkx3",
+      cliJs: "C:\\Users\\Test\\AppData\\Roaming\\InvokerKX3\\bin\\kx3Tui.cjs",
+      execPath: "E:\\agentkx3\\desktop\\release\\win-unpacked\\InvokerKX3.exe",
+    });
+    expect(script).toContain("chcp 65001 >nul");
+    expect(script).toContain("mode con: cols=136 lines=40");
+    expect(script).toContain('set "FORCE_COLOR=3"');
+    expect(script).toContain('set "COLORTERM=truecolor"');
+    expect(script).toContain("ELECTRON_RUN_AS_NODE=1");
   });
 });

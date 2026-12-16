@@ -1,3 +1,4 @@
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,6 +10,7 @@ export interface Kx3CliArgs {
   model?: string;
   mode?: string;
   policy?: "all" | "uncensored" | "censored" | "local";
+  refresh?: boolean;
 }
 
 export function parseKx3CliArgs(argv: string[]): Kx3CliArgs {
@@ -16,6 +18,7 @@ export function parseKx3CliArgs(argv: string[]): Kx3CliArgs {
   let model: string | undefined;
   let mode: string | undefined;
   let policy: Kx3CliArgs["policy"] = "all";
+  let refresh = false;
   const positional: string[] = [];
 
   for (let i = 0; i < args.length; i++) {
@@ -27,18 +30,20 @@ export function parseKx3CliArgs(argv: string[]): Kx3CliArgs {
     } else if (a === "--policy") {
       const p = args[++i] as Kx3CliArgs["policy"];
       if (p) policy = p;
+    } else if (a === "--refresh" || a === "-r") {
+      refresh = true;
     } else {
       positional.push(a);
     }
   }
 
   if (positional[0] === "run") {
-    return { command: "run", prompt: positional.slice(1).join(" ").trim(), model, mode, policy };
+    return { command: "run", prompt: positional.slice(1).join(" ").trim(), model, mode, policy, ...(refresh ? { refresh: true } : {}) };
   }
   if (positional[0] === "models") {
-    return { command: "models", model, mode, policy };
+    return { command: "models", model, mode, policy, ...(refresh ? { refresh: true } : {}) };
   }
-  return { command: "interactive", model, mode, policy };
+  return { command: "interactive", model, mode, policy, ...(refresh ? { refresh: true } : {}) };
 }
 
 export function buildRpcAuthHeaders(token: string): Record<string, string> {
@@ -46,6 +51,33 @@ export function buildRpcAuthHeaders(token: string): Record<string, string> {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",
   };
+}
+
+/**
+ * Incremental ANSI line-diff renderer: emits cursor-positioned writes ONLY for rows that changed
+ * between frames (~150-350 bytes per streaming token instead of 20-40 KB full-screen redraws).
+ */
+export function computeDiffFrame(prevLines: string[], nextLines: string[], forceFull = false): string {
+  const out: string[] = ["\x1b[?25l"];
+  const full = forceFull || prevLines.length !== nextLines.length;
+  for (let r = 0; r < nextLines.length; r++) {
+    if (full || prevLines[r] !== nextLines[r]) {
+      out.push(`\x1b[${r + 1};1H${nextLines[r]}`);
+    }
+  }
+  return out.join("");
+}
+
+function detectElevatedPrivilege(): boolean {
+  try {
+    if (process.platform === "win32") {
+      execFileSync("net", ["session"], { stdio: "ignore", windowsHide: true, timeout: 1_200 });
+      return true;
+    }
+    return typeof process.getuid === "function" && process.getuid() === 0;
+  } catch {
+    return false;
+  }
 }
 
 function discoverEndpoint(): { baseUrl: string; token: string } {
@@ -175,9 +207,15 @@ const RST = "\x1b[0m";
 const BOLD = "\x1b[1m";
 const DIM = "\x1b[2m";
 
+const hexCache = new Map<string, [number, number, number]>();
 function parseHex(hex: string): [number, number, number] {
-  const h = hex.replace("#", "");
-  return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+  let v = hexCache.get(hex);
+  if (!v) {
+    const h = hex.replace("#", "");
+    v = [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+    hexCache.set(hex, v);
+  }
+  return v;
 }
 function fg(hex: string): string {
   const [r, g, b] = parseHex(hex);
@@ -201,7 +239,6 @@ function gradientText(text: string, c1: string, c2: string): string {
   return chars.map((ch, i) => `${lerpHex(c1, c2, i / n)}${ch}`).join("");
 }
 
-// Strip ANSI escapes to compute exact visual column width
 // eslint-disable-next-line no-control-regex
 const ANSI_STRIP_RE = /\x1b\[[0-9;?]*[a-zA-Z]/g;
 function visLen(s: string): number {
@@ -334,16 +371,100 @@ interface ChatItem {
   harnessMode?: string;
 }
 
+interface RevisionItem {
+  id: string;
+  path: string;
+  operation: string;
+  added: number;
+  removed: number;
+  rolledBack: boolean;
+  createdAt: number;
+}
+
+interface RevisionDiffData {
+  revisionId: string;
+  path: string;
+  operation: string;
+  beforeText: string;
+  afterText: string;
+  added: number;
+  removed: number;
+  rolledBack: boolean;
+}
+
+interface SkillItem {
+  name: string;
+  description: string;
+  enabled: boolean;
+  source: string;
+}
+
+interface PendingApprovalEvent {
+  id: string;
+  chatId: string;
+  toolCallId?: string;
+  toolName: string;
+  argumentsJson: string;
+  riskLevel: "low" | "sensitive" | "mcp";
+}
+
 interface TranscriptEntry {
-  role: "user" | "assistant" | "system";
+  id: number;
+  role: "user" | "assistant" | "system" | "shell";
   text: string;
+  reasoning?: string;
   meta?: string;
   tools?: string[];
   summary?: string;
   error?: boolean;
+  // Render wrap cache
+  _cacheKey?: string;
+  _cachedLines?: string[];
 }
 
-type ModalKind = "none" | "palette" | "models" | "orch" | "effort" | "mode" | "theme" | "sessions" | "perm";
+type ModalKind =
+  | "none"
+  | "palette"
+  | "models"
+  | "orch"
+  | "effort"
+  | "mode"
+  | "theme"
+  | "sessions"
+  | "perm"
+  | "diff"
+  | "files"
+  | "skills";
+
+function buildQuickUnifiedDiff(beforeText: string, afterText: string, maxLines = 14): string[] {
+  const a = beforeText ? beforeText.split(/\r?\n/) : [];
+  const b = afterText ? afterText.split(/\r?\n/) : [];
+  const out: string[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length && j < b.length && a[i] === b[j]) {
+    i++;
+    j++;
+  }
+  const startCtx = Math.max(0, i - 1);
+  for (let c = startCtx; c < i && out.length < maxLines; c++) {
+    out.push(`  ${a[c]}`);
+  }
+  let endA = a.length - 1;
+  let endB = b.length - 1;
+  while (endA >= i && endB >= j && a[endA] === b[endB]) {
+    endA--;
+    endB--;
+  }
+  for (let r = i; r <= endA && out.length < maxLines; r++) {
+    out.push(`- ${a[r]}`);
+  }
+  for (let n = j; n <= endB && out.length < maxLines; n++) {
+    out.push(`+ ${b[n]}`);
+  }
+  if (out.length === 0) out.push("  (no textual line differences)");
+  return out;
+}
 
 async function runMain(): Promise<void> {
   const parsed = parseKx3CliArgs(process.argv.slice(2));
@@ -362,10 +483,11 @@ async function runMain(): Promise<void> {
     return (await r.json()) as T;
   };
 
-  // Non-interactive subcommand: `kx3 models`
+  // Non-interactive subcommand: `kx3 models [--refresh]`
   if (parsed.command === "models") {
     const th = CRUSH_THEMES[0];
-    const data = await apiGet<ModelsResp>("/v1/models");
+    const query = parsed.refresh ? "?refresh=1" : "?cached=1";
+    const data = await apiGet<ModelsResp>(`/v1/models${query}`);
     console.log(`${fg(th.secondary)}${BOLD}CRUSH × KX3 Models${RST} ${fg(th.muted)}(active: ${data.activeSelection?.modelId ?? "none"})${RST}\n`);
     for (const p of data.providers) {
       if (p.models.length === 0) continue;
@@ -387,7 +509,7 @@ async function runMain(): Promise<void> {
   let currentMode = parsed.mode || "ultra_codex";
 
   if (parsed.model) {
-    const modelsData = await apiGet<ModelsResp>("/v1/models");
+    const modelsData = await apiGet<ModelsResp>("/v1/models?cached=1");
     for (const p of modelsData.providers) {
       const hit = p.models.find((m) => m.id === parsed.model || m.id.endsWith(`/${parsed.model}`));
       if (hit) {
@@ -397,7 +519,7 @@ async function runMain(): Promise<void> {
     }
   }
 
-  // Non-interactive one-shot subcommand: `kx3 run "..."`
+  // Non-interactive one-shot subcommand: `kx3 run "..."` (ultra-fast delta SSE -> direct stdout)
   if (parsed.command === "run" || !process.stdin.isTTY || !process.stdout.isTTY) {
     const th = CRUSH_THEMES[0];
     const prompt = parsed.prompt || "";
@@ -425,18 +547,23 @@ async function runMain(): Promise<void> {
         buf = buf.slice(idx + 2);
         const dataLine = frame.split("\n").find((l) => l.startsWith("data:"));
         if (!dataLine) continue;
-        let payload: { content?: string; status?: string; errorText?: string };
+        let payload: { delta?: string; content?: string; status?: string; errorText?: string };
         try {
           payload = JSON.parse(dataLine.slice(5).trim());
         } catch {
           continue;
         }
-        if (typeof payload.content === "string" && payload.content.length > printedLen) {
-          if (ttft === null) ttft = Math.round(performance.now() - t0);
-          const delta = payload.content.slice(printedLen);
-          totalChars += delta.length;
-          process.stdout.write(delta);
+        let chunk = "";
+        if (typeof payload.delta === "string" && payload.delta.length > 0) {
+          chunk = payload.delta;
+        } else if (typeof payload.content === "string" && payload.content.length > printedLen) {
+          chunk = payload.content.slice(printedLen);
           printedLen = payload.content.length;
+        }
+        if (chunk) {
+          if (ttft === null) ttft = Math.round(performance.now() - t0);
+          totalChars += chunk.length;
+          process.stdout.write(chunk);
         }
         if (payload.status === "done" || payload.status === "error") {
           const sec = Math.max(0.05, (performance.now() - t0) / 1000);
@@ -452,8 +579,9 @@ async function runMain(): Promise<void> {
   }
 
   // ============================================================================
-  // FULL-SCREEN CHARMBRACELET CRUSH-INSPIRED INTERACTIVE CODEX TUI
+  // FULL-SCREEN CHARMBRACELET CRUSH × OPENCODE × CODEX HIGH-SPEED TUI
   // ============================================================================
+  const isAdmin = detectElevatedPrivilege();
   let themeIdx = 0;
   let showSidebar = true;
   let activeProviderId = "";
@@ -468,10 +596,21 @@ async function runMain(): Promise<void> {
 
   let allModels: FlatModel[] = [];
   let chatList: ChatItem[] = [];
+  let revisionList: RevisionItem[] = [];
+  let activeDiffPreview: RevisionDiffData | null = null;
+  let workspaceFiles: string[] = [];
+  let skillList: SkillItem[] = [];
+  let mcpConnectedCount = 0;
+  let mcpToolCount = 0;
+  let gitBranch: string | null = null;
+  let gitDirtyCount = 0;
+
   let subagentCount = 0;
   let lastTtftMs: number | null = null;
   let lastTokPerSec: number | null = null;
+  let liveTokPerSec = 0;
 
+  let nextEntryId = 1;
   let entries: TranscriptEntry[] = [];
   let scrollOffset = 0; // lines from bottom (0 = pinned to bottom)
   let inputBuf = "";
@@ -483,8 +622,14 @@ async function runMain(): Promise<void> {
   let streamStartedAt = 0;
   let activeToolName = "";
   let activeAbort: AbortController | null = null;
+  let activeShellProc: ChildProcess | null = null;
+  let pendingApproval: PendingApprovalEvent | null = null;
   let statusNotice = "";
   let statusNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // Incremental screen diff buffer
+  let prevScreenLines: string[] = [];
+  let forceNextFullRender = true;
 
   // Modal State
   let modal: ModalKind = "none";
@@ -503,15 +648,39 @@ async function runMain(): Promise<void> {
     render();
   };
 
-  const refreshMetadata = async () => {
+  const ingestModels = (mRes: ModelsResp) => {
+    const flat: FlatModel[] = [];
+    for (const p of mRes.providers) {
+      for (const m of p.models) {
+        flat.push({
+          providerId: p.providerId,
+          providerName: p.providerName,
+          configured: p.configured,
+          id: m.id,
+          policy: m.policy ?? "censored",
+          healthStatus: m.healthStatus ?? "unknown",
+          ttftMs: m.ttftMs ?? null,
+        });
+      }
+    }
+    allModels = flat;
+  };
+
+  // Ultra-fast cached boot metadata (<20ms, zero external network stall)
+  const refreshMetadata = async (forceModelRefresh = false) => {
     try {
-      const [h, mRes, subs] = await Promise.all([
+      const cwdQ = encodeURIComponent(process.cwd());
+      const [h, mRes, subs, revs, gitInfo, skRes, mcpRes] = await Promise.all([
         apiGet<{
           activeSelection?: { providerId: string; modelId: string; reasoningEffort?: string | null } | null;
           permissionMode?: string;
         }>("/v1/health"),
-        apiGet<ModelsResp>("/v1/models"),
+        apiGet<ModelsResp>(forceModelRefresh ? "/v1/models?refresh=1" : "/v1/models?cached=1"),
         apiGet<{ subagents: Array<{ status: string }> }>(`/v1/subagents?chatId=${encodeURIComponent(chatId)}`).catch(() => ({ subagents: [] })),
+        apiGet<{ revisions: RevisionItem[] }>(`/v1/chats/${encodeURIComponent(chatId)}/revisions`).catch(() => ({ revisions: [] })),
+        apiGet<{ branch: string | null; dirtyCount: number }>(`/v1/workspace/git?cwd=${cwdQ}`).catch(() => ({ branch: null, dirtyCount: 0 })),
+        apiGet<{ skills: SkillItem[] }>("/v1/skills").catch(() => ({ skills: [] })),
+        apiGet<{ connected: Array<{ serverName: string; tools: string[] }> }>("/v1/mcp").catch(() => ({ connected: [] })),
       ]);
       if (h.activeSelection) {
         activeProviderId = h.activeSelection.providerId;
@@ -520,71 +689,70 @@ async function runMain(): Promise<void> {
       }
       if (h.permissionMode) permissionMode = h.permissionMode;
       subagentCount = subs.subagents?.length ?? 0;
-
-      const flat: FlatModel[] = [];
-      for (const p of mRes.providers) {
-        for (const m of p.models) {
-          flat.push({
-            providerId: p.providerId,
-            providerName: p.providerName,
-            configured: p.configured,
-            id: m.id,
-            policy: m.policy ?? "censored",
-            healthStatus: m.healthStatus ?? "unknown",
-            ttftMs: m.ttftMs ?? null,
-          });
-        }
-      }
-      allModels = flat;
+      revisionList = revs.revisions ?? [];
+      gitBranch = gitInfo.branch;
+      gitDirtyCount = gitInfo.dirtyCount ?? 0;
+      skillList = skRes.skills ?? [];
+      mcpConnectedCount = mcpRes.connected?.length ?? 0;
+      mcpToolCount = (mcpRes.connected ?? []).reduce((sum, s) => sum + s.tools.length, 0);
+      ingestModels(mRes);
     } catch {
-      // keep existing metadata
+      // preserve existing metadata
     }
   };
 
-  await refreshMetadata();
+  await refreshMetadata(false);
 
-  // Style markdown lines inside viewport with vivid Charmtone accents
-  const formatTranscriptLines = (width: number, th: CrushTheme): string[] => {
+  // Per-entry cached formatter so completed transcript turns are NEVER re-wrapped during streaming!
+  const formatEntryLines = (ent: TranscriptEntry, width: number, th: CrushTheme): string[] => {
+    const cacheKey = `${width}|${th.id}|${ent.text.length}|${ent.reasoning?.length ?? 0}|${ent.tools?.length ?? 0}|${ent.summary ?? ""}|${ent.error ? 1 : 0}`;
+    if (ent._cacheKey === cacheKey && ent._cachedLines) {
+      return ent._cachedLines;
+    }
+
     const lines: string[] = [];
     const bgMain = bg(th.bg);
     const bgCard = bg(th.surface);
-
-    if (entries.length === 0) {
-      lines.push("");
-      const artOffset = Math.max(2, Math.floor((width - 52) / 2));
-      const padL = " ".repeat(artOffset);
-      for (let i = 0; i < MENTALIST_ART.length; i++) {
-        const col = i < 9 ? lerpHex(th.warning, th.secondary, i / 9) : lerpHex(th.primary, th.accent, (i - 9) / 10);
-        lines.push(`${bgMain}${padL}${col}${MENTALIST_ART[i]}${RST}${bgMain}`);
-      }
-      lines.push("");
-      const sub = `${fg(th.primary)}${BOLD}CRUSH × KX3 CODEX${RST}${bgMain}  ${fg(th.muted)}·${RST}${bgMain}  ${fg(th.secondary)}${activeModelId}${RST}${bgMain}  ${fg(th.muted)}·${RST}${bgMain}  ${fg(th.success)}${currentMode}${RST}${bgMain}`;
-      const subPad = " ".repeat(Math.max(2, Math.floor((width - visLen(sub)) / 2)));
-      lines.push(`${bgMain}${subPad}${sub}`);
-      const hint = `${fg(th.muted)}Press ${fg(th.warning)}Ctrl+P${fg(th.muted)} Harness Options · ${fg(th.accent)}Ctrl+K${fg(th.muted)} Models · ${fg(th.secondary)}Ctrl+O${fg(th.muted)} Orchestrator · ${fg(th.success)}Ctrl+T${fg(th.muted)} Theme${RST}${bgMain}`;
-      const hintPad = " ".repeat(Math.max(2, Math.floor((width - visLen(hint)) / 2)));
-      lines.push(`${bgMain}${hintPad}${hint}`);
-      return lines;
-    }
-
     const contentW = Math.max(16, width - 5);
-    for (const ent of entries) {
-      lines.push("");
-      if (ent.role === "user") {
-        lines.push(`${bgMain} ${fg(th.secondary)}▎${RST}${bgMain} ${fg(th.secondary)}${BOLD}YOU${RST}${bgMain}`);
-        for (const wl of wrapPlain(ent.text, contentW)) {
-          lines.push(`${bgMain} ${fg(th.secondary)}▎${RST}${bgMain} ${fg(th.text)}${wl}${RST}${bgMain}`);
+
+    lines.push("");
+    if (ent.role === "user") {
+      lines.push(`${bgMain} ${fg(th.secondary)}▎${RST}${bgMain} ${fg(th.secondary)}${BOLD}YOU${RST}${bgMain}`);
+      for (const wl of wrapPlain(ent.text, contentW)) {
+        lines.push(`${bgMain} ${fg(th.secondary)}▎${RST}${bgMain} ${fg(th.text)}${wl}${RST}${bgMain}`);
+      }
+    } else if (ent.role === "shell") {
+      const badge = ent.meta ? ` ${fg(th.muted)}[${ent.meta}]${RST}${bgMain}` : "";
+      lines.push(`${bgMain} ${fg(th.warning)}▎${RST}${bgMain} ${fg(th.warning)}${BOLD}SHELL${RST}${bgMain}${badge}`);
+      for (const wl of wrapPlain(ent.text, contentW - 2)) {
+        const col = ent.error ? fg(th.danger) : fg(th.text);
+        lines.push(`${bgMain} ${fg(th.warning)}▎${RST}${bgMain} ${bgCard}${col} ${padRightVis(wl, contentW - 2, bgCard)} ${RST}${bgMain}`);
+      }
+      if (ent.summary) {
+        const sc = ent.error ? fg(th.danger) : fg(th.success);
+        lines.push(`${bgMain} ${sc}▎${RST}${bgMain} ${sc}${ent.summary}${RST}${bgMain}`);
+      }
+    } else if (ent.role === "system") {
+      for (const wl of wrapPlain(ent.text, contentW)) {
+        lines.push(`${bgMain} ${fg(th.accent)}▎${RST}${bgMain} ${fg(th.accent)}${wl}${RST}${bgMain}`);
+      }
+    } else {
+      const badge = ent.meta ? ` ${fg(th.muted)}[${ent.meta}]${RST}${bgMain}` : "";
+      lines.push(`${bgMain} ${fg(th.primary)}▎${RST}${bgMain} ${fg(th.primary)}${BOLD}KX3 CODEX${RST}${bgMain}${badge}`);
+      if (ent.tools && ent.tools.length > 0) {
+        const toolStrip = ent.tools.map((tn) => `${fg(th.warning)}⚡ ${tn}${RST}${bgMain}`).join("  ");
+        lines.push(`${bgMain} ${fg(th.primary)}▎${RST}${bgMain} ${truncVis(toolStrip, contentW)}${bgMain}`);
+      }
+      if (ent.reasoning && !ent.text) {
+        // Show last 3 dimmed lines of live thinking so reasoning models feel instant
+        const tail = wrapPlain(ent.reasoning.slice(-420), contentW - 4).slice(-3);
+        lines.push(`${bgMain} ${fg(th.subtle)}▎${RST}${bgMain} ${fg(th.muted)}${DIM}💭 thinking…${RST}${bgMain}`);
+        for (const rl of tail) {
+          lines.push(`${bgMain} ${fg(th.subtle)}▎${RST}${bgMain} ${fg(th.muted)}${DIM}  ${rl}${RST}${bgMain}`);
         }
-      } else if (ent.role === "system") {
-        lines.push(`${bgMain} ${fg(th.accent)}▎${RST}${bgMain} ${fg(th.accent)}${ent.text}${RST}${bgMain}`);
-      } else {
-        const badge = ent.meta ? ` ${fg(th.muted)}[${ent.meta}]${RST}${bgMain}` : "";
-        lines.push(`${bgMain} ${fg(th.primary)}▎${RST}${bgMain} ${fg(th.primary)}${BOLD}KX3 CODEX${RST}${bgMain}${badge}`);
-        if (ent.tools && ent.tools.length > 0) {
-          const toolStrip = ent.tools.map((tn) => `${fg(th.warning)}⚡ ${tn}${RST}${bgMain}`).join("  ");
-          lines.push(`${bgMain} ${fg(th.primary)}▎${RST}${bgMain} ${truncVis(toolStrip, contentW)}${bgMain}`);
-        }
-        let inCode = false;
+      }
+      let inCode = false;
+      if (ent.text) {
         for (const rawLine of ent.text.split("\n")) {
           if (rawLine.trimStart().startsWith("```")) {
             inCode = !inCode;
@@ -611,10 +779,43 @@ async function runMain(): Promise<void> {
             }
           }
         }
-        if (ent.summary) {
-          lines.push(`${bgMain} ${fg(th.success)}▎${RST}${bgMain} ${fg(th.success)}${ent.summary}${RST}${bgMain}`);
-        }
       }
+      if (ent.summary) {
+        lines.push(`${bgMain} ${fg(th.success)}▎${RST}${bgMain} ${fg(th.success)}${ent.summary}${RST}${bgMain}`);
+      }
+    }
+
+    ent._cacheKey = cacheKey;
+    ent._cachedLines = lines;
+    return lines;
+  };
+
+  const formatTranscriptLines = (width: number, th: CrushTheme): string[] => {
+    const lines: string[] = [];
+    const bgMain = bg(th.bg);
+
+    if (entries.length === 0) {
+      lines.push("");
+      const artOffset = Math.max(2, Math.floor((width - 52) / 2));
+      const padL = " ".repeat(artOffset);
+      for (let i = 0; i < MENTALIST_ART.length; i++) {
+        const col = i < 9 ? lerpHex(th.warning, th.secondary, i / 9) : lerpHex(th.primary, th.accent, (i - 9) / 10);
+        lines.push(`${bgMain}${padL}${col}${MENTALIST_ART[i]}${RST}${bgMain}`);
+      }
+      lines.push("");
+      const privTag = isAdmin ? `${fg(th.danger)}${BOLD}[ADMIN]${RST}${bgMain}  ` : "";
+      const sub = `${privTag}${fg(th.primary)}${BOLD}CRUSH × KX3 CODEX${RST}${bgMain}  ${fg(th.muted)}·${RST}${bgMain}  ${fg(th.secondary)}${activeModelId}${RST}${bgMain}  ${fg(th.muted)}·${RST}${bgMain}  ${fg(th.success)}${currentMode}${RST}${bgMain}`;
+      const subPad = " ".repeat(Math.max(2, Math.floor((width - visLen(sub)) / 2)));
+      lines.push(`${bgMain}${subPad}${sub}`);
+      const hint = `${fg(th.muted)}${fg(th.warning)}^P${fg(th.muted)} Options · ${fg(th.accent)}^K${fg(th.muted)} Models · ${fg(th.secondary)}^O${fg(th.muted)} Orch · ${fg(th.success)}^D${fg(th.muted)} Diff/Undo · ${fg(th.accent)}^F${fg(th.muted)} @File · ${fg(th.warning)}!<cmd>${fg(th.muted)} Shell${RST}${bgMain}`;
+      const hintPad = " ".repeat(Math.max(2, Math.floor((width - visLen(hint)) / 2)));
+      lines.push(`${bgMain}${hintPad}${hint}`);
+      return lines;
+    }
+
+    for (const ent of entries) {
+      const part = formatEntryLines(ent, width, th);
+      for (let i = 0; i < part.length; i++) lines.push(part[i]);
     }
     return lines;
   };
@@ -628,13 +829,34 @@ async function runMain(): Promise<void> {
   }
 
   const getPaletteCommands = (): PaletteCommand[] => [
-    { id: "models", label: "Switch Model (Filter All / Uncensored / Local)", key: "^K", desc: activeModelId, run: () => openModal("models") },
+    { id: "models", label: "Switch Model (All / Uncensored / Local + Live Refresh)", key: "^K", desc: activeModelId, run: () => openModal("models") },
     { id: "orch", label: "Multi-Model Orchestrator (2–5 Models)", key: "^O", desc: orchEnabled ? `ON · ${orchTargets.length} models` : "OFF", run: () => openModal("orch") },
+    { id: "diff", label: "Edited Files Diff Viewer & 1-Click Undo/Redo", key: "^D", desc: `${revisionList.length} edits`, run: () => void openDiffModal() },
+    { id: "files", label: "Insert @File from Workspace (Fuzzy Picker)", key: "^F", desc: path.basename(process.cwd()), run: () => void openFilesModal() },
+    { id: "skills", label: "Invoke Installed Skill (/skill)", key: "^G", desc: `${skillList.filter((s) => s.enabled).length} skills`, run: () => openModal("skills") },
     { id: "effort", label: "Reasoning Effort Depth", key: "^E", desc: activeEffort || "auto", run: () => openModal("effort") },
     { id: "mode", label: "Harness Mode (Ultra Codex / Build / Plan / Debug)", key: "^L", desc: currentMode, run: () => openModal("mode") },
     { id: "perm", label: "Permission Mode (Default / AcceptEdits / Unleashed)", key: "/perm", desc: permissionMode, run: () => openModal("perm") },
     { id: "theme", label: "Switch Crush Color Theme", key: "^T", desc: CRUSH_THEMES[themeIdx].name, run: () => openModal("theme") },
     { id: "sessions", label: "Browse & Resume Desktop Sessions", key: "^S", desc: "SQLite sync", run: () => void openSessionsModal() },
+    {
+      id: "refresh_models",
+      label: "Refresh Live Models from All Providers",
+      key: "/refresh",
+      desc: `${allModels.length} loaded`,
+      run: async () => {
+        setNotice("Refreshing live provider models…");
+        await refreshMetadata(true);
+        setNotice(`Loaded ${allModels.length} live models`);
+      },
+    },
+    {
+      id: "mcp",
+      label: "Inspect Connected MCP Servers & Tools",
+      key: "/mcp",
+      desc: `${mcpConnectedCount} servers · ${mcpToolCount} tools`,
+      run: () => void showMcpStatus(),
+    },
     {
       id: "compact",
       label: "Compact Conversation Context",
@@ -658,7 +880,9 @@ async function runMain(): Promise<void> {
         const next = await apiPost<{ chat: { id: string } }>("/v1/chats", { title: "KX3 Codex TUI", harnessMode: currentMode });
         chatId = next.chat.id;
         entries = [];
+        revisionList = [];
         scrollOffset = 0;
+        forceNextFullRender = true;
         setNotice(`New session ${chatId.slice(0, 8)}`);
       },
     },
@@ -669,6 +893,7 @@ async function runMain(): Promise<void> {
       desc: showSidebar ? "Visible" : "Hidden",
       run: () => {
         showSidebar = !showSidebar;
+        forceNextFullRender = true;
         render();
       },
     },
@@ -680,6 +905,7 @@ async function runMain(): Promise<void> {
       run: () => {
         entries = [];
         scrollOffset = 0;
+        forceNextFullRender = true;
         render();
       },
     },
@@ -695,14 +921,26 @@ async function runMain(): Promise<void> {
     });
   };
 
+  const getFilteredSkills = (): SkillItem[] => {
+    const q = modalFilter.trim().toLowerCase();
+    return skillList.filter((s) => s.enabled && (!q || `${s.name} ${s.description}`.toLowerCase().includes(q)));
+  };
+
   const openModal = (kind: ModalKind) => {
     modal = kind;
     modalFilter = "";
     modalIndex = 0;
+    forceNextFullRender = true;
     if (kind === "theme") modalIndex = themeIdx;
     if (kind === "mode") modalIndex = Math.max(0, HARNESS_MODES.findIndex((m) => m.id === currentMode));
     if (kind === "effort") modalIndex = Math.max(0, EFFORT_LEVELS.findIndex((e) => e.id === activeEffort));
     if (kind === "perm") modalIndex = Math.max(0, PERMISSION_MODES.findIndex((p) => p.id === permissionMode));
+    render();
+  };
+
+  const closeModal = () => {
+    modal = "none";
+    forceNextFullRender = true;
     render();
   };
 
@@ -716,6 +954,132 @@ async function runMain(): Promise<void> {
     openModal("sessions");
   };
 
+  const loadSelectedRevisionDiff = async () => {
+    const rev = revisionList[modalIndex];
+    if (!rev) {
+      activeDiffPreview = null;
+      return;
+    }
+    try {
+      const res = await apiGet<{ diff: RevisionDiffData }>(`/v1/revisions/${encodeURIComponent(rev.id)}/diff`);
+      activeDiffPreview = res.diff;
+    } catch {
+      activeDiffPreview = null;
+    }
+    forceNextFullRender = true;
+    render();
+  };
+
+  const openDiffModal = async () => {
+    try {
+      const res = await apiGet<{ revisions: RevisionItem[] }>(`/v1/chats/${encodeURIComponent(chatId)}/revisions`);
+      revisionList = [...(res.revisions ?? [])].reverse();
+    } catch {
+      revisionList = [];
+    }
+    openModal("diff");
+    await loadSelectedRevisionDiff();
+  };
+
+  const refreshWorkspaceFiles = async (q: string) => {
+    try {
+      const res = await apiGet<{ files: string[] }>(
+        `/v1/workspace/files?cwd=${encodeURIComponent(process.cwd())}&q=${encodeURIComponent(q)}`,
+      );
+      workspaceFiles = res.files ?? [];
+    } catch {
+      workspaceFiles = [];
+    }
+    forceNextFullRender = true;
+    render();
+  };
+
+  const openFilesModal = async () => {
+    openModal("files");
+    await refreshWorkspaceFiles("");
+  };
+
+  const showMcpStatus = async () => {
+    try {
+      const res = await apiGet<{ connected: Array<{ serverName: string; tools: string[] }> }>("/v1/mcp");
+      const lines =
+        res.connected.length === 0
+          ? "MCP: No external MCP servers connected yet (configure in Desktop Settings → Skills & MCP)."
+          : `MCP Connected (${res.connected.length}):\n` +
+            res.connected.map((s) => `  • ${s.serverName} (${s.tools.length} tools): ${s.tools.slice(0, 6).join(", ")}`).join("\n");
+      entries.push({ id: nextEntryId++, role: "system", text: lines });
+      scrollOffset = 0;
+      render();
+    } catch (e) {
+      setNotice(`MCP check failed: ${String(e)}`);
+    }
+  };
+
+  const runDirectShellCommand = (cmd: string) => {
+    const clean = cmd.trim();
+    if (!clean) return;
+    const t0 = performance.now();
+    const shellEntry: TranscriptEntry = {
+      id: nextEntryId++,
+      role: "shell",
+      text: `$ ${clean}\n`,
+      meta: isAdmin ? "ADMIN CMD" : "CMD",
+    };
+    entries.push(shellEntry);
+    scrollOffset = 0;
+    streamingNow = true;
+    streamStartedAt = t0;
+    activeToolName = clean.slice(0, 18);
+    render();
+
+    const spinTimer = setInterval(() => {
+      spinnerTick++;
+      scheduleRender();
+    }, 100);
+
+    const proc =
+      process.platform === "win32"
+        ? spawn("cmd.exe", ["/d", "/s", "/c", clean], { cwd: process.cwd(), env: process.env, windowsHide: true })
+        : spawn("/bin/sh", ["-c", clean], { cwd: process.cwd(), env: process.env });
+    activeShellProc = proc;
+
+    const appendChunk = (chunk: Buffer) => {
+      const s = chunk.toString("utf8").replace(/\r\n/g, "\n");
+      shellEntry.text += s;
+      if (shellEntry.text.length > 40_000) {
+        shellEntry.text = shellEntry.text.slice(-36_000);
+      }
+      scheduleRender();
+    };
+    proc.stdout?.on("data", appendChunk);
+    proc.stderr?.on("data", appendChunk);
+    proc.on("close", (code) => {
+      clearInterval(spinTimer);
+      activeShellProc = null;
+      streamingNow = false;
+      activeToolName = "";
+      const ms = Math.round(performance.now() - t0);
+      if (code && code !== 0) {
+        shellEntry.error = true;
+        shellEntry.summary = `✗ exit ${code} · ${ms}ms`;
+      } else {
+        shellEntry.summary = `✓ exit 0 · ${ms}ms`;
+      }
+      void refreshMetadata(false).then(render);
+      render();
+    });
+    proc.on("error", (err) => {
+      clearInterval(spinTimer);
+      activeShellProc = null;
+      streamingNow = false;
+      activeToolName = "";
+      shellEntry.error = true;
+      shellEntry.text += `\n${err.message}`;
+      shellEntry.summary = "✗ spawn error";
+      render();
+    });
+  };
+
   const buildSidebarLines = (sbW: number, height: number, th: CrushTheme): string[] => {
     const bgS = bg(th.surface);
     const out: string[] = [];
@@ -727,10 +1091,17 @@ async function runMain(): Promise<void> {
     const effBar = `${fg(th.secondary)}${"■".repeat(effObj.bar)}${fg(th.subtle)}${"□".repeat(7 - effObj.bar)}${RST}${bgS}`;
     const cwdName = path.basename(process.cwd()) || process.cwd();
     const strat = ORCH_STRATEGIES[orchStrategyIdx];
+    const totalAdd = revisionList.reduce((s, r) => s + (r.rolledBack ? 0 : r.added), 0);
+    const totalDel = revisionList.reduce((s, r) => s + (r.rolledBack ? 0 : r.removed), 0);
 
     out.push(row(section("SESSION", th.secondary)));
     out.push(row(`${fg(th.success)}●${RST}${bgS} ${fg(th.text)}RPC Live ${fg(th.muted)}(${chatId.slice(0, 6)})${RST}`));
-    out.push(row(`${fg(th.muted)}dir ${fg(th.accent)}${cwdName}${RST}`));
+    out.push(row(`${fg(th.muted)}priv ${isAdmin ? `${fg(th.danger)}${BOLD}ADMIN / ROOT` : `${fg(th.muted)}STANDARD`}${RST}`));
+    out.push(row(`${fg(th.muted)}dir  ${fg(th.accent)}${cwdName}${RST}`));
+    if (gitBranch) {
+      const dirty = gitDirtyCount > 0 ? ` ${fg(th.warning)}*${gitDirtyCount}` : ` ${fg(th.success)}clean`;
+      out.push(row(`${fg(th.muted)}git  ${fg(th.text)}${gitBranch.slice(0, 14)}${dirty}${RST}`));
+    }
     out.push(row(`${fg(th.muted)}perm ${fg(th.warning)}${permissionMode}${RST}`));
     out.push(row(""));
 
@@ -739,17 +1110,20 @@ async function runMain(): Promise<void> {
     out.push(row(`${fg(th.warning)}⚡${RST}${bgS} ${effBar} ${fg(th.muted)}${effObj.label}${RST}`));
     out.push(row(`${fg(th.accent)}⚙${RST}${bgS} ${fg(th.text)}${currentMode}${RST}`));
     out.push(row(`${fg(th.secondary)}◈${RST}${bgS} ${orchEnabled ? `${fg(th.success)}ON (${orchTargets.length}·${strat.label.split(" ")[0]})` : `${fg(th.muted)}Orch OFF`}${RST}`));
-    out.push(row(`${fg(th.muted)}policy ${fg(th.text)}${policyFilter}${RST}`));
-    out.push(row(`${fg(th.muted)}theme  ${fg(th.secondary)}${th.name.split(" ")[0]}${RST}`));
+    out.push(row(`${fg(th.muted)}edits ${fg(th.success)}+${totalAdd} ${fg(th.danger)}-${totalDel} ${fg(th.muted)}(${revisionList.length})${RST}`));
+    out.push(row(`${fg(th.muted)}mcp ${fg(th.accent)}${mcpConnectedCount} ${fg(th.muted)}· skills ${fg(th.text)}${skillList.filter((s) => s.enabled).length}${RST}`));
     out.push(row(""));
 
-    out.push(row(section("TELEMETRY", th.success)));
+    out.push(row(section("SPEEDOMETER", th.success)));
     if (streamingNow) {
       const sec = ((performance.now() - streamStartedAt) / 1000).toFixed(1);
       const sp = SPINNER[spinnerTick % SPINNER.length];
       out.push(row(`${fg(th.secondary)}${sp} ${activeToolName || "Streaming"} ${sec}s${RST}`));
+      if (liveTokPerSec > 0) {
+        out.push(row(`${fg(th.success)}${BOLD}${liveTokPerSec} tok/s${RST}${bgS} ${fg(th.muted)}delta-SSE${RST}`));
+      }
     } else {
-      out.push(row(`${fg(th.success)}✓${RST}${bgS} ${fg(th.muted)}Idle · ready${RST}`));
+      out.push(row(`${fg(th.success)}✓${RST}${bgS} ${fg(th.muted)}Idle · 0ms diff-UI${RST}`));
     }
     if (lastTtftMs !== null) {
       out.push(row(`${fg(th.muted)}TTFT ${fg(th.warning)}${lastTtftMs}ms ${fg(th.muted)}· ${fg(th.success)}${lastTokPerSec ?? 0} t/s${RST}`));
@@ -757,19 +1131,20 @@ async function runMain(): Promise<void> {
     out.push(row(`${fg(th.muted)}agents ${fg(th.accent)}${subagentCount} ${fg(th.muted)}· models ${fg(th.text)}${allModels.length}${RST}`));
     out.push(row(""));
 
-    out.push(row(section("KEYBINDINGS", th.accent)));
+    out.push(row(section("CODEX HOTKEYS", th.accent)));
     const keys: Array<[string, string]> = [
-      ["^P", "Palette / All Options"],
-      ["^K", "Models & Filters"],
-      ["^O", "Orchestrator (2-5)"],
+      ["^P", "Command Palette"],
+      ["^K", "Models (Tab/^R)"],
+      ["^O", "Orchestrator 2-5"],
+      ["^D", "Diff & 1-Click Undo"],
+      ["^F", "Fuzzy @File Picker"],
+      ["^G", "Installed Skills"],
       ["^E", "Effort Depth"],
       ["^L", "Harness Mode"],
       ["^S", "Desktop Sessions"],
-      ["^T", "Switch Crush Theme"],
-      ["^N", "New Session"],
-      ["^B", "Toggle Sidebar"],
-      ["^C", "Cancel Turn"],
-      ["^Q", "Quit"],
+      ["^T", "Crush Theme"],
+      ["!", "Run Admin Shell"],
+      ["^C", "Cancel / ^Q Quit"],
     ];
     for (const [k, label] of keys) {
       out.push(row(`${fg(th.warning)}${BOLD}${k.padEnd(3)}${RST}${bgS} ${fg(th.muted)}${label}${RST}`));
@@ -784,7 +1159,8 @@ async function runMain(): Promise<void> {
   const renderModalOverlay = (cols: number, rows: number, th: CrushTheme): string => {
     if (modal === "none") return "";
     const bgM = bg(th.surface);
-    const boxW = Math.min(cols - 6, modal === "models" || modal === "orch" || modal === "palette" ? 74 : 56);
+    const wide = modal === "models" || modal === "orch" || modal === "palette" || modal === "diff" || modal === "files" || modal === "skills";
+    const boxW = Math.min(cols - 4, wide ? 82 : 58);
     const innerW = boxW - 4;
 
     let title = "";
@@ -792,24 +1168,26 @@ async function runMain(): Promise<void> {
     const itemRows: string[] = [];
 
     if (modal === "palette") {
-      title = "HARNESS COMMAND PALETTE";
+      title = "CRUSH × KX3 COMMAND PALETTE";
       subtitle = "↑/↓ Navigate · Enter Execute · Type to Filter · Esc Close";
       const cmds = getPaletteCommands().filter(
         (c) => !modalFilter.trim() || `${c.label} ${c.desc} ${c.key}`.toLowerCase().includes(modalFilter.toLowerCase()),
       );
       modalIndex = Math.max(0, Math.min(Math.max(0, cmds.length - 1), modalIndex));
-      cmds.slice(0, 12).forEach((c, i) => {
-        const sel = i === modalIndex;
+      const winStart = Math.max(0, modalIndex - 6);
+      cmds.slice(winStart, winStart + 13).forEach((c, off) => {
+        const realIdx = winStart + off;
+        const sel = realIdx === modalIndex;
         const prefix = sel ? `${fg(th.secondary)}${BOLD}▸ ` : `  `;
         const rowBg = sel ? bg(th.primary) : bgM;
         const left = `${prefix}${sel ? fg("#FFFFFF") + BOLD : fg(th.text)}${c.label}${RST}${rowBg}`;
         const right = `${fg(sel ? "#FFFFFF" : th.warning)}${c.key} ${fg(sel ? "#E2DEFF" : th.muted)}${c.desc}${RST}${rowBg}`;
         const gap = Math.max(1, innerW - visLen(left) - visLen(right));
-        itemRows.push(`${rowBg}${left}${" ".repeat(gap)}${right}${RST}`);
+        itemRows.push(`${rowBg}${truncVis(left, innerW - visLen(right) - 1)}${rowBg}${" ".repeat(Math.max(1, gap))}${right}${RST}`);
       });
     } else if (modal === "models") {
       title = `MODELS  [${POLICIES.map((p) => (p === policyFilter ? `●${p.toUpperCase()}` : p)).join(" · ")}]`;
-      subtitle = "Type to filter · Tab Policy · ↑/↓ Pick · Enter Switch Live";
+      subtitle = "Type filter · Tab Policy · ^R Refresh Live API · Enter Switch";
       const list = getFilteredModels();
       modalIndex = Math.max(0, Math.min(Math.max(0, list.length - 1), modalIndex));
       const winStart = Math.max(0, modalIndex - 6);
@@ -821,11 +1199,12 @@ async function runMain(): Promise<void> {
         const dot = isAct ? `${fg(th.success)}●` : m.policy === "uncensored" ? `${fg(th.warning)}◆` : `${fg(th.muted)}○`;
         const left = `${rowBg} ${dot} ${sel ? fg("#FFFFFF") + BOLD : fg(th.text)}${m.id}${RST}${rowBg}`;
         const polTag = m.policy === "uncensored" ? "OPEN" : m.policy === "local" ? "LOCAL" : "";
-        const right = `${fg(sel ? "#E8FE96" : th.warning)}${polTag ? `${polTag} ` : ""}${fg(sel ? "#DFDBDD" : th.muted)}${m.providerName.slice(0, 16)}${RST}${rowBg}`;
+        const latTag = m.ttftMs ? `${m.ttftMs}ms ` : "";
+        const right = `${fg(sel ? "#E8FE96" : th.warning)}${polTag ? `${polTag} ` : ""}${fg(sel ? "#C8FACC" : th.success)}${latTag}${fg(sel ? "#DFDBDD" : th.muted)}${m.providerName.slice(0, 16)}${RST}${rowBg}`;
         const gap = Math.max(1, innerW - visLen(left) - visLen(right));
         itemRows.push(`${rowBg}${truncVis(left, innerW - visLen(right) - 1)}${rowBg}${" ".repeat(Math.max(1, gap))}${right}${RST}`);
       });
-      if (list.length === 0) itemRows.push(`${bgM}  ${fg(th.muted)}No models match "${modalFilter}" (${policyFilter})${RST}`);
+      if (list.length === 0) itemRows.push(`${bgM}  ${fg(th.muted)}No models match "${modalFilter}" (${policyFilter}) — press ^R to fetch live${RST}`);
     } else if (modal === "orch") {
       const strat = ORCH_STRATEGIES[orchStrategyIdx];
       title = `MULTI-MODEL ORCHESTRATOR  [${orchEnabled ? "ON" : "OFF"} · ${strat.label}]`;
@@ -845,6 +1224,61 @@ async function runMain(): Promise<void> {
         const gap = Math.max(1, innerW - visLen(left) - visLen(right));
         itemRows.push(`${rowBg}${truncVis(left, innerW - visLen(right) - 1)}${rowBg}${" ".repeat(Math.max(1, gap))}${right}${RST}`);
       });
+    } else if (modal === "diff") {
+      title = `DIFF & 1-CLICK UNDO (${revisionList.length} revisions)`;
+      subtitle = "↑/↓ Select File · U Undo · R Redo · A Undo All · Esc Close";
+      modalIndex = Math.max(0, Math.min(Math.max(0, revisionList.length - 1), modalIndex));
+      if (revisionList.length === 0) {
+        itemRows.push(`${bgM}  ${fg(th.muted)}No edited files in this session yet.${RST}`);
+      } else {
+        revisionList.slice(0, 6).forEach((rev, i) => {
+          const sel = i === modalIndex;
+          const rowBg = sel ? bg(th.primary) : bgM;
+          const rel = path.relative(process.cwd(), rev.path) || rev.path;
+          const state = rev.rolledBack ? `${fg(th.warning)}[UNDONE] ` : "";
+          const left = `${rowBg} ${sel ? "▸ " : "  "}${state}${sel ? fg("#FFFFFF") + BOLD : fg(th.text)}${rel.slice(0, innerW - 22)}${RST}${rowBg}`;
+          const right = `${fg(th.success)}+${rev.added} ${fg(th.danger)}-${rev.removed}${RST}${rowBg}`;
+          const gap = Math.max(1, innerW - visLen(left) - visLen(right));
+          itemRows.push(`${rowBg}${truncVis(left, innerW - visLen(right) - 1)}${rowBg}${" ".repeat(Math.max(1, gap))}${right}${RST}`);
+        });
+        itemRows.push(`${bgM}${fg(th.border)}${"─".repeat(innerW)}${RST}`);
+        if (activeDiffPreview) {
+          const diffLines = buildQuickUnifiedDiff(activeDiffPreview.beforeText, activeDiffPreview.afterText, 10);
+          for (const dl of diffLines) {
+            const c = dl.startsWith("+") ? fg(th.success) : dl.startsWith("-") ? fg(th.danger) : fg(th.muted);
+            itemRows.push(`${bgM}${c}${truncVis(dl, innerW)}${RST}`);
+          }
+        }
+      }
+    } else if (modal === "files") {
+      title = `WORKSPACE @FILE PICKER (${workspaceFiles.length})`;
+      subtitle = "Type fuzzy path · ↑/↓ Pick · Enter Insert @file into prompt · Esc Close";
+      modalIndex = Math.max(0, Math.min(Math.max(0, workspaceFiles.length - 1), modalIndex));
+      const winStart = Math.max(0, modalIndex - 6);
+      workspaceFiles.slice(winStart, winStart + 13).forEach((f, off) => {
+        const realIdx = winStart + off;
+        const sel = realIdx === modalIndex;
+        const rowBg = sel ? bg(th.primary) : bgM;
+        const line = `${rowBg} ${sel ? fg("#FFFFFF") + BOLD + "▸ @" : fg(th.accent) + "  @"}${sel ? fg("#FFFFFF") : fg(th.text)}${f}${RST}${rowBg}`;
+        itemRows.push(padRightVis(line, innerW, rowBg));
+      });
+      if (workspaceFiles.length === 0) itemRows.push(`${bgM}  ${fg(th.muted)}No files match "${modalFilter}"${RST}`);
+    } else if (modal === "skills") {
+      const filtered = getFilteredSkills();
+      title = `INSTALLED SKILLS (${filtered.length})`;
+      subtitle = "Type filter · ↑/↓ Select · Enter Insert /skill into prompt · Esc Close";
+      modalIndex = Math.max(0, Math.min(Math.max(0, filtered.length - 1), modalIndex));
+      const winStart = Math.max(0, modalIndex - 5);
+      filtered.slice(winStart, winStart + 12).forEach((s, off) => {
+        const realIdx = winStart + off;
+        const sel = realIdx === modalIndex;
+        const rowBg = sel ? bg(th.primary) : bgM;
+        const left = `${rowBg} ${sel ? "▸ " : "  "}${fg(sel ? "#FFFFFF" : th.warning)}/${s.name}${RST}${rowBg} ${fg(sel ? "#E2DEFF" : th.muted)}${s.description.slice(0, Math.max(10, innerW - s.name.length - 18))}${RST}${rowBg}`;
+        const right = `${fg(sel ? "#E8FE96" : th.accent)}${s.source}${RST}${rowBg}`;
+        const gap = Math.max(1, innerW - visLen(left) - visLen(right));
+        itemRows.push(`${rowBg}${truncVis(left, innerW - visLen(right) - 1)}${rowBg}${" ".repeat(Math.max(1, gap))}${right}${RST}`);
+      });
+      if (filtered.length === 0) itemRows.push(`${bgM}  ${fg(th.muted)}No matching skills${RST}`);
     } else if (modal === "effort") {
       title = "REASONING EFFORT DEPTH";
       subtitle = "↑/↓ Choose Level · Enter Apply · Esc Cancel";
@@ -897,7 +1331,7 @@ async function runMain(): Promise<void> {
       if (chatList.length === 0) itemRows.push(`${bgM}  ${fg(th.muted)}No sessions found${RST}`);
     }
 
-    const showFilterBar = modal === "palette" || modal === "models" || modal === "orch";
+    const showFilterBar = modal === "palette" || modal === "models" || modal === "orch" || modal === "files" || modal === "skills";
     const totalBoxH = itemRows.length + (showFilterBar ? 6 : 5);
     const startRow = Math.max(2, Math.floor((rows - totalBoxH) / 2));
     const startCol = Math.max(2, Math.floor((cols - boxW) / 2));
@@ -926,24 +1360,27 @@ async function runMain(): Promise<void> {
   let renderScheduled = false;
   const render = () => {
     const th = CRUSH_THEMES[modal === "theme" ? modalIndex : themeIdx] ?? CRUSH_THEMES[0];
-    const cols = Math.max(60, process.stdout.columns || 120);
-    const rows = Math.max(18, process.stdout.rows || 34);
+    const cols = Math.max(60, process.stdout.columns || 128);
+    const rows = Math.max(18, process.stdout.rows || 36);
     const bgMain = bg(th.bg);
     const bgSurf = bg(th.surface);
 
     const sidebarVisible = showSidebar && cols >= 92;
-    const sbW = sidebarVisible ? Math.min(31, Math.max(25, Math.floor(cols * 0.25))) : 0;
+    const sbW = sidebarVisible ? Math.min(31, Math.max(26, Math.floor(cols * 0.24))) : 0;
     const mainW = sidebarVisible ? cols - sbW - 1 : cols;
-    const bodyH = Math.max(6, rows - 5); // Row 1 header, bodyH rows, 3 input box rows, 1 footer
+    const hasApproval = pendingApproval !== null;
+    const bodyH = Math.max(5, rows - (hasApproval ? 6 : 5)); // 1 header, bodyH, [optional 1 approval], 3 input, 1 footer
 
-    // 1. Top Charmbracelet Crush Brand Header with Diagonal Stripes
-    const brandTitle = `${BOLD}${gradientText(" CRUSH × KX3 CODEX ", th.secondary, th.primary)}${RST}${bgSurf}`;
+    // 1. Top Charmbracelet Crush Brand Header with ADMIN badge & Live tok/s Speedometer
+    const adminBadge = isAdmin ? `${bg(th.danger)}${fg("#FFFFFF")}${BOLD} ADMIN ${RST}${bgSurf} ` : "";
+    const brandTitle = `${adminBadge}${BOLD}${gradientText("CRUSH × KX3 CODEX", th.secondary, th.primary)}${RST}${bgSurf}`;
+    const speedTag = streamingNow && liveTokPerSec > 0 ? ` ${fg(th.success)}${BOLD}${liveTokPerSec} t/s${RST}${bgSurf}` : "";
     const rightMeta = streamingNow
-      ? ` ${fg(th.secondary)}${SPINNER[spinnerTick % SPINNER.length]} ${activeToolName || "STREAMING"}${RST}${bgSurf}  ${fg(th.warning)}${currentMode}${RST}${bgSurf} `
-      : ` ${fg(th.success)}●${RST}${bgSurf} ${fg(th.text)}${activeModelId.slice(0, 26)}${RST}${bgSurf}  ${fg(th.accent)}${currentMode}${RST}${bgSurf} `;
-    const stripeCount = Math.max(4, cols - visLen(brandTitle) - visLen(rightMeta) - 2);
+      ? ` ${fg(th.secondary)}${SPINNER[spinnerTick % SPINNER.length]} ${activeToolName || "STREAM"}${speedTag}  ${fg(th.warning)}${currentMode}${RST}${bgSurf} `
+      : ` ${fg(th.success)}●${RST}${bgSurf} ${fg(th.text)}${activeModelId.slice(0, 24)}${RST}${bgSurf}  ${fg(th.accent)}${currentMode}${RST}${bgSurf} `;
+    const stripeCount = Math.max(3, cols - visLen(brandTitle) - visLen(rightMeta) - 3);
     const stripes = gradientText("╱".repeat(stripeCount), th.secondary, th.accent);
-    const headerRow = `${bgSurf}${brandTitle} ${stripes}${bgSurf} ${rightMeta}${RST}`;
+    const headerRow = padRightVis(`${bgSurf} ${brandTitle} ${stripes}${bgSurf} ${rightMeta}${RST}`, cols, bgSurf);
 
     // 2. Main Viewport + Sidebar Lines
     const allLines = formatTranscriptLines(mainW, th);
@@ -956,9 +1393,35 @@ async function runMain(): Promise<void> {
 
     const sbLines = sidebarVisible ? buildSidebarLines(sbW, bodyH, th) : [];
 
-    // 3. Input Composer Box (3 lines: top border, prompt input, bottom border)
-    const borderCol = streamingNow ? fg(th.secondary) : fg(th.primary);
-    const noticeBadge = statusNotice ? ` ${fg(th.warning)}● ${statusNotice} ` : orchEnabled ? ` ${fg(th.secondary)}◈ ORCH ×${orchTargets.length} ` : "";
+    // 3. Optional Inline Approval Banner
+    const nextScreenLines: string[] = [headerRow];
+    for (let r = 0; r < bodyH; r++) {
+      const leftPart = padRightVis(`${bgMain}${visibleMain[r] ?? ""}`, mainW, bgMain);
+      if (sidebarVisible) {
+        nextScreenLines.push(`${leftPart}${bgMain}${fg(th.border)}│${sbLines[r] ?? ""}${RST}`);
+      } else {
+        nextScreenLines.push(`${leftPart}${RST}`);
+      }
+    }
+
+    if (pendingApproval) {
+      const riskBg = pendingApproval.riskLevel === "sensitive" ? bg(th.danger) : bg(th.warning);
+      const riskFg = pendingApproval.riskLevel === "sensitive" ? fg("#FFFFFF") : fg("#101014");
+      const compactArgs = (pendingApproval.argumentsJson || "{}").replace(/\s+/g, " ");
+      const apLine =
+        `${bgSurf} ${riskBg}${riskFg}${BOLD} APPROVE ${pendingApproval.toolName} ${RST}${bgSurf} ` +
+        `${fg(th.text)}${compactArgs.slice(0, Math.max(12, cols - 54))}${RST}${bgSurf}  ` +
+        `${fg(th.success)}${BOLD}[Y]${fg(th.muted)} Allow ${fg(th.accent)}${BOLD}[A]${fg(th.muted)} Always ${fg(th.danger)}${BOLD}[N]${fg(th.muted)} Deny${RST}`;
+      nextScreenLines.push(padRightVis(apLine, cols, bgSurf));
+    }
+
+    // 4. Input Composer Box (3 lines)
+    const borderCol = pendingApproval ? fg(th.warning) : streamingNow ? fg(th.secondary) : fg(th.primary);
+    const noticeBadge = statusNotice
+      ? ` ${fg(th.warning)}● ${statusNotice} `
+      : orchEnabled
+        ? ` ${fg(th.secondary)}◈ ORCH ×${orchTargets.length} `
+        : "";
     const topDashLen = Math.max(2, cols - 2 - visLen(noticeBadge));
     const inputTop = `${bgMain}${borderCol}╭${"─".repeat(Math.min(3, topDashLen))}${noticeBadge}${borderCol}${"─".repeat(Math.max(0, topDashLen - 3))}╮${RST}`;
 
@@ -966,7 +1429,7 @@ async function runMain(): Promise<void> {
     const inputAvail = Math.max(10, cols - 6);
     const placeholder = streamingNow
       ? `${fg(th.muted)}Streaming… press Ctrl+C or Esc to cancel immediately`
-      : `${fg(th.subtle)}Ask KX3 Codex… (Ctrl+P options · /orch · /model · /effort)`;
+      : `${fg(th.subtle)}Ask KX3 Codex… (^P options · ^F @file · ^D diff/undo · !<cmd> shell)`;
     let shownInput = inputBuf;
     let cursorOffsetInShown = inputCursor;
     if (inputBuf.length > inputAvail) {
@@ -978,7 +1441,7 @@ async function runMain(): Promise<void> {
     const inputMid = `${bgMain}${borderCol}│${RST}${bgMain}${promptPrefix}${padRightVis(inputBody, inputAvail, bgMain)} ${borderCol}│${RST}`;
     const inputBot = `${bgMain}${borderCol}╰${"─".repeat(cols - 2)}╯${RST}`;
 
-    // 4. Bottom Keycap Footer Ribbon
+    // 5. Bottom Keycap Footer Ribbon
     const keycap = (k: string, label: string, c: string) => `${fg(c)}${BOLD}${k}${RST}${bgSurf} ${fg(th.muted)}${label}${RST}${bgSurf}`;
     const footerContent =
       " " +
@@ -986,38 +1449,30 @@ async function runMain(): Promise<void> {
         keycap("^P", "Palette", th.secondary),
         keycap("^K", "Models", th.accent),
         keycap("^O", "Orch", th.primary),
+        keycap("^D", "Diff/Undo", th.success),
+        keycap("^F", "@File", th.accent),
+        keycap("^G", "Skills", th.warning),
         keycap("^E", "Effort", th.warning),
         keycap("^L", "Mode", th.success),
-        keycap("^S", "Sessions", th.accent),
         keycap("^T", "Theme", th.secondary),
-        keycap("^C", "Cancel", th.danger),
         keycap("^Q", "Quit", th.muted),
       ].join(` ${fg(th.subtle)}·${RST}${bgSurf} `);
     const footerRow = `${bgSurf}${padRightVis(footerContent, cols, bgSurf)}${RST}`;
 
-    let frame = "\x1b[?25l\x1b[H";
-    frame += padRightVis(headerRow, cols, bgSurf) + "\r\n";
+    nextScreenLines.push(inputTop, inputMid, inputBot, footerRow);
 
-    for (let r = 0; r < bodyH; r++) {
-      const leftPart = padRightVis(`${bgMain}${visibleMain[r] ?? ""}`, mainW, bgMain);
-      if (sidebarVisible) {
-        frame += `${leftPart}${bgMain}${fg(th.border)}│${sbLines[r] ?? ""}${RST}\r\n`;
-      } else {
-        frame += `${leftPart}${RST}\r\n`;
-      }
-    }
-
-    frame += inputTop + "\r\n";
-    frame += inputMid + "\r\n";
-    frame += inputBot + "\r\n";
-    frame += footerRow;
+    // Emit ONLY changed rows via diff engine (blazing fast in Windows conhost.exe!)
+    let frame = computeDiffFrame(prevScreenLines, nextScreenLines, forceNextFullRender || modal !== "none");
+    prevScreenLines = nextScreenLines;
+    forceNextFullRender = false;
 
     if (modal !== "none") {
       frame += renderModalOverlay(cols, rows, th);
+      // Force full redraw when modal closes so underlying background restores cleanly
+      prevScreenLines = [];
     }
 
-    // Place terminal cursor inside input bar (hidden when modal open)
-    if (modal === "none" && !streamingNow) {
+    if (modal === "none" && !streamingNow && !pendingApproval) {
       const cursorRow = rows - 2;
       const cursorCol = Math.min(cols - 2, 5 + cursorOffsetInShown);
       frame += `\x1b[${cursorRow};${cursorCol}H\x1b[?25h`;
@@ -1030,12 +1485,12 @@ async function runMain(): Promise<void> {
   const scheduleRender = () => {
     if (renderScheduled) return;
     renderScheduled = true;
-    setTimeout(render, 16);
+    setTimeout(render, 20);
   };
 
   const runStreamedTurn = async (userPrompt: string, triggerFn: () => Promise<void>, metaLabel: string) => {
-    entries.push({ role: "user", text: userPrompt });
-    const assistantEntry: TranscriptEntry = { role: "assistant", text: "", meta: metaLabel, tools: [] };
+    entries.push({ id: nextEntryId++, role: "user", text: userPrompt });
+    const assistantEntry: TranscriptEntry = { id: nextEntryId++, role: "assistant", text: "", reasoning: "", meta: metaLabel, tools: [] };
     entries.push(assistantEntry);
     scrollOffset = 0;
 
@@ -1044,6 +1499,7 @@ async function runMain(): Promise<void> {
     streamingNow = true;
     streamStartedAt = performance.now();
     activeToolName = "";
+    liveTokPerSec = 0;
     let firstTokenMs: number | null = null;
     let totalChars = 0;
     render();
@@ -1051,7 +1507,7 @@ async function runMain(): Promise<void> {
     const spinTimer = setInterval(() => {
       spinnerTick++;
       scheduleRender();
-    }, 90);
+    }, 95);
 
     try {
       const streamRes = await fetch(`${baseUrl}/v1/chats/${encodeURIComponent(chatId)}/stream`, {
@@ -1073,11 +1529,30 @@ async function runMain(): Promise<void> {
         while ((idx = buf.indexOf("\n\n")) !== -1) {
           const frame = buf.slice(0, idx);
           buf = buf.slice(idx + 2);
-          const dataLine = frame.split("\n").find((l) => l.startsWith("data:"));
+          const lines = frame.split("\n");
+          const evLine = lines.find((l) => l.startsWith("event:"));
+          const evType = evLine ? evLine.slice(6).trim() : "stream";
+          const dataLine = lines.find((l) => l.startsWith("data:"));
           if (!dataLine) continue;
+
+          if (evType === "approval") {
+            try {
+              pendingApproval = JSON.parse(dataLine.slice(5).trim()) as PendingApprovalEvent;
+              forceNextFullRender = true;
+              render();
+            } catch {
+              /* ignore */
+            }
+            continue;
+          }
+
           let payload: {
+            delta?: string;
+            reasoningDelta?: string;
+            reset?: boolean;
             content?: string;
             activeToolName?: string | null;
+            awaitingApprovalId?: string | null;
             status?: string;
             errorText?: string;
           };
@@ -1086,6 +1561,7 @@ async function runMain(): Promise<void> {
           } catch {
             continue;
           }
+
           if (payload.activeToolName) {
             activeToolName = payload.activeToolName;
             if (!assistantEntry.tools!.includes(payload.activeToolName)) {
@@ -1093,17 +1569,42 @@ async function runMain(): Promise<void> {
             }
             scheduleRender();
           }
-          if (typeof payload.content === "string" && payload.content.length > assistantEntry.text.length) {
+
+          let dirty = false;
+          if (payload.reset) {
+            assistantEntry.text = "";
+            assistantEntry.reasoning = "";
+          }
+          if (typeof payload.reasoningDelta === "string" && payload.reasoningDelta.length > 0) {
+            assistantEntry.reasoning = (assistantEntry.reasoning ?? "") + payload.reasoningDelta;
+            totalChars += payload.reasoningDelta.length;
+            dirty = true;
+          }
+          if (typeof payload.delta === "string" && payload.delta.length > 0) {
             if (firstTokenMs === null) firstTokenMs = Math.round(performance.now() - streamStartedAt);
-            totalChars = payload.content.length;
+            assistantEntry.text += payload.delta;
+            totalChars += payload.delta.length;
+            dirty = true;
+          } else if (typeof payload.content === "string" && payload.content.length > assistantEntry.text.length) {
+            if (firstTokenMs === null) firstTokenMs = Math.round(performance.now() - streamStartedAt);
+            totalChars += payload.content.length - assistantEntry.text.length;
             assistantEntry.text = payload.content;
+            dirty = true;
+          }
+
+          if (dirty) {
+            const sec = Math.max(0.05, (performance.now() - streamStartedAt) / 1000);
+            liveTokPerSec = Math.round(totalChars / 4 / sec);
             scheduleRender();
           }
+
           if (payload.status === "done" || payload.status === "error") {
             const elapsedSec = Math.max(0.05, (performance.now() - streamStartedAt) / 1000);
             const tokPerSec = Math.round(totalChars / 4 / elapsedSec);
             lastTtftMs = firstTokenMs ?? 0;
             lastTokPerSec = tokPerSec;
+            liveTokPerSec = 0;
+            pendingApproval = null;
             if (payload.status === "error") {
               assistantEntry.error = true;
               assistantEntry.text += `\n[error] ${payload.errorText ?? "failed"}`;
@@ -1129,7 +1630,9 @@ async function runMain(): Promise<void> {
       streamingNow = false;
       activeToolName = "";
       activeAbort = null;
-      void refreshMetadata().then(render);
+      pendingApproval = null;
+      liveTokPerSec = 0;
+      void refreshMetadata(false).then(render);
       render();
     }
   };
@@ -1140,10 +1643,17 @@ async function runMain(): Promise<void> {
     promptHistory.push(line);
     historyIdx = promptHistory.length;
 
+    // Direct local Administrator shell command: !<cmd>
+    if (line.startsWith("!") && line.length > 1) {
+      runDirectShellCommand(line.slice(1));
+      return;
+    }
+
     if (line === "/quit" || line === "/exit") return cleanupAndExit(0);
     if (line === "/clear") {
       entries = [];
       scrollOffset = 0;
+      forceNextFullRender = true;
       render();
       return;
     }
@@ -1151,6 +1661,69 @@ async function runMain(): Promise<void> {
       openModal("models");
       modalFilter = line.slice(6).trim();
       render();
+      return;
+    }
+    if (line === "/refresh") {
+      setNotice("Refreshing live provider models…");
+      await refreshMetadata(true);
+      setNotice(`Loaded ${allModels.length} live models`);
+      return;
+    }
+    if (line === "/diff") return void openDiffModal();
+    if (line === "/files") return void openFilesModal();
+    if (line === "/skills") return openModal("skills");
+    if (line === "/mcp") return void showMcpStatus();
+    if (line === "/git") {
+      try {
+        const g = await apiGet<{ branch: string | null; dirtyCount: number; files: string[] }>(
+          `/v1/workspace/git?cwd=${encodeURIComponent(process.cwd())}`,
+        );
+        const body =
+          `Git branch: ${g.branch ?? "(not a git repo)"} · dirty: ${g.dirtyCount}` +
+          (g.files.length > 0 ? "\n" + g.files.slice(0, 20).join("\n") : "\nWorking tree clean.");
+        entries.push({ id: nextEntryId++, role: "system", text: body });
+        scrollOffset = 0;
+        render();
+      } catch (e) {
+        setNotice(`git error: ${String(e)}`);
+      }
+      return;
+    }
+    if (line.startsWith("/commit ")) {
+      const msg = line.slice(8).trim();
+      if (!msg) return setNotice("Usage: /commit <message>");
+      setNotice("Committing changes…");
+      const res = await apiPost<{ ok: boolean; stdout?: string; stderr?: string; error?: string }>("/v1/workspace/commit", {
+        cwd: process.cwd(),
+        message: msg,
+      }).catch((e) => ({ ok: false, error: String(e), stdout: "", stderr: "" }));
+      entries.push({
+        id: nextEntryId++,
+        role: "system",
+        text: res.ok ? `✓ Committed: ${res.stdout || msg}` : `✗ Commit failed: ${res.error || res.stderr || "unknown"}`,
+      });
+      scrollOffset = 0;
+      await refreshMetadata(false);
+      setNotice(res.ok ? "Committed" : "Commit failed");
+      return;
+    }
+    if (line === "/undo" || line === "/redo") {
+      const dir = line === "/redo" ? "redo" : "undo";
+      const revs = await apiGet<{ revisions: RevisionItem[] }>(`/v1/chats/${encodeURIComponent(chatId)}/revisions`).catch(() => ({ revisions: [] }));
+      const target =
+        dir === "undo"
+          ? [...revs.revisions].reverse().find((r) => !r.rolledBack)
+          : revs.revisions.find((r) => r.rolledBack);
+      if (!target) {
+        setNotice(dir === "undo" ? "Nothing to undo" : "Nothing to redo");
+        return;
+      }
+      const res = await apiPost<{ outcomes: Array<{ path: string; status: string }> }>("/v1/revisions/rollback", {
+        ids: [target.id],
+        direction: dir,
+      }).catch(() => ({ outcomes: [] }));
+      await refreshMetadata(false);
+      setNotice(`${dir.toUpperCase()} ${path.basename(target.path)}: ${res.outcomes[0]?.status ?? "done"}`);
       return;
     }
     if (line === "/orch") return openModal("orch");
@@ -1163,7 +1736,9 @@ async function runMain(): Promise<void> {
       const next = await apiPost<{ chat: { id: string } }>("/v1/chats", { title: "KX3 Codex TUI", harnessMode: currentMode });
       chatId = next.chat.id;
       entries = [];
+      revisionList = [];
       scrollOffset = 0;
+      forceNextFullRender = true;
       setNotice(`Fresh session ${chatId.slice(0, 8)}`);
       return;
     }
@@ -1227,7 +1802,7 @@ async function runMain(): Promise<void> {
         (c) => !modalFilter.trim() || `${c.label} ${c.desc} ${c.key}`.toLowerCase().includes(modalFilter.toLowerCase()),
       );
       const picked = cmds[modalIndex];
-      modal = "none";
+      closeModal();
       if (picked) await picked.run();
       render();
       return;
@@ -1235,7 +1810,7 @@ async function runMain(): Promise<void> {
     if (modal === "models") {
       const list = getFilteredModels();
       const chosen = list[modalIndex];
-      modal = "none";
+      closeModal();
       if (chosen) {
         await apiPost(`/v1/chats/${encodeURIComponent(chatId)}/model`, {
           providerId: chosen.providerId,
@@ -1245,19 +1820,43 @@ async function runMain(): Promise<void> {
         activeProviderId = chosen.providerId;
         activeModelId = chosen.id;
         setNotice(`Model → ${chosen.id}`);
-      } else {
-        render();
       }
       return;
     }
     if (modal === "orch") {
-      modal = "none";
+      closeModal();
       setNotice(orchEnabled ? `Orchestrator ON (${orchTargets.length} models)` : "Orchestrator OFF");
+      return;
+    }
+    if (modal === "files") {
+      const chosen = workspaceFiles[modalIndex];
+      closeModal();
+      if (chosen) {
+        const insert = `@${chosen} `;
+        inputBuf = inputBuf.slice(0, inputCursor) + insert + inputBuf.slice(inputCursor);
+        inputCursor += insert.length;
+        setNotice(`Attached @${path.basename(chosen)}`);
+      }
+      return;
+    }
+    if (modal === "skills") {
+      const chosen = getFilteredSkills()[modalIndex];
+      closeModal();
+      if (chosen) {
+        const insert = `/${chosen.name} `;
+        inputBuf = insert + inputBuf;
+        inputCursor = insert.length;
+        setNotice(`Skill /${chosen.name}`);
+      }
+      return;
+    }
+    if (modal === "diff") {
+      closeModal();
       return;
     }
     if (modal === "effort") {
       const chosen = EFFORT_LEVELS[modalIndex];
-      modal = "none";
+      closeModal();
       if (chosen) {
         activeEffort = chosen.id;
         if (activeProviderId && activeModelId) {
@@ -1273,7 +1872,7 @@ async function runMain(): Promise<void> {
     }
     if (modal === "mode") {
       const chosen = HARNESS_MODES[modalIndex];
-      modal = "none";
+      closeModal();
       if (chosen) {
         currentMode = chosen.id;
         setNotice(`Mode → ${chosen.label}`);
@@ -1282,7 +1881,7 @@ async function runMain(): Promise<void> {
     }
     if (modal === "perm") {
       const chosen = PERMISSION_MODES[modalIndex];
-      modal = "none";
+      closeModal();
       if (chosen) {
         await apiPost("/v1/settings/permission", { permissionMode: chosen.id }).catch(() => undefined);
         permissionMode = chosen.id;
@@ -1292,13 +1891,13 @@ async function runMain(): Promise<void> {
     }
     if (modal === "theme") {
       themeIdx = modalIndex;
-      modal = "none";
+      closeModal();
       setNotice(`Theme → ${CRUSH_THEMES[themeIdx].name}`);
       return;
     }
     if (modal === "sessions") {
       const chosen = chatList[modalIndex];
-      modal = "none";
+      closeModal();
       if (chosen) {
         chatId = chosen.id;
         if (chosen.harnessMode) currentMode = chosen.harnessMode;
@@ -1308,11 +1907,13 @@ async function runMain(): Promise<void> {
         entries = mRes.messages
           .filter((m) => m.role === "USER" || m.role === "ASSISTANT")
           .map((m) => ({
+            id: nextEntryId++,
             role: m.role === "USER" ? "user" : "assistant",
             text: m.content,
             meta: m.modelId ?? undefined,
           }));
         scrollOffset = 0;
+        await refreshMetadata(false);
         setNotice(`Loaded: ${chosen.title.slice(0, 28)}`);
       }
     }
@@ -1323,6 +1924,11 @@ async function runMain(): Promise<void> {
     if (exited) return;
     exited = true;
     try {
+      activeShellProc?.kill();
+    } catch {
+      /* ignore */
+    }
+    try {
       process.stdin.setRawMode(false);
     } catch {
       /* ignore */
@@ -1331,16 +1937,19 @@ async function runMain(): Promise<void> {
     process.exit(code);
   };
 
-  // Enter Alternate Screen + Mouse Scroll + Raw Keypress Mode
-  process.stdout.write("\x1b[?1049h\x1b[?1000h\x1b[?1006h");
+  // Enter Alternate Screen + Mouse Scroll + Set Window Title + Raw Keypress Mode
+  process.stdout.write(`\x1b]0;KX3 Codex ${isAdmin ? "[ADMIN] " : ""}· Crush TUI\x07\x1b[?1049h\x1b[?1000h\x1b[?1006h`);
   readline.emitKeypressEvents(process.stdin);
   process.stdin.setRawMode(true);
   process.stdin.resume();
 
-  process.stdout.on("resize", render);
+  process.stdout.on("resize", () => {
+    forceNextFullRender = true;
+    render();
+  });
   process.on("SIGINT", () => cleanupAndExit(0));
 
-  // Mouse wheel SGR sequence listener (scrolls transcript cleanly)
+  // Mouse wheel SGR sequence listener
   process.stdin.on("data", (buf: Buffer) => {
     const s = buf.toString("utf8");
     if (s.includes("\x1b[<64;")) {
@@ -1354,7 +1963,6 @@ async function runMain(): Promise<void> {
 
   process.stdin.on("keypress", (str: string | undefined, key: readline.Key) => {
     if (!key) return;
-    // Ignore raw mouse escape chunks
     if (key.sequence && key.sequence.startsWith("\x1b[<")) return;
 
     // Global Quit: Ctrl+Q
@@ -1363,8 +1971,31 @@ async function runMain(): Promise<void> {
       return;
     }
 
-    // Instant Preemptive Cancel: Ctrl+C (cancels stream if active, closes modal if open, clears input, or quits on empty)
+    // Live Inline Approval Decision (Y / A / N)
+    if (pendingApproval && modal === "none" && str && !key.ctrl && !key.meta) {
+      const ch = str.toLowerCase();
+      if (ch === "y" || ch === "a" || ch === "n") {
+        const req = pendingApproval;
+        pendingApproval = null;
+        forceNextFullRender = true;
+        const decision = ch === "y" ? "allow" : ch === "a" ? "always_session" : "deny";
+        void apiPost(`/v1/approvals/${encodeURIComponent(req.id)}`, { decision }).catch(() => undefined);
+        setNotice(`${req.toolName} → ${decision}`);
+        return;
+      }
+    }
+
+    // Instant Preemptive Cancel: Ctrl+C
     if (key.ctrl && key.name === "c") {
+      if (activeShellProc) {
+        try {
+          activeShellProc.kill();
+        } catch {
+          /* ignore */
+        }
+        setNotice("Shell cancelled");
+        return;
+      }
       if (streamingNow) {
         void apiPost(`/v1/chats/${encodeURIComponent(chatId)}/cancel`, {}).catch(() => undefined);
         activeAbort?.abort();
@@ -1372,8 +2003,7 @@ async function runMain(): Promise<void> {
         return;
       }
       if (modal !== "none") {
-        modal = "none";
-        render();
+        closeModal();
         return;
       }
       if (inputBuf.length > 0) {
@@ -1388,8 +2018,16 @@ async function runMain(): Promise<void> {
 
     if (key.name === "escape") {
       if (modal !== "none") {
-        modal = "none";
-        render();
+        closeModal();
+        return;
+      }
+      if (activeShellProc) {
+        try {
+          activeShellProc.kill();
+        } catch {
+          /* ignore */
+        }
+        setNotice("Shell cancelled");
         return;
       }
       if (streamingNow) {
@@ -1400,16 +2038,20 @@ async function runMain(): Promise<void> {
       }
     }
 
-    // Global Crush Hotkeys
-    if (key.ctrl && key.name === "p") return openModal(modal === "palette" ? "none" : "palette");
-    if (key.ctrl && (key.name === "k" || key.name === "m")) return openModal(modal === "models" ? "none" : "models");
-    if (key.ctrl && key.name === "o") return openModal(modal === "orch" ? "none" : "orch");
-    if (key.ctrl && key.name === "e") return openModal(modal === "effort" ? "none" : "effort");
-    if (key.ctrl && key.name === "l") return openModal(modal === "mode" ? "none" : "mode");
-    if (key.ctrl && key.name === "t") return openModal(modal === "theme" ? "none" : "theme");
-    if (key.ctrl && key.name === "s") return void (modal === "sessions" ? openModal("none") : openSessionsModal());
+    // Global Non-Colliding Codex Hotkeys (NEVER bind Ctrl+M which equals Enter 0x0D!)
+    if (key.ctrl && key.name === "p") return modal === "palette" ? closeModal() : openModal("palette");
+    if (key.ctrl && key.name === "k") return modal === "models" ? closeModal() : openModal("models");
+    if (key.ctrl && key.name === "o") return modal === "orch" ? closeModal() : openModal("orch");
+    if (key.ctrl && key.name === "d") return modal === "diff" ? closeModal() : void openDiffModal();
+    if (key.ctrl && key.name === "f") return modal === "files" ? closeModal() : void openFilesModal();
+    if (key.ctrl && key.name === "g") return modal === "skills" ? closeModal() : openModal("skills");
+    if (key.ctrl && key.name === "e") return modal === "effort" ? closeModal() : openModal("effort");
+    if (key.ctrl && key.name === "l") return modal === "mode" ? closeModal() : openModal("mode");
+    if (key.ctrl && key.name === "t") return modal === "theme" ? closeModal() : openModal("theme");
+    if (key.ctrl && key.name === "s") return void (modal === "sessions" ? closeModal() : openSessionsModal());
     if (key.ctrl && key.name === "b") {
       showSidebar = !showSidebar;
+      forceNextFullRender = true;
       render();
       return;
     }
@@ -1417,17 +2059,47 @@ async function runMain(): Promise<void> {
       void apiPost<{ chat: { id: string } }>("/v1/chats", { title: "KX3 Codex TUI", harnessMode: currentMode }).then((n) => {
         chatId = n.chat.id;
         entries = [];
+        revisionList = [];
         scrollOffset = 0;
+        forceNextFullRender = true;
         setNotice(`New session ${chatId.slice(0, 8)}`);
       });
       return;
     }
 
-    // Modal Navigation & Filtering
+    // Modal Navigation & Actions
     if (modal !== "none") {
+      if (modal === "models" && key.ctrl && key.name === "r") {
+        setNotice("Fetching live API models…");
+        void refreshMetadata(true).then(() => {
+          forceNextFullRender = true;
+          setNotice(`Live models: ${allModels.length}`);
+        });
+        return;
+      }
+      if (modal === "diff" && str && !key.ctrl && !key.meta) {
+        const ch = str.toLowerCase();
+        if (ch === "u" || ch === "r" || ch === "a") {
+          const ids =
+            ch === "a"
+              ? revisionList.filter((r) => !r.rolledBack).map((r) => r.id)
+              : revisionList[modalIndex]
+                ? [revisionList[modalIndex].id]
+                : [];
+          if (ids.length > 0) {
+            const dir = ch === "r" ? "redo" : "undo";
+            void apiPost("/v1/revisions/rollback", { ids, direction: dir }).then(async () => {
+              await openDiffModal();
+              setNotice(`${dir.toUpperCase()} (${ids.length})`);
+            });
+          }
+          return;
+        }
+      }
       if (key.name === "up") {
         modalIndex = Math.max(0, modalIndex - 1);
-        render();
+        if (modal === "diff") void loadSelectedRevisionDiff();
+        else render();
         return;
       }
       if (key.name === "down") {
@@ -1442,9 +2114,13 @@ async function runMain(): Promise<void> {
           perm: PERMISSION_MODES.length - 1,
           theme: CRUSH_THEMES.length - 1,
           sessions: Math.max(0, chatList.length - 1),
+          diff: Math.max(0, revisionList.length - 1),
+          files: Math.max(0, workspaceFiles.length - 1),
+          skills: Math.max(0, getFilteredSkills().length - 1),
         };
         modalIndex = Math.min(maxMap[modal], modalIndex);
-        render();
+        if (modal === "diff") void loadSelectedRevisionDiff();
+        else render();
         return;
       }
       if (key.name === "return") {
@@ -1488,17 +2164,19 @@ async function runMain(): Promise<void> {
         render();
         return;
       }
-      if (modal === "palette" || modal === "models" || modal === "orch") {
+      if (modal === "palette" || modal === "models" || modal === "orch" || modal === "files" || modal === "skills") {
         if (key.name === "backspace") {
           modalFilter = modalFilter.slice(0, -1);
           modalIndex = 0;
-          render();
+          if (modal === "files") void refreshWorkspaceFiles(modalFilter);
+          else render();
           return;
         }
         if (str && !key.ctrl && !key.meta && str.length === 1 && str >= " ") {
           modalFilter += str;
           modalIndex = 0;
-          render();
+          if (modal === "files") void refreshWorkspaceFiles(modalFilter);
+          else render();
           return;
         }
       }

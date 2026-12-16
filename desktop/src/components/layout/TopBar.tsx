@@ -210,15 +210,16 @@ export const TopBar: React.FC = () => {
           </button>
         )}
 
-        {/* 1-Click Standalone Fast kx3 CLI Window */}
+        {/* 1-Click Standalone Elevated Fast kx3 CLI Window */}
         <button
           onClick={() =>
-            void window.kx3.pty.openStandaloneCli(activeFolder?.workspacePath ?? ".").then((res) => {
+            void window.kx3.pty.openStandaloneCli(activeFolder?.workspacePath ?? "").then((res) => {
               if (!res.ok && res.error) showToast(res.error);
+              else showToast("KX3 CLI (Admin cmd.exe)");
             })
           }
           className="kx-glass-btn-active flex h-[22px] items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold"
-          title="kx3 CLI"
+          title="Open KX3 Codex CLI (Admin cmd.exe)"
         >
           <Terminal size={10} />
           <span className="hidden lg:inline">CLI</span>

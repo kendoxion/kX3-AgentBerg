@@ -214,6 +214,7 @@ if (!gotLock) {
       (id, exitCode) => sendToRenderer("pty:exit", { id, exitCode }),
       (payload) => sendToRenderer("pty:handover", payload),
       userData,
+      workspace,
     );
     ptyManager.ensureCliShim(userData);
 
@@ -295,7 +296,10 @@ if (!gotLock) {
           sendToRenderer("chat:changed", chatId);
           rpcServer?.broadcastChatChanged(chatId);
         },
-        onApprovalRequest: (req) => sendToRenderer("chat:approvalRequest", req),
+        onApprovalRequest: (req) => {
+          sendToRenderer("chat:approvalRequest", req);
+          rpcServer?.broadcastApprovalRequest(req);
+        },
         onAskUser: (req) => sendToRenderer("chat:askUser", req),
         onArtifact: (chatId, artifact) => sendToRenderer("chat:artifact", { chatId, artifact }),
         onSubagentUpdate: (run) => sendToRenderer("chat:subagentUpdate", run),
@@ -313,6 +317,9 @@ if (!gotLock) {
       settings,
       runner,
       catalog,
+      revisions,
+      skills,
+      mcp: mcpManager,
     });
 
     schedulerService = new SchedulerService(path.join(userData, "scheduled-tasks.json"), async (task) => {

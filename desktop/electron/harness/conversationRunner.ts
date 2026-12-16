@@ -90,6 +90,7 @@ export class ConversationRunner {
   private readonly queues = new Map<string, Array<{ text: string; attachments: Attachment[]; harnessMode?: HarnessMode }>>();
   private readonly pendingApprovals = new Map<string, PendingApproval>();
   private readonly pendingAsks = new Map<string, PendingAsk>();
+  private readonly gitBranchCache = new Map<string, { branch: string | null; at: number }>();
   public readonly subagents: SubagentOrchestrator;
 
   constructor(
@@ -925,6 +926,17 @@ export class ConversationRunner {
     }
   }
 
+  private async getCachedGitBranch(workspaceDir: string): Promise<string | null> {
+    const now = Date.now();
+    const cached = this.gitBranchCache.get(workspaceDir);
+    if (cached && now - cached.at < 5_000) {
+      return cached.branch;
+    }
+    const branch = await getGitBranch(workspaceDir);
+    this.gitBranchCache.set(workspaceDir, { branch, at: now });
+    return branch;
+  }
+
   private resolveWorkspaceForChat(chatId: string, incognito: boolean): string {
     const store = this.storeFor(incognito);
     const chat = store.getChat(chatId);
@@ -1151,7 +1163,7 @@ export class ConversationRunner {
           freshSettings.agents.agents.find((a) => a.id === freshSettings.agents.activeAgentId) ??
           freshSettings.agents.agents[0];
         const workspaceDir = this.resolveWorkspaceForChat(chatId, incognito);
-        const gitBranch = await getGitBranch(workspaceDir);
+        const gitBranch = await this.getCachedGitBranch(workspaceDir);
         if (controller.signal.aborted) {
           store.appendMessage({
             chatId,
@@ -1289,8 +1301,8 @@ export class ConversationRunner {
             return;
           }
           const elapsed = Date.now() - lastEmit;
-          // Emit very first token immediately (0ms delay), then coalesce at 12ms (~83-120 FPS) with trailing flush!
-          if (lastEmit === 0 || elapsed >= 12) {
+          // Emit very first token immediately (0ms delay), then coalesce at 8ms (~125 FPS) with trailing flush!
+          if (lastEmit === 0 || elapsed >= 8) {
             if (flushTimer) {
               clearTimeout(flushTimer);
               flushTimer = null;
@@ -1303,7 +1315,7 @@ export class ConversationRunner {
               flushTimer = setTimeout(() => {
                 flushTimer = null;
                 dispatchDraft(pendingStatus, pendingExtra);
-              }, Math.max(2, 12 - elapsed));
+              }, Math.max(2, 8 - elapsed));
             }
           }
         };
