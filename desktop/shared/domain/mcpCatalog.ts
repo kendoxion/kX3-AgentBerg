@@ -1,6 +1,6 @@
 import type { McpServerConfig } from "../types/settings";
 
-export type McpPluginCategory = "ALL" | "DEV" | "SEARCH" | "DOCS" | "PRODUCTIVITY" | "CLOUD";
+export type McpPluginCategory = "ALL" | "MEDIA" | "DEV" | "SEARCH" | "DOCS" | "PRODUCTIVITY" | "CLOUD";
 export type McpAuthKind = "FREE_NO_AUTH" | "BEARER_TOKEN" | "OAUTH";
 
 export interface McpPluginEntry {
@@ -15,6 +15,16 @@ export interface McpPluginEntry {
 }
 
 export const MCP_PLUGIN_CATALOG: McpPluginEntry[] = [
+  {
+    id: "higgsfield",
+    name: "Higgsfield AI",
+    url: "https://mcp.higgsfield.ai/mcp",
+    category: "MEDIA",
+    auth: "OAUTH",
+    summaryEn: "Generate cinematic images & videos (Soul, Seedance, Kling, Wan), consistent characters, and manage Higgsfield jobs via OAuth 2.1.",
+    summaryRu: "Генерация изображений и видео (Soul, Seedance, Kling, Wan), персонажи и управление задачами Higgsfield через OAuth 2.1.",
+    tags: ["higgsfield", "image", "video", "media", "soul", "kling", "seedance", "wan", "oauth"],
+  },
   {
     id: "context7",
     name: "Context7 Docs",

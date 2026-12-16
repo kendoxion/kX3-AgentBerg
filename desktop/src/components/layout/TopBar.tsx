@@ -5,6 +5,7 @@ import {
   CalendarClock,
   Code2,
   FileDiff,
+  Film,
   FolderGit2,
   GitBranch,
   Globe,
@@ -78,6 +79,7 @@ export const TopBar: React.FC = () => {
   const workbenchButtons: Array<{ id: WorkbenchTabId; icon: React.ReactNode; label: string }> = [
     { id: "lineage_overview", icon: <Layers size={13} />, label: "Workspace & Lineage" },
     { id: "editor_diff", icon: <FileDiff size={13} />, label: t(locale, "workbenchDiff") },
+    { id: "media_studio", icon: <Film size={13} />, label: "Media Studio & Higgsfield" },
     { id: "browser_artifacts", icon: <Globe size={13} />, label: t(locale, "workbenchBrowser") },
     { id: "terminal", icon: <Terminal size={13} />, label: t(locale, "workbenchTerminal") },
   ];

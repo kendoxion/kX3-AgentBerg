@@ -127,7 +127,7 @@ export function renderSystemPromptParts(input: PromptRenderInput): RenderedSyste
   if (mcpPlugins.length > 0) {
     stableParts.push(
       "CONNECTED MCP PLUGINS (LIVE TOOLS AVAILABLE):\n" +
-        "Prefer calling these live MCP tools directly when relevant (e.g. Firecrawl scraping/search/crawling, docs, APIs):\n" +
+        "Prefer calling these live MCP tools directly when relevant (e.g. Firecrawl scraping/search/crawling, Higgsfield image/video generation, docs, APIs):\n" +
         mcpPlugins
           .map((p) => `- ${p.serverName} (${p.tools.length} tools): ${p.tools.slice(0, 14).join(", ")}${p.tools.length > 14 ? `, ... (+${p.tools.length - 14} more)` : ""}`)
           .join("\n"),

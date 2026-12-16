@@ -103,10 +103,16 @@ export interface CustomSearch {
 export interface McpOAuthSession {
   clientId: string;
   clientSecret?: string | null;
+  clientIdIssuedAt?: number | null;
+  clientSecretExpiresAt?: number | null;
+  issuer?: string | null;
   tokenEndpoint: string;
   accessToken: string;
   refreshToken?: string | null;
+  tokenType?: string | null;
+  scope?: string | null;
   expiresAt?: number | null;
+  redirectUri?: string | null;
 }
 
 export type McpTransportKind = "streamable_http" | "stdio";

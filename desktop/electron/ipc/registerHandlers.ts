@@ -55,7 +55,14 @@ import type { Kx3GatewayClient } from "../llm/gatewayClient";
 import type { HttpPool } from "../llm/httpPool";
 import type { ModelCatalogService } from "../llm/modelCatalog";
 import type { VoiceService } from "../llm/voiceClient";
-import { buildFirecrawlMcpConfig, FIRECRAWL_MCP_URL, type McpManager } from "../mcp/mcpManager";
+import {
+  buildFirecrawlMcpConfig,
+  buildHiggsfieldMcpConfig,
+  FIRECRAWL_MCP_URL,
+  HIGGSFIELD_MCP_URL,
+  isHiggsfieldMcpServer,
+  type McpManager,
+} from "../mcp/mcpManager";
 import type { SkillManager } from "../mcp/skillManager";
 import { parseVpnBatch, type VpnManager } from "../network/vpnManager";
 import type { SshManager } from "../ssh/sshManager";
@@ -663,6 +670,233 @@ export function registerIpcHandlers(svc: IpcServices): void {
       error: st?.error,
     };
   });
+  ipcMain.handle("mcp:authorizeOAuth", async (_, serverId: string, forceReauth?: boolean) => {
+    const cur = svc.settings.get();
+    const target = cur.tools.mcpServers.find((s) => s.id === serverId);
+    if (!target) return { ok: false, status: "error" as const, toolCount: 0, error: "MCP server not found" };
+    try {
+      const oauth = await svc.mcp.authorizeOAuthServer(target, {
+        openBrowser: (url) => shell.openExternal(url),
+        onCallbackComplete: () => {
+          const win = svc.getMainWindow();
+          if (win) {
+            if (win.isMinimized()) win.restore();
+            win.show();
+            win.focus();
+          }
+        },
+        forceReauth: Boolean(forceReauth),
+      });
+      const updated = svc.settings.update((s) => ({
+        ...s,
+        tools: {
+          ...s.tools,
+          mcpServers: s.tools.mcpServers.map((m) =>
+            m.id === serverId ? { ...m, enabled: true, oauth } : m,
+          ),
+        },
+      }));
+      await svc.mcp.disconnect(serverId);
+      const states = await svc.mcp.syncServers(updated.tools.mcpServers);
+      const st = states.find((m) => m.serverId === serverId);
+      return {
+        ok: st?.status === "connected",
+        status: st?.status ?? "error",
+        toolCount: st?.toolCount ?? 0,
+        error: st?.error,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        status: "error" as const,
+        toolCount: 0,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
+  ipcMain.handle("mcp:getHiggsfieldStatus", () => {
+    const hfSrv = svc.settings.get().tools.mcpServers.find((s) => isHiggsfieldMcpServer(s));
+    const auth = svc.mcp.detectHiggsfieldAuth(hfSrv);
+    const st = hfSrv ? svc.mcp.listStates().find((m) => m.serverId === hfSrv.id) : undefined;
+    const hfSkills = svc.skills.list().filter((sk) => sk.name.toLowerCase().includes("higgsfield"));
+    return {
+      authenticated: auth.authenticated,
+      method: auth.method,
+      source: auth.source,
+      configured: Boolean(hfSrv),
+      status: st?.status ?? (hfSrv ? "disconnected" : "not_configured"),
+      toolCount: st?.toolCount ?? 0,
+      higgsfieldSkillsCount: hfSkills.length,
+      error: st?.error,
+    };
+  });
+  ipcMain.handle("mcp:connectHiggsfield", async (_, forceReauth?: boolean) => {
+    const cur = svc.settings.get();
+    const existing = cur.tools.mcpServers.find((s) => isHiggsfieldMcpServer(s));
+    const nextServers = existing
+      ? cur.tools.mcpServers.map((s) =>
+          s.id === existing.id
+            ? { ...s, url: HIGGSFIELD_MCP_URL, transport: "streamable_http" as const, enabled: true }
+            : s,
+        )
+      : [...cur.tools.mcpServers, buildHiggsfieldMcpConfig()];
+    let saved = svc.settings.save({ ...cur, tools: { ...cur.tools, mcpServers: nextServers } });
+    let target = saved.tools.mcpServers.find((s) => isHiggsfieldMcpServer(s))!;
+    let auth = svc.mcp.detectHiggsfieldAuth(target);
+
+    if (!auth.authenticated || forceReauth) {
+      try {
+        const oauth = await svc.mcp.authorizeOAuthServer(target, {
+          openBrowser: (url) => shell.openExternal(url),
+          onCallbackComplete: () => {
+            const win = svc.getMainWindow();
+            if (win) {
+              if (win.isMinimized()) win.restore();
+              win.show();
+              win.focus();
+            }
+          },
+          forceReauth: Boolean(forceReauth),
+        });
+        saved = svc.settings.update((s) => ({
+          ...s,
+          tools: {
+            ...s.tools,
+            mcpServers: s.tools.mcpServers.map((m) => (m.id === target.id ? { ...m, enabled: true, oauth } : m)),
+          },
+        }));
+        target = saved.tools.mcpServers.find((m) => m.id === target.id)!;
+        auth = svc.mcp.detectHiggsfieldAuth(target);
+      } catch (err) {
+        const skillsCount = svc.skills.list().filter((sk) => sk.name.toLowerCase().includes("higgsfield")).length;
+        return {
+          ok: false,
+          authenticated: auth.authenticated,
+          method: auth.method,
+          status: "error" as const,
+          toolCount: 0,
+          skillsCount,
+          error: err instanceof Error ? err.message : String(err),
+        };
+      }
+    }
+
+    await svc.mcp.disconnect(target.id);
+    const states = await svc.mcp.syncServers(saved.tools.mcpServers);
+    const st = states.find((m) => m.serverId === target.id);
+    const skillsCount = svc.skills.list().filter((sk) => sk.name.toLowerCase().includes("higgsfield")).length;
+    return {
+      ok: st?.status === "connected",
+      authenticated: auth.authenticated,
+      method: auth.method,
+      status: st?.status ?? "error",
+      toolCount: st?.toolCount ?? 0,
+      skillsCount,
+      error: st?.error,
+    };
+  });
+  ipcMain.handle("mcp:listHiggsfieldModels", async (_, forceRefresh?: boolean) => {
+    return svc.mcp.listHiggsfieldModels(Boolean(forceRefresh));
+  });
+  ipcMain.handle(
+    "media:generateHiggsfield",
+    async (
+      _,
+      input: {
+        kind: "image" | "video";
+        prompt: string;
+        model?: string;
+        aspectRatio?: string;
+        durationSec?: number;
+        negativePrompt?: string;
+        workspaceDir?: string | null;
+      },
+    ) => {
+      try {
+        const res = await svc.mcp.generateViaHiggsfieldMcp(input);
+        if (!res.ok) return { ok: false, error: res.error || "Higgsfield MCP generation failed", output: res.output };
+
+        const ws = input.workspaceDir && fs.existsSync(input.workspaceDir) ? input.workspaceDir : svc.paths.workspace;
+        const folder = path.join(ws, "generated", input.kind === "video" ? "videos" : "images");
+        fs.mkdirSync(folder, { recursive: true });
+
+        // Save first inline base64 image or downloadable media URL cleanly into <workspace>/generated/
+        let savedPath: string | null = null;
+        let mimeType = input.kind === "video" ? "video/mp4" : "image/png";
+        let dataUrl: string | undefined;
+
+        if (res.images?.[0]) {
+          const m = /^data:([^;]+);base64,([\s\S]+)$/.exec(res.images[0]);
+          if (m) {
+            mimeType = m[1];
+            const ext = mimeType.includes("jpeg") || mimeType.includes("jpg") ? "jpg" : mimeType.includes("webp") ? "webp" : "png";
+            savedPath = path.join(folder, `higgsfield_${Date.now()}.${ext}`);
+            fs.writeFileSync(savedPath, Buffer.from(m[2], "base64"));
+            dataUrl = res.images[0];
+          }
+        } else if (res.mediaUrls.length > 0) {
+          const mediaUrl =
+            res.mediaUrls.find((u) => /\.(png|jpe?g|webp|mp4|webm|mov)(\?|$)/i.test(u)) ?? res.mediaUrls[0];
+          try {
+            const dl = await svc.http.fetchWithTimeout(mediaUrl, { method: "GET", timeoutMs: 45_000 });
+            if (dl.ok) {
+              const ct = dl.headers.get("content-type") ?? "";
+              if (/image\/|video\//i.test(ct)) {
+                mimeType = ct.split(";")[0].trim();
+                const ext = mimeType.includes("mp4")
+                  ? "mp4"
+                  : mimeType.includes("webm")
+                    ? "webm"
+                    : mimeType.includes("jpeg")
+                      ? "jpg"
+                      : mimeType.includes("webp")
+                        ? "webp"
+                        : input.kind === "video"
+                          ? "mp4"
+                          : "png";
+                const buf = Buffer.from(await dl.arrayBuffer());
+                savedPath = path.join(folder, `higgsfield_${Date.now()}.${ext}`);
+                fs.writeFileSync(savedPath, buf);
+                if (input.kind === "image" && buf.length <= 4 * 1024 * 1024) {
+                  dataUrl = `data:${mimeType};base64,${buf.toString("base64")}`;
+                }
+              }
+            }
+          } catch {
+            // Return raw MCP output & URLs even if asset is still queued asynchronously
+          }
+        }
+
+        if (savedPath && fs.existsSync(savedPath)) {
+          const stat = fs.statSync(savedPath);
+          return {
+            ok: true,
+            output: res.output,
+            mediaUrls: res.mediaUrls,
+            toolUsed: res.toolUsed,
+            entry: {
+              id: `hf_${Date.now().toString(36)}`,
+              kind: input.kind,
+              prompt: input.prompt,
+              backend: "higgsfield",
+              model: input.model || res.toolUsed || "higgsfield",
+              localPath: savedPath,
+              fileName: path.basename(savedPath),
+              mimeType,
+              sizeBytes: stat.size,
+              createdAt: Date.now(),
+              aspectRatio: input.aspectRatio,
+              dataUrl,
+            },
+          };
+        }
+
+        return { ok: true, output: res.output, mediaUrls: res.mediaUrls, toolUsed: res.toolUsed };
+      } catch (err) {
+        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+      }
+    },
+  );
 
   ipcMain.handle("skills:list", () => svc.skills.list());
   ipcMain.handle("skills:setEnabled", (_, name: string, enabled: boolean) => svc.skills.setEnabled(name, enabled));

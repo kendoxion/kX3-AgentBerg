@@ -152,6 +152,10 @@ const api: Kx3DesktopApi = {
     importExternalConfig: () => ipcRenderer.invoke("mcp:importExternalConfig"),
     getFirecrawlStatus: () => ipcRenderer.invoke("mcp:getFirecrawlStatus"),
     connectFirecrawl: () => ipcRenderer.invoke("mcp:connectFirecrawl"),
+    authorizeOAuth: (serverId, forceReauth) => ipcRenderer.invoke("mcp:authorizeOAuth", serverId, forceReauth),
+    getHiggsfieldStatus: () => ipcRenderer.invoke("mcp:getHiggsfieldStatus"),
+    connectHiggsfield: (forceReauth) => ipcRenderer.invoke("mcp:connectHiggsfield", forceReauth),
+    listHiggsfieldModels: (forceRefresh) => ipcRenderer.invoke("mcp:listHiggsfieldModels", forceRefresh),
   },
   skills: {
     list: () => ipcRenderer.invoke("skills:list"),
@@ -214,6 +218,7 @@ const api: Kx3DesktopApi = {
   media: {
     generateImage: (req) => ipcRenderer.invoke("media:generateImage", req),
     generateVideo: (req) => ipcRenderer.invoke("media:generateVideo", req),
+    generateHiggsfield: (req) => ipcRenderer.invoke("media:generateHiggsfield", req),
     listGenerated: (wsDir) => ipcRenderer.invoke("media:listGenerated", wsDir),
     onVideoProgress: (cb) => subscribe("media:videoProgress", cb),
   },

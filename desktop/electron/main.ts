@@ -43,7 +43,12 @@ import { MediaGenClient } from "./llm/mediaGenClient";
 import { ModelCatalogService } from "./llm/modelCatalog";
 import { ModelQuirksStore } from "./llm/modelQuirksStore";
 import { VoiceService } from "./llm/voiceClient";
-import { buildFirecrawlMcpConfig, McpManager } from "./mcp/mcpManager";
+import {
+  buildFirecrawlMcpConfig,
+  buildHiggsfieldMcpConfig,
+  isHiggsfieldMcpServer,
+  McpManager,
+} from "./mcp/mcpManager";
 import { SkillManager } from "./mcp/skillManager";
 import { VpnManager } from "./network/vpnManager";
 import { SshManager } from "./ssh/sshManager";
@@ -457,6 +462,31 @@ if (!gotLock) {
           }
         }
 
+        // Auto-register Higgsfield MCP if user authenticated @higgsfield/cli on this PC
+        const hfAuth = mcpManager?.detectHiggsfieldAuth();
+        if (hfAuth?.authenticated && hfAuth.method === "cli") {
+          const curSettings = settings.get();
+          const hasHiggsfield = curSettings.tools.mcpServers.some((s) => isHiggsfieldMcpServer(s));
+          if (!hasHiggsfield) {
+            settings.save({
+              ...curSettings,
+              tools: {
+                ...curSettings.tools,
+                mcpServers: [...curSettings.tools.mcpServers, buildHiggsfieldMcpConfig()],
+              },
+            });
+          }
+        }
+
+        mcpManager?.setOAuthSessionListener((serverId, oauth) => {
+          settings.update((cur) => ({
+            ...cur,
+            tools: {
+              ...cur.tools,
+              mcpServers: cur.tools.mcpServers.map((s) => (s.id === serverId ? { ...s, oauth } : s)),
+            },
+          }));
+        });
         mcpManager?.setStatesListener((states) => sendToRenderer("mcp:statesChanged", states));
         void mcpManager?.syncServers(settings.get().tools.mcpServers);
       });

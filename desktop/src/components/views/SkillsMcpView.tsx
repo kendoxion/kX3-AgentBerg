@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Download, FileArchive, Flame, FolderInput, GitBranch, Layers, Plug, Plus, RefreshCw, Search, Terminal, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, Download, FileArchive, Flame, FolderInput, GitBranch, KeyRound, Layers, Plug, Plus, RefreshCw, Search, Terminal, Trash2 } from "lucide-react";
 import {
   catalogEntryToServerConfig,
   filterMcpCatalog,
@@ -8,7 +8,7 @@ import {
 import { groupSkillsByPack } from "@shared/domain/skillGrouping";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
-const CATEGORIES: McpPluginCategory[] = ["ALL", "DEV", "SEARCH", "DOCS", "PRODUCTIVITY", "CLOUD"];
+const CATEGORIES: McpPluginCategory[] = ["ALL", "MEDIA", "DEV", "SEARCH", "DOCS", "PRODUCTIVITY", "CLOUD"];
 
 export const SkillsMcpView: React.FC = () => {
   const settings = useWorkstationStore((s) => s.settings);
@@ -25,7 +25,7 @@ export const SkillsMcpView: React.FC = () => {
 
   // Skills filter, search & pack accordions
   const [skillQuery, setSkillQuery] = useState("");
-  const [skillFilter, setSkillFilter] = useState<"all" | "firecrawl" | "local">("all");
+  const [skillFilter, setSkillFilter] = useState<"all" | "firecrawl" | "higgsfield" | "local">("all");
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
   // Firecrawl status
@@ -39,6 +39,27 @@ export const SkillsMcpView: React.FC = () => {
   } | null>(null);
   const [connectingFc, setConnectingFc] = useState(false);
 
+  // Higgsfield status
+  const [hfStatus, setHfStatus] = useState<{
+    authenticated: boolean;
+    method: "oauth" | "cli" | "api_key" | "none";
+    configured: boolean;
+    status: string;
+    toolCount: number;
+    higgsfieldSkillsCount: number;
+    error?: string;
+  } | null>(null);
+  const [hfModels, setHfModels] = useState<{
+    connected: boolean;
+    requiresAuth: boolean;
+    models: Array<{ id: string; name: string; category: "image" | "video" | "audio" | "tool"; toolName?: string }>;
+    accountSummary?: string;
+    error?: string;
+  } | null>(null);
+  const [connectingHf, setConnectingHf] = useState(false);
+  const [installingHfSkills, setInstallingHfSkills] = useState(false);
+  const [authorizingServerId, setAuthorizingServerId] = useState<string | null>(null);
+
   // New stdio/HTTP MCP form
   const [srvName, setSrvName] = useState("");
   const [srvTransport, setSrvTransport] = useState<"stdio" | "streamable_http">("stdio");
@@ -50,18 +71,21 @@ export const SkillsMcpView: React.FC = () => {
   const [ghUrl, setGhUrl] = useState("");
   const [importingGh, setImportingGh] = useState(false);
 
-  const loadFcStatus = () => {
+  const loadIntegrationStatuses = (forceHfModels = false) => {
     void window.kx3.mcp.getFirecrawlStatus().then(setFcStatus);
+    void window.kx3.mcp.getHiggsfieldStatus().then(setHfStatus);
+    void window.kx3.mcp.listHiggsfieldModels(forceHfModels).then(setHfModels).catch(() => undefined);
   };
 
   useEffect(() => {
-    loadFcStatus();
+    loadIntegrationStatuses();
   }, [mcpStates.length, skills.length]);
 
   const filteredSkills = useMemo(() => {
     const q = skillQuery.trim().toLowerCase();
     return skills.filter((sk) => {
       if (skillFilter === "firecrawl" && !sk.name.startsWith("firecrawl")) return false;
+      if (skillFilter === "higgsfield" && !sk.name.toLowerCase().includes("higgsfield")) return false;
       if (skillFilter === "local" && sk.source !== "local") return false;
       if (q && !sk.name.toLowerCase().includes(q) && !sk.description.toLowerCase().includes(q)) return false;
       return true;
@@ -74,12 +98,13 @@ export const SkillsMcpView: React.FC = () => {
   const isRu = settings.ui.locale !== "en";
   const catalogEntries = filterMcpCatalog(catQuery, catFilter, freeOnly);
   const firecrawlSkillsCount = skills.filter((s) => s.name.startsWith("firecrawl")).length;
+  const higgsfieldSkillsCount = skills.filter((s) => s.name.toLowerCase().includes("higgsfield")).length;
 
   const syncMcp = async (nextServers: typeof settings.tools.mcpServers) => {
     await saveSettings({ ...settings, tools: { ...settings.tools, mcpServers: nextServers } });
     await window.kx3.mcp.syncServers(nextServers);
     await refreshSkillsMcp();
-    loadFcStatus();
+    loadIntegrationStatuses();
   };
 
   const connectFirecrawlNow = async () => {
@@ -88,7 +113,7 @@ export const SkillsMcpView: React.FC = () => {
       const res = await window.kx3.mcp.connectFirecrawl();
       await useWorkstationStore.getState().refreshSettings();
       await refreshSkillsMcp();
-      loadFcStatus();
+      loadIntegrationStatuses();
       if (res.ok) {
         showToast(`Firecrawl MCP подключён (${res.toolCount} инстр., ${res.skillsCount} скиллов)`);
       } else {
@@ -96,6 +121,66 @@ export const SkillsMcpView: React.FC = () => {
       }
     } finally {
       setConnectingFc(false);
+    }
+  };
+
+  const connectHiggsfieldNow = async (forceReauth = false) => {
+    setConnectingHf(true);
+    try {
+      if (!hfStatus?.authenticated || forceReauth) {
+        showToast(isRu ? "Открыт браузер для входа в Higgsfield OAuth…" : "Browser opened for Higgsfield OAuth sign-in…");
+      }
+      const res = await window.kx3.mcp.connectHiggsfield(forceReauth);
+      await useWorkstationStore.getState().refreshSettings();
+      await refreshSkillsMcp();
+      loadIntegrationStatuses(true);
+      if (res.ok) {
+        showToast(
+          isRu
+            ? `Higgsfield MCP подключён (${res.toolCount} инстр.)`
+            : `Higgsfield MCP connected (${res.toolCount} tools)`,
+        );
+      } else {
+        showToast(res.error ? `Higgsfield MCP: ${res.error}` : `Higgsfield MCP: ${res.status}`);
+      }
+    } finally {
+      setConnectingHf(false);
+    }
+  };
+
+  const installHiggsfieldSkills = async () => {
+    setInstallingHfSkills(true);
+    try {
+      const res = await window.kx3.skills.importGithub("higgsfield-ai/skills");
+      await refreshSkillsMcp();
+      loadIntegrationStatuses();
+      showToast(
+        res.ok
+          ? isRu
+            ? `Установлено скиллов Higgsfield: ${res.count}`
+            : `Installed Higgsfield skills: ${res.count}`
+          : res.error ?? "Не удалось установить higgsfield-ai/skills",
+      );
+    } finally {
+      setInstallingHfSkills(false);
+    }
+  };
+
+  const authorizeOAuthNow = async (serverId: string, forceReauth = false) => {
+    setAuthorizingServerId(serverId);
+    try {
+      showToast(isRu ? "Открыт браузер для OAuth-входа…" : "Browser opened for OAuth sign-in…");
+      const res = await window.kx3.mcp.authorizeOAuth(serverId, forceReauth);
+      await useWorkstationStore.getState().refreshSettings();
+      await refreshSkillsMcp();
+      loadIntegrationStatuses();
+      if (res.ok) {
+        showToast(isRu ? `OAuth подключён (${res.toolCount} инстр.)` : `OAuth connected (${res.toolCount} tools)`);
+      } else {
+        showToast(res.error ?? `OAuth status: ${res.status}`);
+      }
+    } finally {
+      setAuthorizingServerId(null);
     }
   };
 
@@ -149,51 +234,168 @@ export const SkillsMcpView: React.FC = () => {
 
   return (
     <section className="flex h-full flex-1 flex-col overflow-hidden p-5" style={{ background: "var(--kx-canvas)" }}>
-      {/* Firecrawl CLI + MCP + 32 Skills Integration Strip */}
-      <div className="mb-4 flex max-w-[1040px] flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--kx-hairline)] bg-white/[0.025] px-4 py-3 text-xs">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
-            <Flame size={18} />
+      {/* Featured Native MCP Integrations: Higgsfield AI (OAuth 2.1) & Firecrawl */}
+      <div className="mb-4 grid max-w-[1040px] gap-3 text-xs lg:grid-cols-2">
+        {/* Higgsfield AI MCP (Official Hosted OAuth 2.1 PKCE + CLI) */}
+        <div className="kx-surface-card flex flex-col justify-between gap-3 rounded-xl px-4 py-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 bg-white/[0.04] text-[var(--kx-primary)]">
+              <Clapperboard size={17} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[13px] font-semibold text-[var(--kx-text)]">Higgsfield AI MCP</span>
+                {hfStatus?.authenticated && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-300">
+                    <CheckCircle2 size={10} /> {hfStatus.method === "oauth" ? "OAuth" : hfStatus.method === "cli" ? "CLI" : "Key"}
+                  </span>
+                )}
+                {hfStatus?.status === "connected" && (
+                  <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-300">
+                    {hfStatus.toolCount} tools
+                  </span>
+                )}
+                {hfModels?.connected && hfModels.models.length > 0 && (
+                  <span className="rounded-md bg-pink-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-pink-200">
+                    {hfModels.models.length} {isRu ? "моделей" : "models"}
+                  </span>
+                )}
+                {higgsfieldSkillsCount > 0 && (
+                  <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--kx-primary)]">
+                    {higgsfieldSkillsCount} скиллов
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 text-[11.5px] leading-snug text-[var(--kx-text-muted)]">
+                Генерация видео и изображений через{" "}
+                <code className="font-mono text-[10.5px]">mcp.higgsfield.ai/mcp</code> (OAuth 2.1 PKCE или{" "}
+                <code className="font-mono text-[10.5px]">@higgsfield/cli</code>).
+              </div>
+              {hfModels?.accountSummary && (
+                <div className="mt-1 truncate font-mono text-[10.5px] text-emerald-300/90">
+                  {hfModels.accountSummary}
+                </div>
+              )}
+              {hfModels?.connected && hfModels.models.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1">
+                  {hfModels.models.slice(0, 8).map((m) => (
+                    <button
+                      key={`hf-card:${m.id}`}
+                      type="button"
+                      onClick={() => {
+                        useWorkstationStore.getState().openMediaStudioWithPreset({
+                          backend: "higgsfield",
+                          model: m.id,
+                          mode: m.category === "video" ? "video" : "image",
+                        });
+                        void useWorkstationStore.getState().navigate("chat");
+                      }}
+                      className="kx-glass-btn rounded-md px-1.5 py-0.5 font-mono text-[10px] text-zinc-200"
+                      title={m.name}
+                    >
+                      <span className="mr-1 text-[9px] uppercase text-pink-300">
+                        {m.category === "video" ? "VID" : m.category === "image" ? "IMG" : "MCP"}
+                      </span>
+                      {m.name}
+                    </button>
+                  ))}
+                  {hfModels.models.length > 8 && (
+                    <span className="px-1 py-0.5 font-mono text-[10px] text-[var(--kx-text-muted)]">
+                      +{hfModels.models.length - 8}
+                    </span>
+                  )}
+                </div>
+              )}
+              {hfStatus?.error && <div className="mt-1 text-[11px] text-rose-400">{hfStatus.error}</div>}
+            </div>
           </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="text-[13px] font-semibold text-[var(--kx-text)]">Firecrawl MCP и скиллы</span>
-              {fcStatus?.authenticated && (
-                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                  <CheckCircle2 size={11} /> CLI авторизован
-                </span>
-              )}
-              <span className="rounded-md bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-[var(--kx-primary)]">
-                {firecrawlSkillsCount} скиллов
+          <div className="flex flex-wrap items-center gap-1.5">
+            <button
+              onClick={() => void connectHiggsfieldNow(false)}
+              disabled={connectingHf}
+              className="kx-btn-primary flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium disabled:opacity-45"
+            >
+              <Clapperboard size={12} />
+              <span>
+                {connectingHf
+                  ? isRu ? "Авторизация…" : "Authorizing…"
+                  : hfStatus?.status === "connected"
+                    ? isRu ? "Переподключить" : "Reconnect"
+                    : hfStatus?.authenticated
+                      ? isRu ? "Подключить Higgsfield MCP" : "Connect Higgsfield MCP"
+                      : isRu ? "Войти и подключить" : "Sign in & Connect"}
               </span>
-              {fcStatus?.status === "connected" && (
-                <span className="rounded-md bg-emerald-500/15 px-2 py-0.5 font-mono text-[11px] text-emerald-300">
-                  MCP: {fcStatus.toolCount} tools
-                </span>
-              )}
-            </div>
-            <div className="mt-0.5 text-[11.5px] text-[var(--kx-text-muted)]">
-              Авто-подключение скиллов из <code className="font-mono text-[11px]">~/.agents/skills</code> и шлюза{" "}
-              <code className="font-mono text-[11px]">mcp.firecrawl.dev/v2/mcp</code> через сохранённую авторизацию Firecrawl CLI.
-            </div>
-            {fcStatus?.error && <div className="mt-1 text-[11px] text-red-400">{fcStatus.error}</div>}
+            </button>
+            {hfStatus?.authenticated && (
+              <button
+                onClick={() => void connectHiggsfieldNow(true)}
+                disabled={connectingHf}
+                className="kx-btn flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] disabled:opacity-45"
+                title={isRu ? "Сменить аккаунт Higgsfield через браузер" : "Re-authenticate in browser"}
+              >
+                <KeyRound size={11} />
+                <span>OAuth</span>
+              </button>
+            )}
+            <button
+              onClick={() => void installHiggsfieldSkills()}
+              disabled={installingHfSkills}
+              className="kx-btn ml-auto flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-[11px] disabled:opacity-45"
+              title="higgsfield-ai/skills"
+            >
+              <Download size={11} />
+              <span>{installingHfSkills ? "…" : isRu ? "Скиллы" : "Skills"}</span>
+            </button>
           </div>
         </div>
-        <button
-          onClick={() => void connectFirecrawlNow()}
-          disabled={connectingFc}
-          className="flex items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition disabled:opacity-45"
-          style={{ background: "var(--kx-primary)", color: "var(--kx-on-primary)" }}
-        >
-          <Flame size={13} />
-          <span>
-            {connectingFc
-              ? "Подключение…"
-              : fcStatus?.status === "connected"
-                ? "Переподключить Firecrawl MCP"
-                : "Подключить Firecrawl MCP"}
-          </span>
-        </button>
+
+        {/* Firecrawl CLI + MCP + Skills */}
+        <div className="kx-surface-card flex flex-col justify-between gap-3 rounded-xl px-4 py-3">
+          <div className="flex items-start gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
+              <Flame size={17} />
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-[13px] font-semibold text-[var(--kx-text)]">Firecrawl MCP</span>
+                {fcStatus?.authenticated && (
+                  <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10.5px] font-medium text-emerald-300">
+                    <CheckCircle2 size={10} /> CLI
+                  </span>
+                )}
+                {fcStatus?.status === "connected" && (
+                  <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-300">
+                    {fcStatus.toolCount} tools
+                  </span>
+                )}
+                <span className="rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] text-[var(--kx-primary)]">
+                  {firecrawlSkillsCount} скиллов
+                </span>
+              </div>
+              <div className="mt-1 text-[11.5px] leading-snug text-[var(--kx-text-muted)]">
+                Скиллы из <code className="font-mono text-[10.5px]">~/.agents/skills</code> и шлюз{" "}
+                <code className="font-mono text-[10.5px]">mcp.firecrawl.dev/v2/mcp</code> через авторизацию Firecrawl CLI.
+              </div>
+              {fcStatus?.error && <div className="mt-1 text-[11px] text-rose-400">{fcStatus.error}</div>}
+            </div>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() => void connectFirecrawlNow()}
+              disabled={connectingFc}
+              className="kx-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-zinc-100 disabled:opacity-45"
+            >
+              <Flame size={12} className="text-amber-400" />
+              <span>
+                {connectingFc
+                  ? "Подключение…"
+                  : fcStatus?.status === "connected"
+                    ? "Переподключить Firecrawl"
+                    : "Подключить Firecrawl MCP"}
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
 
       {/* Header Tabs + External Importer */}
@@ -330,6 +532,19 @@ export const SkillsMcpView: React.FC = () => {
                       {st?.error && <div className="mt-0.5 text-[11px] text-red-400">{st.error}</div>}
                     </div>
                     <div className="flex shrink-0 items-center gap-1.5">
+                      {srv.transport === "streamable_http" && (
+                        <button
+                          onClick={() => void authorizeOAuthNow(srv.id, Boolean(srv.oauth?.accessToken))}
+                          disabled={authorizingServerId === srv.id}
+                          className={`flex items-center gap-1 rounded px-2 py-1 text-[11px] disabled:opacity-45 ${
+                            st?.status === "error" ? "kx-btn-active" : "kx-btn"
+                          }`}
+                          title={isRu ? "Войти через OAuth 2.1 (откроет браузер)" : "Sign in via OAuth 2.1"}
+                        >
+                          <KeyRound size={11} />
+                          <span>{authorizingServerId === srv.id ? "…" : "OAuth"}</span>
+                        </button>
+                      )}
                       <button
                         onClick={() =>
                           void syncMcp(
@@ -395,10 +610,28 @@ export const SkillsMcpView: React.FC = () => {
                     </p>
                   </div>
                   <button
-                    onClick={() => void syncMcp([...settings.tools.mcpServers, catalogEntryToServerConfig(entry)]).then(() => showToast(`Установлен ${entry.name}`))}
+                    onClick={async () => {
+                      if (entry.id === "higgsfield") {
+                        await connectHiggsfieldNow(false);
+                        return;
+                      }
+                      const cfg = catalogEntryToServerConfig(entry);
+                      const next = [...settings.tools.mcpServers, cfg];
+                      await saveSettings({ ...settings, tools: { ...settings.tools, mcpServers: next } });
+                      if (entry.auth === "OAUTH") {
+                        await authorizeOAuthNow(cfg.id, false);
+                      } else {
+                        await window.kx3.mcp.syncServers(next);
+                        await refreshSkillsMcp();
+                        loadIntegrationStatuses();
+                        showToast(`Установлен ${entry.name}`);
+                      }
+                    }}
                     className="mt-3 w-full rounded-lg border border-[var(--kx-primary)]/40 bg-[var(--kx-primary-container)]/40 py-1.5 font-medium text-[var(--kx-primary)] hover:bg-[var(--kx-primary-container)]/75"
                   >
-                    Установить в 1 клик
+                    {entry.auth === "OAUTH"
+                      ? isRu ? "Установить и войти (OAuth)" : "Install & Sign In (OAuth)"
+                      : isRu ? "Установить в 1 клик" : "Install in 1 click"}
                   </button>
                 </div>
               ))}
@@ -476,6 +709,7 @@ export const SkillsMcpView: React.FC = () => {
                 {(
                   [
                     { id: "all", label: `Все (${skills.length})` },
+                    { id: "higgsfield", label: `Higgsfield (${higgsfieldSkillsCount})` },
                     { id: "firecrawl", label: `Firecrawl (${firecrawlSkillsCount})` },
                     { id: "local", label: `Локальные (${skills.filter((s) => s.source === "local").length})` },
                   ] as const

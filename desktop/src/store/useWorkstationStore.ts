@@ -87,6 +87,7 @@ interface WorkstationState {
   openEditorFilePath: string | null;
   openEditorLine: number | null;
   openRevisionId: string | null;
+  mediaStudioPreset: { backend: string; model: string; mode: "image" | "video" } | null;
   browserUrl: string;
   navHistory: NavEntry[];
   navIndex: number;
@@ -138,6 +139,8 @@ interface WorkstationState {
   setWorkbenchTab: (tab: WorkbenchTabId) => void;
   openFileInWorkbench: (filePath: string, line?: number) => void;
   openRevisionInWorkbench: (revisionId: string) => void;
+  openMediaStudioWithPreset: (preset: { backend: string; model: string; mode: "image" | "video" }) => void;
+  clearMediaStudioPreset: () => void;
   setBrowserUrl: (url: string) => void;
   setCommandPaletteOpen: (open: boolean) => void;
   setQuickSummonOpen: (open: boolean) => void;
@@ -296,6 +299,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
   openEditorFilePath: null,
   openEditorLine: null,
   openRevisionId: null,
+  mediaStudioPreset: null,
   browserUrl: "https://github.com/kendoxion/kX3-AgentBerg",
   navHistory: [{ view: "chat", chatId: null }],
   navIndex: 0,
@@ -577,6 +581,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
     set({ openEditorFilePath: filePath, openEditorLine: line ?? null, openRevisionId: null, workbenchTab: "editor_diff", workbenchOpen: true }),
   openRevisionInWorkbench: (revisionId) =>
     set({ openRevisionId: revisionId, workbenchTab: "editor_diff", workbenchOpen: true }),
+  openMediaStudioWithPreset: (mediaStudioPreset) =>
+    set({ mediaStudioPreset, workbenchOpen: true, workbenchTab: "media_studio" }),
+  clearMediaStudioPreset: () => set({ mediaStudioPreset: null }),
   setBrowserUrl: (browserUrl) => set({ browserUrl }),
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setQuickSummonOpen: (quickSummonOpen) => set({ quickSummonOpen }),

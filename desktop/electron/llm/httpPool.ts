@@ -62,6 +62,8 @@ function isTransientNetworkError(err: unknown): boolean {
   const msg = `${err.message} ${String((err as Error & { cause?: { code?: string; message?: string } }).cause?.code ?? "")} ${String((err as Error & { cause?: { message?: string } }).cause?.message ?? "")}`.toLowerCase();
   return (
     msg.includes("fetch failed") ||
+    msg.includes("connect_timeout") ||
+    msg.includes("connect timeout") ||
     msg.includes("econnreset") ||
     msg.includes("etimedout") ||
     msg.includes("eai_again") ||
@@ -84,7 +86,8 @@ export async function resilientFetch(input: string | URL | Request, init?: Reque
     }
     try {
       const fn = getNativeFetch();
-      return await fn(input as Parameters<typeof fetch>[0], init);
+      const normalizedInput = input instanceof URL ? input.toString() : input;
+      return await fn(normalizedInput as Parameters<typeof fetch>[0], init);
     } catch (err) {
       lastErr = err;
       if (attempt < maxAttempts && isTransientNetworkError(err) && !init?.signal?.aborted) {

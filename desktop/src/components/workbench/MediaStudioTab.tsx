@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Film, FolderOpen, Image as ImageIcon, Loader2, Paperclip, RefreshCw, Sparkles, Video, X } from "lucide-react";
+import { Clapperboard, ExternalLink, Film, FolderOpen, Image as ImageIcon, KeyRound, Loader2, Paperclip, RefreshCw, Sparkles, Video, X } from "lucide-react";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
-type BackendOption = "auto" | "openai" | "gemini" | "openrouter" | "flux_rest" | "a1111" | "comfyui" | "runway_rest";
+type BackendOption = "auto" | "higgsfield" | "openai" | "gemini" | "openrouter" | "flux_rest" | "a1111" | "comfyui" | "runway_rest";
 type AspectOption = "1:1" | "16:9" | "9:16" | "4:3" | "3:4";
 
 interface MediaEntry {
@@ -27,6 +27,9 @@ export const MediaStudioTab: React.FC = () => {
   const activeWorkspace = folders.find((f) => f.id === activeFolderId)?.workspacePath ?? null;
   const addDraftAttachments = useWorkstationStore((s) => s.addDraftAttachments);
   const showToast = useWorkstationStore((s) => s.showToast);
+  const mcpStates = useWorkstationStore((s) => s.mcpStates);
+  const mediaStudioPreset = useWorkstationStore((s) => s.mediaStudioPreset);
+  const clearMediaStudioPreset = useWorkstationStore((s) => s.clearMediaStudioPreset);
 
   const [mode, setMode] = useState<"image" | "video">("image");
   const [backend, setBackend] = useState<BackendOption>("auto");
@@ -43,6 +46,64 @@ export const MediaStudioTab: React.FC = () => {
   const [videoProgress, setVideoProgress] = useState<{ pct: number; message: string } | null>(null);
   const [gallery, setGallery] = useState<MediaEntry[]>([]);
   const [lightbox, setLightbox] = useState<MediaEntry | null>(null);
+
+  // Higgsfield AI MCP live account & models
+  const [hfSnapshot, setHfSnapshot] = useState<{
+    connected: boolean;
+    requiresAuth: boolean;
+    models: Array<{
+      id: string;
+      name: string;
+      category: "image" | "video" | "audio" | "tool";
+      toolName?: string;
+      description?: string;
+    }>;
+    accountSummary?: string;
+    error?: string;
+  } | null>(null);
+  const [connectingHf, setConnectingHf] = useState(false);
+  const [hfResult, setHfResult] = useState<{ output?: string; mediaUrls?: string[]; toolUsed?: string } | null>(null);
+
+  const refreshHiggsfield = async (forceRefresh = false) => {
+    try {
+      const snap = await window.kx3.mcp.listHiggsfieldModels(forceRefresh);
+      setHfSnapshot(snap);
+    } catch {
+      // ignore
+    }
+  };
+
+  const connectHiggsfieldAccount = async (forceReauth = false) => {
+    setConnectingHf(true);
+    try {
+      showToast("Открыт браузер для входа в Higgsfield OAuth…");
+      const res = await window.kx3.mcp.connectHiggsfield(forceReauth);
+      await useWorkstationStore.getState().refreshSettings();
+      await useWorkstationStore.getState().refreshSkillsMcp();
+      await refreshHiggsfield(true);
+      if (res.ok) {
+        setBackend("higgsfield");
+        showToast(`Higgsfield подключён (${res.toolCount} инстр.)`);
+      } else {
+        showToast(res.error || `Higgsfield: ${res.status}`);
+      }
+    } finally {
+      setConnectingHf(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!mediaStudioPreset) return;
+    setMode(mediaStudioPreset.mode);
+    setBackend(mediaStudioPreset.backend as BackendOption);
+    setModel(mediaStudioPreset.model);
+    setShowAdvanced(true);
+    clearMediaStudioPreset();
+  }, [mediaStudioPreset, clearMediaStudioPreset]);
+
+  useEffect(() => {
+    void refreshHiggsfield(false);
+  }, [mcpStates.length]);
 
   const refreshGallery = async () => {
     try {
@@ -72,9 +133,33 @@ export const MediaStudioTab: React.FC = () => {
     e.preventDefault();
     if (!prompt.trim() || generating) return;
     setGenerating(true);
+    setHfResult(null);
     try {
       const parsedSeed = seedInput.trim() ? Number.parseInt(seedInput.trim(), 10) : undefined;
-      if (mode === "image") {
+      if (backend === "higgsfield") {
+        const res = await window.kx3.media.generateHiggsfield({
+          kind: mode,
+          prompt: prompt.trim(),
+          model: model.trim() || undefined,
+          aspectRatio,
+          durationSec: mode === "video" ? durationSec : undefined,
+          negativePrompt: negativePrompt.trim() || undefined,
+          workspaceDir: activeWorkspace,
+        });
+        if (!res.ok) {
+          showToast(res.error || "Higgsfield generation failed");
+        } else {
+          if (res.entry) {
+            showToast(`Higgsfield saved: ${res.entry.fileName}`);
+            setGallery((prev) => [res.entry!, ...prev]);
+          } else {
+            showToast(`Higgsfield (${res.toolUsed ?? "MCP"}): запрос отправлен`);
+          }
+          if (res.output || (res.mediaUrls && res.mediaUrls.length > 0)) {
+            setHfResult({ output: res.output, mediaUrls: res.mediaUrls, toolUsed: res.toolUsed });
+          }
+        }
+      } else if (mode === "image") {
         const res = await window.kx3.media.generateImage({
           prompt: prompt.trim(),
           negativePrompt: negativePrompt.trim() || undefined,
@@ -194,6 +279,7 @@ export const MediaStudioTab: React.FC = () => {
             className="rounded-md border border-[var(--kx-hairline)] bg-black/40 px-2 py-1 text-[11px] text-[var(--kx-text)]"
           >
             <option value="auto">Auto (Active Provider)</option>
+            <option value="higgsfield">Higgsfield AI (MCP)</option>
             <option value="openai">OpenAI Images</option>
             <option value="gemini">Google Imagen / Veo</option>
             <option value="openrouter">OpenRouter Flux</option>
@@ -221,6 +307,94 @@ export const MediaStudioTab: React.FC = () => {
           </div>
         </div>
 
+        {/* Higgsfield AI Account & Live Model Chips */}
+        <div className="rounded-lg border border-pink-400/20 bg-black/30 p-2">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <Clapperboard size={12} className="shrink-0 text-pink-300" />
+              <span className="text-[11px] font-medium text-zinc-100">Higgsfield AI</span>
+              {hfSnapshot?.connected ? (
+                <span className="rounded bg-emerald-500/15 px-1.5 py-0.2 font-mono text-[9.5px] text-emerald-300">
+                  {hfSnapshot.models.length} моделей
+                </span>
+              ) : (
+                <span className="rounded bg-amber-500/15 px-1.5 py-0.2 text-[9.5px] text-amber-300">
+                  Нужен вход
+                </span>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-1">
+              {hfSnapshot?.connected ? (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void refreshHiggsfield(true)}
+                    className="kx-glass-icon h-5 w-5"
+                    title="Обновить модели Higgsfield"
+                  >
+                    <RefreshCw size={10} />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void connectHiggsfieldAccount(true)}
+                    disabled={connectingHf}
+                    className="kx-glass-btn rounded px-1.5 py-0.5 text-[10px] text-zinc-200 disabled:opacity-45"
+                  >
+                    OAuth
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void connectHiggsfieldAccount(false)}
+                  disabled={connectingHf}
+                  className="kx-btn-primary flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium disabled:opacity-45"
+                >
+                  {connectingHf ? <Loader2 size={10} className="animate-spin" /> : <KeyRound size={10} />}
+                  <span>{connectingHf ? "Вход…" : "Войти в аккаунт"}</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {hfSnapshot?.accountSummary && (
+            <div className="mt-1 truncate font-mono text-[10px] text-emerald-300/85">
+              {hfSnapshot.accountSummary}
+            </div>
+          )}
+
+          {hfSnapshot?.connected && hfSnapshot.models.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap gap-1">
+              {(() => {
+                const matching = hfSnapshot.models.filter((m) => m.category === mode || m.category === "tool");
+                const list = matching.length > 0 ? matching : hfSnapshot.models;
+                return list.slice(0, 12).map((m) => {
+                  const selected = backend === "higgsfield" && model === m.id;
+                  return (
+                    <button
+                      key={`ms-hf:${m.id}`}
+                      type="button"
+                      onClick={() => {
+                        setBackend("higgsfield");
+                        setModel(m.id);
+                        if (m.category === "image" || m.category === "video") {
+                          setMode(m.category);
+                        }
+                      }}
+                      className={`rounded-md px-1.5 py-0.5 font-mono text-[10px] ${
+                        selected ? "kx-glass-btn-active" : "kx-glass-btn text-zinc-200"
+                      }`}
+                      title={m.description || m.name}
+                    >
+                      {m.name}
+                    </button>
+                  );
+                });
+              })()}
+            </div>
+          )}
+        </div>
+
         <div className="flex items-center justify-between">
           <button
             type="button"
@@ -233,12 +407,47 @@ export const MediaStudioTab: React.FC = () => {
           <button
             type="submit"
             disabled={generating || !prompt.trim()}
-            className="flex items-center gap-1.5 rounded-lg bg-[var(--kx-primary)] px-3 py-1.5 text-[11px] font-semibold text-black transition hover:brightness-110 disabled:opacity-40"
+            className="kx-btn-primary flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11px] font-semibold disabled:opacity-40"
           >
             {generating ? <Loader2 size={12} className="animate-spin" /> : <Sparkles size={12} />}
             <span>{generating ? (mode === "video" ? "Rendering…" : "Generating…") : mode === "video" ? "Generate Video" : "Generate Image"}</span>
           </button>
         </div>
+
+        {hfResult && (
+          <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] p-2 text-[10.5px]">
+            <div className="flex items-center justify-between gap-2 font-medium text-emerald-200">
+              <span>Higgsfield MCP{hfResult.toolUsed ? ` · ${hfResult.toolUsed}` : ""}</span>
+              <button
+                type="button"
+                onClick={() => setHfResult(null)}
+                className="rounded p-0.5 text-zinc-400 hover:text-white"
+              >
+                <X size={11} />
+              </button>
+            </div>
+            {hfResult.mediaUrls && hfResult.mediaUrls.length > 0 && (
+              <div className="mt-1 flex flex-wrap gap-1.5">
+                {hfResult.mediaUrls.map((u) => (
+                  <button
+                    key={u}
+                    type="button"
+                    onClick={() => void window.kx3.window.openExternal(u)}
+                    className="kx-glass-btn inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-[10px] text-sky-300"
+                  >
+                    <ExternalLink size={10} />
+                    <span className="max-w-[200px] truncate">{u}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+            {hfResult.output && (
+              <pre className="mt-1 max-h-24 overflow-auto whitespace-pre-wrap break-all font-mono text-[10px] text-zinc-300">
+                {hfResult.output}
+              </pre>
+            )}
+          </div>
+        )}
 
         {showAdvanced && (
           <div className="grid grid-cols-2 gap-1.5 pt-1">

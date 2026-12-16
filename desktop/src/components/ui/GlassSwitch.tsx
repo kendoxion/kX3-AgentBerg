@@ -27,13 +27,13 @@ export const GlassSwitch: React.FC<GlassSwitchProps> = ({
       aria-label={label}
       disabled={disabled}
       onClick={() => onChange(!checked)}
-      className={`kx-switch ${checked ? "is-on" : ""} ${isSm ? "h-[20px] w-[36px]" : "h-[24px] w-[44px]"}`}
+      className={`kx-glass-switch ${checked ? "is-on" : ""} ${isSm ? "h-[22px] w-[40px]" : "h-[26px] w-[48px]"}`}
     >
       <span
-        className={`kx-switch-knob ${isSm ? "h-[14px] w-[14px]" : "h-[18px] w-[18px]"}`}
+        className={`kx-glass-switch-knob ${isSm ? "h-[16px] w-[16px]" : "h-[20px] w-[20px]"}`}
         style={{
           transform: checked
-            ? `translateX(${isSm ? 16 : 20}px)`
+            ? `translateX(${isSm ? 18 : 22}px)`
             : "translateX(0px)",
         }}
       />

@@ -327,6 +327,7 @@ export class SettingsStore {
       oauth: m.oauth
         ? {
             ...m.oauth,
+            clientSecret: m.oauth.clientSecret ? fn(m.oauth.clientSecret) : m.oauth.clientSecret,
             accessToken: fn(m.oauth.accessToken),
             refreshToken: m.oauth.refreshToken ? fn(m.oauth.refreshToken) : m.oauth.refreshToken,
           }

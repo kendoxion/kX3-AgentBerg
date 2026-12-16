@@ -1,10 +1,11 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Brain, Check, ExternalLink, FolderGit2, FolderOpen, FolderPlus, ShieldAlert, ShieldCheck, Sparkles, Star, Wrench, X } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Brain, Check, Clapperboard, ExternalLink, FolderGit2, FolderOpen, FolderPlus, KeyRound, Loader2, RefreshCw, ShieldAlert, ShieldCheck, Sparkles, Star, Wrench, X } from "lucide-react";
 import { PERMISSION_MODES, type PermissionMode } from "@shared/types/claudeCode";
 import type { FolderEntity, ReasoningEffort } from "@shared/types/entities";
 import type { AppSettings, ModelDescriptor, ModelPolicyKind, ModelSelection, ModelTaskStrength } from "@shared/types/settings";
 import { inferModelPolicy, inferTaskStrengths, inferVendorKey } from "@shared/domain/taskModelRouter";
 import { GlassSwitch } from "@/components/ui/GlassSwitch";
+import { useWorkstationStore } from "@/store/useWorkstationStore";
 
 export const THINKING_LEVELS: Array<{ value: ReasoningEffort | ""; labelRu: string; labelEn: string; descRu: string }> = [
   { value: "", labelRu: "Авто", labelEn: "Auto", descRu: "По умолчанию для модели" },
@@ -313,14 +314,65 @@ export const ModelPickerPopover: React.FC<{
   const [taskFilter, setTaskFilter] = useState<"all" | ModelTaskStrength>("all");
   const [onlyFavorites, setOnlyFavorites] = useState(false);
   const [fixingKey, setFixingKey] = useState<string | null>(null);
+  const [hfSnapshot, setHfSnapshot] = useState<{
+    connected: boolean;
+    requiresAuth: boolean;
+    models: Array<{
+      id: string;
+      name: string;
+      category: "image" | "video" | "audio" | "tool";
+      toolName?: string;
+      description?: string;
+      source: "live_mcp" | "mcp_tool";
+    }>;
+    accountSummary?: string;
+    error?: string;
+  } | null>(null);
+  const [loadingHf, setLoadingHf] = useState(false);
+  const [connectingHf, setConnectingHf] = useState(false);
+
+  const openMediaStudioWithPreset = useWorkstationStore((s) => s.openMediaStudioWithPreset);
+  const setComposerPrefill = useWorkstationStore((s) => s.setComposerPrefill);
+  const showToast = useWorkstationStore((s) => s.showToast);
 
   const favorites = settings.favoriteModels ?? [];
   const overrides = settings.chat.modelPolicyOverrides ?? {};
   const autoRoute = Boolean(settings.chat.autoTaskRouting);
   const isFav = (pid: string, mid: string) => favorites.some((f) => f.providerId === pid && f.modelId === mid);
   const locale = settings.ui.locale;
+  const isRu = locale !== "en";
 
-  // Auto-load models for active / configured providers on open so the picker is populated immediately
+  const loadHiggsfieldModels = async (forceRefresh = false) => {
+    setLoadingHf(true);
+    try {
+      const snap = await window.kx3.mcp.listHiggsfieldModels(forceRefresh);
+      setHfSnapshot(snap);
+    } catch {
+      // ignore if preload unavailable
+    } finally {
+      setLoadingHf(false);
+    }
+  };
+
+  const handleConnectHiggsfield = async (forceReauth = false) => {
+    setConnectingHf(true);
+    try {
+      showToast(isRu ? "Открыт браузер для входа в Higgsfield OAuth…" : "Browser opened for Higgsfield OAuth sign-in…");
+      const res = await window.kx3.mcp.connectHiggsfield(forceReauth);
+      await useWorkstationStore.getState().refreshSettings();
+      await useWorkstationStore.getState().refreshSkillsMcp();
+      await loadHiggsfieldModels(true);
+      if (res.ok) {
+        showToast(isRu ? `Higgsfield подключён (${res.toolCount} инстр.)` : `Higgsfield connected (${res.toolCount} tools)`);
+      } else {
+        showToast(res.error || `Higgsfield: ${res.status}`);
+      }
+    } finally {
+      setConnectingHf(false);
+    }
+  };
+
+  // Auto-load models for active / configured providers + Higgsfield MCP on open
   useEffect(() => {
     for (const p of settings.providers) {
       const hasList = (modelsByProvider[p.id]?.length ?? 0) > 0;
@@ -329,6 +381,7 @@ export const ModelPickerPopover: React.FC<{
         onLoadProvider(p.id);
       }
     }
+    void loadHiggsfieldModels(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -452,7 +505,7 @@ export const ModelPickerPopover: React.FC<{
               onClick={() => setProviderFilter(p.id)}
               className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 transition ${
                 active
-                  ? "border-[var(--kx-primary)]/50 bg-[var(--kx-primary-container)]/50 text-[var(--kx-primary)]"
+                  ? "kx-glass-btn-active"
                   : "border-[var(--kx-hairline)] bg-white/[0.025] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
               }`}
             >
@@ -461,6 +514,24 @@ export const ModelPickerPopover: React.FC<{
             </button>
           );
         })}
+        <button
+          onClick={() => setProviderFilter("__higgsfield__")}
+          className={`flex shrink-0 items-center gap-1.5 rounded-md border px-2 py-0.5 transition ${
+            providerFilter === "__higgsfield__"
+              ? "kx-glass-btn-active"
+              : "border-[var(--kx-hairline)] bg-white/[0.025] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+          }`}
+          title="Higgsfield AI MCP (Image & Video Models)"
+        >
+          <Clapperboard size={11} className="text-pink-300" />
+          <span>Higgsfield AI</span>
+          <span
+            className={`h-1.5 w-1.5 rounded-full ${hfSnapshot?.connected ? "bg-emerald-400" : "bg-amber-400/80"}`}
+          />
+          {hfSnapshot?.connected && hfSnapshot.models.length > 0 && (
+            <span className="font-mono text-[9.5px] opacity-80">{hfSnapshot.models.length}</span>
+          )}
+        </button>
       </div>
 
       {/* Row 3: Task / Capability Chips */}
@@ -522,8 +593,149 @@ export const ModelPickerPopover: React.FC<{
           </div>
         )}
 
+        {/* Higgsfield AI (MCP · Image & Video Models + OAuth Account Login) */}
+        {!onlyFavorites &&
+          (providerFilter === "all" || providerFilter === "__higgsfield__") &&
+          (policyFilter === "all" || providerFilter === "__higgsfield__") &&
+          (taskFilter === "all" || taskFilter === "image" || taskFilter === "video") && (
+            <div className="rounded-xl border border-pink-400/20 bg-gradient-to-b from-pink-500/[0.06] to-purple-500/[0.03] p-2">
+              <div className="mb-1.5 flex items-center justify-between gap-2 px-1 text-[11px]">
+                <span className="flex items-center gap-1.5 font-medium text-zinc-100">
+                  <Clapperboard size={12} className="text-pink-300" />
+                  <span>Higgsfield AI</span>
+                  <span className="rounded bg-white/[0.07] px-1 py-0.2 font-mono text-[9.5px] text-zinc-300">MCP</span>
+                  {hfSnapshot?.connected && (
+                    <span className="font-mono text-[10px] text-emerald-300">
+                      ({hfSnapshot.models.length})
+                    </span>
+                  )}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {hfSnapshot?.connected && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void loadHiggsfieldModels(true)}
+                        disabled={loadingHf}
+                        className="text-[10.5px] text-[var(--kx-text-muted)] hover:text-white disabled:opacity-50"
+                        title={isRu ? "Обновить модели Higgsfield" : "Refresh Higgsfield models"}
+                      >
+                        <RefreshCw size={11} className={loadingHf ? "animate-spin" : ""} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleConnectHiggsfield(true)}
+                        disabled={connectingHf}
+                        className="text-[10.5px] text-pink-300 hover:underline disabled:opacity-50"
+                      >
+                        {isRu ? "Сменить акк" : "Switch acct"}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {!hfSnapshot?.connected ? (
+                <div className="flex flex-col gap-2 rounded-lg border border-white/[0.08] bg-black/30 p-2">
+                  <div className="text-[11px] leading-snug text-[var(--kx-text-muted)]">
+                    {isRu
+                      ? "Войдите в аккаунт Higgsfield (OAuth 2.1), чтобы увидеть доступные модели фото/видео и запускать генерацию прямо из InvokerKX3."
+                      : "Sign in to your Higgsfield account (OAuth 2.1) to load available image/video models directly inside InvokerKX3."}
+                  </div>
+                  {hfSnapshot?.error && (
+                    <div className="text-[10.5px] text-rose-300">{hfSnapshot.error}</div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => void handleConnectHiggsfield(false)}
+                    disabled={connectingHf}
+                    className="kx-btn-primary flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[11px] font-medium disabled:opacity-50"
+                  >
+                    {connectingHf ? <Loader2 size={12} className="animate-spin" /> : <KeyRound size={12} />}
+                    <span>
+                      {connectingHf
+                        ? isRu ? "Ожидание входа в браузере…" : "Waiting for browser login…"
+                        : isRu ? "Войти в аккаунт Higgsfield (OAuth)" : "Sign in to Higgsfield (OAuth)"}
+                    </span>
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  {hfSnapshot.accountSummary && (
+                    <div className="truncate px-1.5 font-mono text-[10px] text-emerald-300/85">
+                      {hfSnapshot.accountSummary}
+                    </div>
+                  )}
+                  {(() => {
+                    const filteredHf = hfSnapshot.models.filter((m) => {
+                      if (taskFilter === "image" && m.category !== "image" && m.category !== "tool") return false;
+                      if (taskFilter === "video" && m.category !== "video" && m.category !== "tool") return false;
+                      if (search.trim() && !`${m.id} ${m.name} ${m.description ?? ""} higgsfield`.toLowerCase().includes(search.toLowerCase())) {
+                        return false;
+                      }
+                      return true;
+                    });
+                    if (filteredHf.length === 0) {
+                      return (
+                        <div className="px-1.5 py-1 text-[10.5px] text-[var(--kx-text-muted)]">
+                          {loadingHf
+                            ? isRu ? "Загрузка моделей Higgsfield…" : "Loading Higgsfield models…"
+                            : isRu ? "Нет моделей под текущий фильтр." : "No Higgsfield models match this filter."}
+                        </div>
+                      );
+                    }
+                    return filteredHf.map((m) => (
+                      <div
+                        key={`hf:${m.id}`}
+                        className="flex items-center justify-between gap-1 rounded-md px-2 py-1 transition hover:bg-white/[0.07]"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            openMediaStudioWithPreset({
+                              backend: "higgsfield",
+                              model: m.id,
+                              mode: m.category === "video" ? "video" : "image",
+                            });
+                            showToast(`Higgsfield Media Studio: ${m.name}`);
+                            onClose();
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
+                          title={m.description || `Open ${m.name} in Media Studio`}
+                        >
+                          <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-400" />
+                          <span className="truncate font-mono text-[11.5px] text-zinc-100">{m.name}</span>
+                          <span className="ml-auto shrink-0 rounded bg-pink-500/20 px-1 py-0.2 font-mono text-[9px] uppercase text-pink-200">
+                            {m.category === "video" ? "VID" : m.category === "image" ? "IMG" : m.category === "audio" ? "AUD" : "MCP"}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setComposerPrefill(
+                              isRu
+                                ? `Сгенерируй через Higgsfield MCP (модель ${m.id}): `
+                                : `Generate via Higgsfield MCP (model ${m.id}): `,
+                            );
+                            showToast(`Higgsfield: ${m.id}`);
+                            onClose();
+                          }}
+                          className="kx-glass-btn shrink-0 rounded px-1.5 py-0.5 text-[9.5px] text-zinc-200"
+                          title={isRu ? "Вставить команду в чат" : "Insert prompt in chat"}
+                        >
+                          {isRu ? "В чат" : "Chat"}
+                        </button>
+                      </div>
+                    ));
+                  })()}
+                </div>
+              )}
+            </div>
+          )}
+
         {/* Filtered Providers & Models */}
         {!onlyFavorites &&
+          providerFilter !== "__higgsfield__" &&
           settings.providers
             .filter((p) => providerFilter === "all" || p.id === providerFilter)
             .map((p) => {

@@ -241,6 +241,46 @@ export interface Kx3DesktopApi {
       skillsCount: number;
       error?: string;
     }>;
+    authorizeOAuth: (serverId: string, forceReauth?: boolean) => Promise<{
+      ok: boolean;
+      status: McpRuntimeState["status"];
+      toolCount: number;
+      error?: string;
+    }>;
+    getHiggsfieldStatus: () => Promise<{
+      authenticated: boolean;
+      method: "oauth" | "cli" | "api_key" | "none";
+      source?: string;
+      configured: boolean;
+      status: McpRuntimeState["status"] | "not_configured";
+      toolCount: number;
+      higgsfieldSkillsCount: number;
+      error?: string;
+    }>;
+    connectHiggsfield: (forceReauth?: boolean) => Promise<{
+      ok: boolean;
+      authenticated: boolean;
+      method: "oauth" | "cli" | "api_key" | "none";
+      status: McpRuntimeState["status"];
+      toolCount: number;
+      skillsCount: number;
+      error?: string;
+    }>;
+    listHiggsfieldModels: (forceRefresh?: boolean) => Promise<{
+      connected: boolean;
+      requiresAuth: boolean;
+      models: Array<{
+        id: string;
+        name: string;
+        category: "image" | "video" | "audio" | "tool";
+        toolName?: string;
+        description?: string;
+        source: "live_mcp" | "mcp_tool";
+      }>;
+      tools: Array<{ prefixedName: string; rawName: string; description: string }>;
+      accountSummary?: string;
+      error?: string;
+    }>;
   };
   skills: {
     list: () => Promise<SkillEntry[]>;
@@ -427,6 +467,36 @@ export interface Kx3DesktopApi {
       workspaceDir?: string | null;
     }) => Promise<{
       ok: boolean;
+      entry?: {
+        id: string;
+        kind: "image" | "video";
+        prompt: string;
+        backend: string;
+        model: string;
+        localPath: string;
+        fileName: string;
+        mimeType: string;
+        sizeBytes: number;
+        createdAt: number;
+        aspectRatio?: string;
+        seed?: number;
+        dataUrl?: string;
+      };
+      error?: string;
+    }>;
+    generateHiggsfield: (req: {
+      kind: "image" | "video";
+      prompt: string;
+      model?: string;
+      aspectRatio?: string;
+      durationSec?: number;
+      negativePrompt?: string;
+      workspaceDir?: string | null;
+    }) => Promise<{
+      ok: boolean;
+      output?: string;
+      mediaUrls?: string[];
+      toolUsed?: string;
       entry?: {
         id: string;
         kind: "image" | "video";

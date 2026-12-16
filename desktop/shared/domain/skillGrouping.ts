@@ -11,6 +11,7 @@ export interface SkillGroup {
 function formatPackLabel(prefix: string): string {
   const known: Record<string, string> = {
     firecrawl: "Firecrawl",
+    higgsfield: "Higgsfield",
     caveman: "Caveman",
     ponytail: "Ponytail",
     understand: "Understand",
