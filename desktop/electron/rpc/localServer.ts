@@ -3,12 +3,13 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import type { HarnessMode, ReasoningEffort } from "../../shared/types/entities";
-import type { ApprovalDecision, ApprovalRequest, StreamDraftUpdate } from "../../shared/types/harness";
+import type { ApprovalDecision, ApprovalRequest, AskUserRequest, AskUserResponse, StreamDraftUpdate } from "../../shared/types/harness";
 import type { ChatStore } from "../db/chatStore";
 import type { RevisionStore } from "../db/revisionStore";
 import type { SettingsStore } from "../db/settingsStore";
 import type { ConversationRunner } from "../harness/conversationRunner";
 import { getGitBranch, runGit } from "../harness/gitManager";
+import { inspectWindowsSystemSnapshot, type SystemInspectTopic } from "../harness/toolsSystem";
 import type { ModelCatalogService } from "../llm/modelCatalog";
 import type { McpManager } from "../mcp/mcpManager";
 import type { SkillManager } from "../mcp/skillManager";
@@ -184,6 +185,19 @@ export class LocalRpcServer {
     const clients = this.sseClients.get(req.chatId);
     if (!clients || clients.size === 0) return;
     const payload = `event: approval\ndata: ${JSON.stringify(req)}\n\n`;
+    for (const res of Array.from(clients)) {
+      if (res.writableEnded || res.destroyed) {
+        clients.delete(res);
+      } else {
+        res.write(payload);
+      }
+    }
+  }
+
+  broadcastAskUserRequest(req: AskUserRequest): void {
+    const clients = this.sseClients.get(req.chatId);
+    if (!clients || clients.size === 0) return;
+    const payload = `event: ask_user\ndata: ${JSON.stringify(req)}\n\n`;
     for (const res of Array.from(clients)) {
       if (res.writableEnded || res.destroyed) {
         clients.delete(res);
@@ -407,6 +421,132 @@ export class LocalRpcServer {
         }
         this.deps.runner.resolveApproval(requestId, decision);
         this.sendJson(res, 200, { ok: true, id: requestId, decision });
+        return;
+      }
+
+      const askUserMatch = /^\/v1\/ask-user\/([^/]+)$/.exec(pathname);
+      if (method === "POST" && askUserMatch) {
+        const requestId = decodeURIComponent(askUserMatch[1]);
+        const body = await this.readJsonBody(req);
+        const response: AskUserResponse = {
+          chosen: Array.isArray(body.chosen) ? body.chosen.map(String) : [],
+          custom: typeof body.custom === "string" ? body.custom : undefined,
+          skipped: Boolean(body.skipped),
+        };
+        this.deps.runner.resolveAskUser(requestId, response);
+        this.sendJson(res, 200, { ok: true, id: requestId });
+        return;
+      }
+
+      const chatRewindMatch = /^\/v1\/chats\/([^/]+)\/rewind$/.exec(pathname);
+      if (method === "POST" && chatRewindMatch) {
+        const chatId = decodeURIComponent(chatRewindMatch[1]);
+        const body = await this.readJsonBody(req);
+        const messageId = typeof body.messageId === "string" ? body.messageId : "";
+        const scope = (body.scope === "conversation" || body.scope === "code" ? body.scope : "both") as
+          | "both"
+          | "conversation"
+          | "code";
+        const branch = this.deps.chats.getActiveBranch(chatId);
+        const targetMsg = branch.find((m) => m.id === messageId);
+        if (!targetMsg) {
+          this.sendJson(res, 404, { error: "Target checkpoint message not found in active branch" });
+          return;
+        }
+        let outcomes: Array<{ path: string; status: string; message?: string }> = [];
+        if ((scope === "code" || scope === "both") && this.deps.revisions) {
+          const toUndo = this.deps.revisions
+            .listForChat(chatId)
+            .filter((r) => !r.rolledBack && r.createdAt >= targetMsg.createdAt)
+            .map((r) => r.id);
+          if (toUndo.length > 0) {
+            outcomes = this.deps.revisions.rollback(toUndo, "undo", Boolean(body.overwrite));
+          }
+        }
+        if (scope === "conversation" || scope === "both") {
+          this.deps.chats.updateChat(chatId, { leafId: targetMsg.id });
+          this.broadcastChatChanged(chatId);
+        }
+        this.sendJson(res, 200, {
+          ok: true,
+          scope,
+          rewoundTo: targetMsg.id,
+          rolledBackFiles: outcomes.length,
+          outcomes,
+        });
+        return;
+      }
+
+      const chatStatsMatch = /^\/v1\/chats\/([^/]+)\/stats$/.exec(pathname);
+      if (method === "GET" && chatStatsMatch) {
+        const chatId = decodeURIComponent(chatStatsMatch[1]);
+        const msgs = this.deps.chats.getActiveBranch(chatId);
+        let promptTokens = 0;
+        let completionTokens = 0;
+        let cachedTokens = 0;
+        let costUsd = 0;
+        for (const m of msgs) {
+          if (m.promptTokens) promptTokens = Math.max(promptTokens, m.promptTokens);
+          if (m.completionTokens) completionTokens += m.completionTokens;
+          if (m.cachedTokens) cachedTokens += m.cachedTokens;
+          if (m.costUsd) costUsd += m.costUsd;
+        }
+        this.sendJson(res, 200, {
+          chatId,
+          messagesCount: msgs.length,
+          promptTokens,
+          completionTokens,
+          cachedTokens,
+          costUsd: Number(costUsd.toFixed(6)),
+          revisionsCount: this.deps.revisions?.listForChat(chatId).length ?? 0,
+        });
+        return;
+      }
+
+      const asciiPath = path.join(this.deps.userDataDir, "custom-ascii.json");
+      if (method === "GET" && pathname === "/v1/ascii") {
+        let art: unknown = null;
+        try {
+          if (fs.existsSync(asciiPath)) {
+            art = JSON.parse(fs.readFileSync(asciiPath, "utf8"));
+          }
+        } catch {
+          art = null;
+        }
+        this.sendJson(res, 200, { art });
+        return;
+      }
+
+      if (method === "POST" && pathname === "/v1/ascii") {
+        const body = await this.readJsonBody(req);
+        if (body.clear) {
+          try {
+            if (fs.existsSync(asciiPath)) fs.unlinkSync(asciiPath);
+          } catch {
+            /* ignore */
+          }
+          this.sendJson(res, 200, { ok: true, cleared: true });
+          return;
+        }
+        if (!body.art || typeof body.art !== "object") {
+          this.sendJson(res, 400, { error: "art object or clear: true is required" });
+          return;
+        }
+        fs.mkdirSync(this.deps.userDataDir, { recursive: true });
+        fs.writeFileSync(asciiPath, JSON.stringify(body.art), "utf8");
+        this.sendJson(res, 200, { ok: true, art: body.art });
+        return;
+      }
+
+      if (method === "GET" && pathname === "/v1/system/inspect") {
+        const rawTopic = url.searchParams.get("topic") || "overview";
+        const allowed: SystemInspectTopic[] = ["overview", "drivers", "processes", "services", "network", "kernel"];
+        const topic: SystemInspectTopic = allowed.includes(rawTopic as SystemInspectTopic)
+          ? (rawTopic as SystemInspectTopic)
+          : "overview";
+        const filter = url.searchParams.get("filter") || "";
+        const snap = await inspectWindowsSystemSnapshot(topic, filter);
+        this.sendJson(res, 200, snap);
         return;
       }
 

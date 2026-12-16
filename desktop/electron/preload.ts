@@ -213,6 +213,11 @@ const api: Kx3DesktopApi = {
     listGenerated: (wsDir) => ipcRenderer.invoke("media:listGenerated", wsDir),
     onVideoProgress: (cb) => subscribe("media:videoProgress", cb),
   },
+  ascii: {
+    get: () => ipcRenderer.invoke("ascii:get"),
+    save: (art) => ipcRenderer.invoke("ascii:save", art),
+    clear: () => ipcRenderer.invoke("ascii:clear"),
+  },
 };
 
 contextBridge.exposeInMainWorld("kx3", api);

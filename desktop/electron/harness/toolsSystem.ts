@@ -1,8 +1,134 @@
 import crypto from "node:crypto";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFile, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
+import { promisify } from "node:util";
 import { type AgentTool, resolveSafePath } from "./toolRegistry";
+
+const execFileAsync = promisify(execFile);
+
+export type SystemInspectTopic = "overview" | "drivers" | "processes" | "services" | "network" | "kernel";
+
+async function runQuickTool(exe: string, args: string[], timeoutMs = 6_000): Promise<string> {
+  try {
+    const { stdout, stderr } = await execFileAsync(exe, args, {
+      timeout: timeoutMs,
+      maxBuffer: 4 * 1024 * 1024,
+      windowsHide: true,
+    });
+    return (stdout || stderr || "").trim();
+  } catch (err) {
+    const e = err as { stdout?: string; stderr?: string; message?: string };
+    return (e.stdout || e.stderr || e.message || "").trim();
+  }
+}
+
+/**
+ * Official documented Windows OS & Kernel diagnostics inspector (read-only):
+ * Inspects elevation privileges, loaded kernel .sys drivers, running processes, services,
+ * sockets, kernel debug/bcdedit configuration, crash dumps, and installed WinDbg/KD toolchains.
+ */
+export async function inspectWindowsSystemSnapshot(
+  topic: SystemInspectTopic = "overview",
+  filter = "",
+): Promise<{ topic: SystemInspectTopic; elevated: boolean; output: string }> {
+  const f = filter.trim().toLowerCase();
+  const filterLines = (raw: string, maxLines = 60): string => {
+    const lines = raw.split(/\r?\n/).map((l) => l.trimEnd()).filter(Boolean);
+    if (!f) return lines.slice(0, maxLines).join("\n");
+    const header = lines.slice(0, 2);
+    const hits = lines.slice(2).filter((l) => l.toLowerCase().includes(f));
+    return [...header, ...hits.slice(0, maxLines)].join("\n");
+  };
+
+  if (process.platform !== "win32") {
+    const elevated = typeof process.getuid === "function" && process.getuid() === 0;
+    const uname = await runQuickTool("uname", ["-a"]);
+    return { topic, elevated, output: `${uname}\nCPU: ${os.cpus().length} cores · RAM: ${Math.round(os.totalmem() / 1048576)} MB` };
+  }
+
+  let elevated = false;
+  try {
+    await execFileAsync("net", ["session"], { timeout: 1_500, windowsHide: true });
+    elevated = true;
+  } catch {
+    elevated = false;
+  }
+
+  if (topic === "drivers") {
+    const raw = await runQuickTool("driverquery.exe", ["/v", "/fo", "table"], 8_000);
+    return { topic, elevated, output: filterLines(raw || "No driver info returned.", 80) };
+  }
+  if (topic === "processes") {
+    const raw = await runQuickTool("tasklist.exe", ["/v", "/fo", "table"], 7_000);
+    return { topic, elevated, output: filterLines(raw || "No process info returned.", 80) };
+  }
+  if (topic === "services") {
+    const raw = await runQuickTool("sc.exe", ["query", "type=", "all", "state=", "active"], 7_000);
+    return { topic, elevated, output: filterLines(raw || "No service info returned.", 90) };
+  }
+  if (topic === "network") {
+    const raw = await runQuickTool("netstat.exe", ["-ano"], 7_000);
+    return { topic, elevated, output: filterLines(raw || "No socket info returned.", 80) };
+  }
+  if (topic === "kernel") {
+    const [bcd, whoami, events] = await Promise.all([
+      runQuickTool("bcdedit.exe", ["/enum", "{current}"], 5_000),
+      runQuickTool("whoami.exe", ["/priv"], 4_000),
+      runQuickTool("wevtutil.exe", ["qe", "System", "/c:12", "/rd:true", "/f:text"], 6_000),
+    ]);
+    const minidumpDir = "C:\\Windows\\Minidump";
+    let dumps: string[] = [];
+    try {
+      if (fs.existsSync(minidumpDir)) {
+        dumps = fs.readdirSync(minidumpDir).slice(0, 12);
+      }
+    } catch {
+      dumps = [];
+    }
+    const debugTools = [
+      "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\windbg.exe",
+      "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\cdb.exe",
+      "C:\\Program Files (x86)\\Windows Kits\\10\\Debuggers\\x64\\kd.exe",
+    ].filter((p) => fs.existsSync(p));
+
+    const sections = [
+      `Privilege Token: ${elevated ? "ADMINISTRATOR (Elevated)" : "STANDARD USER (Run CLI as Admin for full kernel telemetry)"}`,
+      `Windows Kits Debuggers: ${debugTools.length > 0 ? debugTools.join(", ") : "not detected in default Kits path"}`,
+      `Minidumps (${minidumpDir}): ${dumps.length > 0 ? dumps.join(", ") : "none"}`,
+      `--- Boot / Kernel Config (bcdedit) ---\n${bcd.slice(0, 1600) || "(requires Administrator elevation)"}`,
+      `--- Token Privileges (whoami /priv) ---\n${whoami.slice(0, 1400)}`,
+      `--- Recent System Kernel Events ---\n${events.slice(0, 1800) || "(none)"}`,
+    ];
+    return { topic, elevated, output: filterLines(sections.join("\n\n"), 120) };
+  }
+
+  // Default: overview
+  const [whoami, ver] = await Promise.all([
+    runQuickTool("whoami.exe", ["/groups"], 4_000),
+    runQuickTool("cmd.exe", ["/c", "ver"], 3_000),
+  ]);
+  const totalGb = (os.totalmem() / 1024 ** 3).toFixed(1);
+  const freeGb = (os.freemem() / 1024 ** 3).toFixed(1);
+  const upHrs = (os.uptime() / 3600).toFixed(1);
+  const integrityLine = whoami
+    .split(/\r?\n/)
+    .find((l) => /Mandatory Label/i.test(l))
+    ?.trim();
+
+  const summary = [
+    `OS: ${ver || `${os.platform()} ${os.release()}`} (${os.arch()})`,
+    `Host: ${os.hostname()} · User: ${os.userInfo().username} · Uptime: ${upHrs}h`,
+    `Privilege: ${elevated ? "ADMINISTRATOR (Elevated)" : "STANDARD USER"}`,
+    integrityLine ? `Integrity: ${integrityLine}` : "",
+    `CPU: ${os.cpus()[0]?.model ?? "unknown"} (${os.cpus().length} threads)`,
+    `RAM: ${freeGb} GB free / ${totalGb} GB total`,
+  ]
+    .filter(Boolean)
+    .join("\n");
+  return { topic, elevated, output: summary };
+}
 
 import type { SubagentRole } from "../../shared/types/harness";
 import type { PtyManager } from "./ptyManager";
@@ -36,8 +162,9 @@ export interface SystemToolsDeps {
 const runningProcesses = new Map<string, ChildProcess>();
 
 function resolvePythonExecutable(): string {
+  const resPath = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath ?? "";
   const candidates = [
-    path.join(process.resourcesPath ?? "", "resources", "python", "python.exe"),
+    path.join(resPath, "resources", "python", "python.exe"),
     path.resolve(__dirname, "..", "..", "..", "resources", "python", "python.exe"),
   ];
   for (const c of candidates) {
@@ -348,5 +475,37 @@ export function createSystemTools(deps: SystemToolsDeps): AgentTool[] {
     },
   };
 
-  return [runCommand, runInPty, stopCommand, runPython, captureScreen, spawnSubagent, spawnParallelSubagents];
+  const inspectWindowsSystem: AgentTool = {
+    defaultPermission: "AUTO",
+    readOnly: true,
+    spec: {
+      name: "inspect_windows_system",
+      description:
+        "Inspects Windows OS and kernel diagnostics via official system tools: elevation token, loaded kernel .sys drivers, running processes, services, active network sockets, bcdedit kernel config, minidumps, and installed WinDbg/KD debuggers.",
+      parameters: {
+        type: "object",
+        properties: {
+          topic: {
+            type: "string",
+            enum: ["overview", "drivers", "processes", "services", "network", "kernel"],
+            description: "Diagnostics area to inspect (default: overview)",
+          },
+          filter: {
+            type: "string",
+            description: "Optional case-insensitive substring filter (e.g. driver or process name)",
+          },
+        },
+      },
+    },
+    async execute(args) {
+      const topic = (String(args.topic ?? "overview") as SystemInspectTopic) || "overview";
+      const filter = typeof args.filter === "string" ? args.filter : "";
+      const snap = await inspectWindowsSystemSnapshot(topic, filter);
+      return {
+        output: `[Windows System Inspector · ${snap.topic} · ${snap.elevated ? "ADMIN" : "USER"}]\n${snap.output}`,
+      };
+    },
+  };
+
+  return [runCommand, runInPty, stopCommand, runPython, inspectWindowsSystem, captureScreen, spawnSubagent, spawnParallelSubagents];
 }

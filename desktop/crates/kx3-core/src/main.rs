@@ -5,7 +5,11 @@ use serde::{Deserialize, Serialize};
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, Write};
+use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 #[derive(Serialize)]
 struct IndexedFile {
@@ -51,6 +55,26 @@ struct RpcResponse {
     result: Option<serde_json::Value>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct RpcEndpointFile {
+    #[serde(default = "default_host")]
+    host: String,
+    port: u16,
+}
+
+fn default_host() -> String {
+    "127.0.0.1".to_string()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct RpcLauncherFile {
+    exec_path: Option<String>,
+    app_path: Option<String>,
+    is_packaged: Option<bool>,
+    cli_js: Option<String>,
 }
 
 fn line_blake3_short(line_text: &str) -> String {
@@ -206,8 +230,291 @@ fn dispatch_rpc(req: RpcRequest) -> RpcResponse {
     }
 }
 
+// ============================================================================
+// Autonomous Standalone KX3 CLI Launcher & Doctor (Double-click `kx3-core.exe`)
+// ============================================================================
+
+fn candidate_user_data_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    if let Ok(explicit) = env::var("KX3_USER_DATA") {
+        if !explicit.trim().is_empty() {
+            dirs.push(PathBuf::from(explicit));
+        }
+    }
+    if let Ok(appdata) = env::var("APPDATA") {
+        dirs.push(PathBuf::from(&appdata).join("invokerkx3-desktop"));
+        dirs.push(PathBuf::from(&appdata).join("InvokerKX3"));
+    }
+    if let Ok(home) = env::var("USERPROFILE").or_else(|_| env::var("HOME")) {
+        dirs.push(PathBuf::from(&home).join("AppData").join("Roaming").join("invokerkx3-desktop"));
+        dirs.push(PathBuf::from(&home).join("AppData").join("Roaming").join("InvokerKX3"));
+        dirs.push(PathBuf::from(&home).join(".config").join("InvokerKX3"));
+    }
+    dirs
+}
+
+fn find_live_rpc() -> Option<(PathBuf, String, u16)> {
+    for dir in candidate_user_data_dirs() {
+        let ep_file = dir.join("rpc-endpoint.json");
+        let tok_file = dir.join("rpc-token");
+        if !ep_file.exists() || !tok_file.exists() {
+            continue;
+        }
+        if let Ok(raw) = fs::read_to_string(&ep_file) {
+            if let Ok(ep) = serde_json::from_str::<RpcEndpointFile>(&raw) {
+                let addr_str = format!("{}:{}", ep.host, ep.port);
+                if let Ok(addr) = addr_str.parse::<SocketAddr>() {
+                    if TcpStream::connect_timeout(&addr, Duration::from_millis(120)).is_ok() {
+                        return Some((dir, ep.host, ep.port));
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn read_launcher_meta() -> Option<(PathBuf, RpcLauncherFile)> {
+    for dir in candidate_user_data_dirs() {
+        let f = dir.join("rpc-launcher.json");
+        if let Ok(raw) = fs::read_to_string(&f) {
+            if let Ok(meta) = serde_json::from_str::<RpcLauncherFile>(&raw) {
+                return Some((dir, meta));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_desktop_exe() -> Option<(PathBuf, Option<PathBuf>)> {
+    // 1. Check relative to kx3-core.exe itself:
+    //    Packaged: <app>\resources\resources\bin\kx3-core.exe -> <app>\InvokerKX3.exe
+    //    Dev:      <repo>\desktop\resources\bin\kx3-core.exe -> <repo>\desktop\release\win-unpacked\InvokerKX3.exe
+    if let Ok(exe) = env::current_exe() {
+        if let Some(bin_dir) = exe.parent() {
+            let packaged_root = bin_dir
+                .parent()
+                .and_then(|p| p.parent())
+                .and_then(|p| p.parent());
+            if let Some(root) = packaged_root {
+                let cand = root.join("InvokerKX3.exe");
+                if cand.is_file() {
+                    return Some((cand, None));
+                }
+            }
+            if let Some(desktop_dir) = bin_dir.parent().and_then(|p| p.parent()) {
+                let unpacked = desktop_dir.join("release").join("win-unpacked").join("InvokerKX3.exe");
+                if unpacked.is_file() {
+                    return Some((unpacked, None));
+                }
+            }
+        }
+    }
+
+    // 2. Check rpc-launcher.json written by InvokerKX3 Desktop
+    if let Some((_ud, meta)) = read_launcher_meta() {
+        if let Some(ep) = meta.exec_path {
+            let p = PathBuf::from(&ep);
+            if p.is_file() {
+                if meta.is_packaged.unwrap_or(true) {
+                    return Some((p, None));
+                }
+                let app_path = meta.app_path.map(PathBuf::from);
+                return Some((p, app_path));
+            }
+        }
+    }
+    None
+}
+
+fn resolve_cli_js() -> Option<(PathBuf, PathBuf)> {
+    // 1. Check rpc-launcher.json
+    if let Some((ud, meta)) = read_launcher_meta() {
+        if let Some(cli) = meta.cli_js {
+            let p = PathBuf::from(cli);
+            if p.is_file() {
+                return Some((ud, p));
+            }
+        }
+    }
+    // 2. Check userData/bin/kx3Tui.cjs
+    for dir in candidate_user_data_dirs() {
+        let cjs = dir.join("bin").join("kx3Tui.cjs");
+        if cjs.is_file() {
+            return Some((dir, cjs));
+        }
+    }
+    // 3. Check dev dist-electron relative to kx3-core.exe
+    if let Ok(exe) = env::current_exe() {
+        if let Some(desktop_dir) = exe.parent().and_then(|p| p.parent()).and_then(|p| p.parent()) {
+            let dev_js = desktop_dir.join("dist-electron").join("electron").join("cli").join("kx3Tui.js");
+            if dev_js.is_file() {
+                let ud = candidate_user_data_dirs().into_iter().next().unwrap_or_else(|| desktop_dir.to_path_buf());
+                return Some((ud, dev_js));
+            }
+        }
+    }
+    None
+}
+
+fn has_node_in_path() -> bool {
+    Command::new("node")
+        .arg("-v")
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+fn is_admin_windows() -> bool {
+    #[cfg(target_os = "windows")]
+    {
+        Command::new("net")
+            .arg("session")
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        false
+    }
+}
+
+fn pause_on_error() {
+    eprint!("\nPress Enter to close...");
+    let _ = io::stderr().flush();
+    let mut line = String::new();
+    let _ = io::stdin().read_line(&mut line);
+}
+
+fn ensure_headless_daemon() -> Option<(PathBuf, String, u16)> {
+    if let Some(live) = find_live_rpc() {
+        return Some(live);
+    }
+    let (desktop_exe, dev_app_path) = resolve_desktop_exe()?;
+    eprintln!("\x1b[38;2;107;80;255m◆\x1b[0m Starting autonomous KX3 headless engine...");
+    let mut cmd = Command::new(&desktop_exe);
+    if let Some(app_dir) = dev_app_path {
+        cmd.arg(app_dir);
+    }
+    cmd.arg("--headless")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    if cmd.spawn().is_err() {
+        return None;
+    }
+
+    let deadline = Instant::now() + Duration::from_secs(12);
+    while Instant::now() < deadline {
+        if let Some(live) = find_live_rpc() {
+            return Some(live);
+        }
+        thread::sleep(Duration::from_millis(120));
+    }
+    None
+}
+
+fn launch_autonomous_cli(pass_args: &[String], interactive_window: bool) -> i32 {
+    #[cfg(target_os = "windows")]
+    {
+        let _ = Command::new("cmd.exe").args(["/c", "chcp 65001 >nul"]).status();
+        if interactive_window {
+            let _ = Command::new("cmd.exe").args(["/c", "mode con: cols=136 lines=40 2>nul"]).status();
+        }
+    }
+
+    let live = ensure_headless_daemon();
+    let user_data = match &live {
+        Some((ud, _, _)) => ud.clone(),
+        None => {
+            eprintln!("\x1b[38;2;255;87;125m✗ Could not start or locate InvokerKX3 RPC engine.\x1b[0m");
+            eprintln!("  Launch InvokerKX3.exe once so it initializes %APPDATA%\\invokerkx3-desktop.");
+            if interactive_window {
+                pause_on_error();
+            }
+            return 1;
+        }
+    };
+
+    let cli_js = match resolve_cli_js() {
+        Some((_ud, p)) => p,
+        None => {
+            eprintln!("\x1b[38;2;255;87;125m✗ Could not locate kx3Tui.cjs / kx3Tui.js entrypoint.\x1b[0m");
+            if interactive_window {
+                pause_on_error();
+            }
+            return 1;
+        }
+    };
+
+    let mut proc_cmd = if has_node_in_path() {
+        let mut c = Command::new("node");
+        c.arg(&cli_js);
+        c
+    } else if let Some((desktop_exe, _)) = resolve_desktop_exe() {
+        let mut c = Command::new(desktop_exe);
+        c.env("ELECTRON_RUN_AS_NODE", "1").arg(&cli_js);
+        c
+    } else {
+        eprintln!("\x1b[38;2;255;87;125m✗ Neither node.exe nor InvokerKX3.exe found to execute CLI.\x1b[0m");
+        if interactive_window {
+            pause_on_error();
+        }
+        return 1;
+    };
+
+    proc_cmd
+        .args(pass_args)
+        .env("KX3_USER_DATA", &user_data)
+        .env("FORCE_COLOR", "3")
+        .env("COLORTERM", "truecolor")
+        .env("TERM", "xterm-256color")
+        .stdin(Stdio::inherit())
+        .stdout(Stdio::inherit())
+        .stderr(Stdio::inherit());
+
+    match proc_cmd.status() {
+        Ok(st) => {
+            let code = st.code().unwrap_or(0);
+            if code != 0 && interactive_window {
+                pause_on_error();
+            }
+            code
+        }
+        Err(err) => {
+            eprintln!("\x1b[38;2;255;87;125m✗ Failed to launch KX3 TUI: {}\x1b[0m", err);
+            if interactive_window {
+                pause_on_error();
+            }
+            1
+        }
+    }
+}
+
+fn cmd_doctor() -> serde_json::Value {
+    let live = find_live_rpc();
+    let desktop = resolve_desktop_exe();
+    let cli = resolve_cli_js();
+    serde_json::json!({
+        "name": "kx3-core",
+        "version": env!("CARGO_PKG_VERSION"),
+        "admin": is_admin_windows(),
+        "nodeInPath": has_node_in_path(),
+        "rpcLive": live.as_ref().map(|(_, h, p)| format!("http://{}:{}", h, p)),
+        "desktopExe": desktop.as_ref().map(|(p, _)| p.to_string_lossy().to_string()),
+        "cliEntry": cli.as_ref().map(|(_, p)| p.to_string_lossy().to_string()),
+    })
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
+
+    // 1. Desktop JSON-RPC stdio sidecar mode (100% preserved)
     if args.get(1).map(|s| s.as_str()) == Some("--stdio") {
         let stdin = io::stdin();
         let mut stdout = io::stdout();
@@ -232,7 +539,45 @@ fn main() {
         return;
     }
 
-    let cmd = args.get(1).map(|s| s.as_str()).unwrap_or("help");
+    // 2. Direct launch with NO args (e.g. double-clicking kx3-core.exe) or `tui`/`cli`/`run`/`models`
+    if args.len() == 1 {
+        let code = launch_autonomous_cli(&[], true);
+        std::process::exit(code);
+    }
+
+    let cmd = args[1].as_str();
+    match cmd {
+        "tui" | "cli" => {
+            let code = launch_autonomous_cli(&args[2..], true);
+            std::process::exit(code);
+        }
+        "run" | "models" => {
+            let code = launch_autonomous_cli(&args[1..], false);
+            std::process::exit(code);
+        }
+        "admin" => {
+            #[cfg(target_os = "windows")]
+            {
+                if let Ok(self_exe) = env::current_exe() {
+                    let ps = format!(
+                        "Start-Process -FilePath '{}' -Verb RunAs",
+                        self_exe.to_string_lossy().replace('\'', "''")
+                    );
+                    let _ = Command::new("powershell.exe")
+                        .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &ps])
+                        .status();
+                }
+            }
+            return;
+        }
+        "doctor" => {
+            println!("{}", serde_json::to_string_pretty(&cmd_doctor()).unwrap_or_default());
+            return;
+        }
+        _ => {}
+    }
+
+    // 3. Fast native accelerator CLI commands (used by NativeCoreBridge & scripts)
     let result: Result<serde_json::Value, String> = match cmd {
         "index" => {
             let dir = args.get(2).map(|s| s.as_str()).unwrap_or(".");
@@ -255,7 +600,18 @@ fn main() {
         _ => Ok(serde_json::json!({
             "name": "kx3-core",
             "version": env!("CARGO_PKG_VERSION"),
-            "commands": ["index <dir> [max]", "hash_file <path>", "search <dir> <regex>", "outline <path>", "--stdio"]
+            "commands": [
+                "(no args) — Launch autonomous KX3 Codex Crush TUI",
+                "admin — Relaunch elevated as Administrator",
+                "doctor — Check RPC, Node, Desktop & Admin status",
+                "run <prompt> — One-shot headless Codex run",
+                "models — List cached/live models",
+                "index <dir> [max]",
+                "hash_file <path>",
+                "search <dir> <regex>",
+                "outline <path>",
+                "--stdio"
+            ]
         })),
     };
 

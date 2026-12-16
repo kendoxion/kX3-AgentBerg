@@ -137,16 +137,24 @@ function createWindow(): BrowserWindow {
   return win;
 }
 
-// Single-instance lock so kx3://setup deep links route to the open window
+const isHeadlessMode = process.argv.includes("--headless");
+
+// Single-instance lock so kx3://setup deep links route to the open window,
+// and launching GUI while a --headless CLI daemon is running seamlessly opens the Desktop window!
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
   app.quit();
 } else {
   app.on("second-instance", (_ev, argv) => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
+    const secondIsHeadless = argv.includes("--headless");
+    if (!secondIsHeadless) {
+      if (!mainWindow || mainWindow.isDestroyed()) {
+        mainWindow = createWindow();
+      } else {
+        if (mainWindow.isMinimized()) mainWindow.restore();
+        mainWindow.show();
+        mainWindow.focus();
+      }
     }
     const link = argv.find((a) => looksLikeSetupLink(a));
     if (link) sendToRenderer("app:deepLink", link);
@@ -300,7 +308,10 @@ if (!gotLock) {
           sendToRenderer("chat:approvalRequest", req);
           rpcServer?.broadcastApprovalRequest(req);
         },
-        onAskUser: (req) => sendToRenderer("chat:askUser", req),
+        onAskUser: (req) => {
+          sendToRenderer("chat:askUser", req);
+          rpcServer?.broadcastAskUserRequest(req);
+        },
         onArtifact: (chatId, artifact) => sendToRenderer("chat:artifact", { chatId, artifact }),
         onSubagentUpdate: (run) => sendToRenderer("chat:subagentUpdate", run),
       },
@@ -368,79 +379,118 @@ if (!gotLock) {
       paths: { userData, uploads, workspace, rgBinary },
     });
 
-    mainWindow = createWindow();
+    // Write launcher discovery metadata so standalone CLI / kx3-core.exe can auto-boot --headless
+    try {
+      const cliBinDir = path.join(userData, "bin");
+      fs.mkdirSync(cliBinDir, { recursive: true });
+      const cliJsCandidate = path.join(cliBinDir, "kx3Tui.cjs");
+      const devCliJs = path.resolve(__dirname, "cli", "kx3Tui.js");
+      fs.writeFileSync(
+        path.join(userData, "rpc-launcher.json"),
+        JSON.stringify(
+          {
+            execPath: process.execPath,
+            appPath: app.getAppPath(),
+            isPackaged: app.isPackaged,
+            cliJs: fs.existsSync(cliJsCandidate) ? cliJsCandidate : devCliJs,
+            userData,
+            updatedAt: Date.now(),
+          },
+          null,
+          2,
+        ),
+        { encoding: "utf8", mode: 0o600 },
+      );
+    } catch {
+      // ignore non-critical launcher discovery metadata write failure
+    }
 
-    // Defer non-critical background initialization until after BrowserWindow is created/painted
-    // so cold-start reaches first paint with zero synchronous network/filesystem stalls.
-    setImmediate(() => {
+    if (isHeadlessMode) {
+      // Autonomous CLI daemon mode: start LocalRpcServer immediately with zero GUI window!
       skills.seedBuiltinSkills();
-      void rpcServer?.start().catch(() => undefined);
-
+      await rpcServer.start().catch((err) => {
+        console.error("[InvokerKX3] Headless RPC start failed:", err);
+      });
       const initSettings = settings.get();
       if (initSettings.network.vpn?.enabled) {
         void vpnManager?.connect(initSettings.network.vpn);
       }
-      const activeProv = initSettings.providers.find((p) => p.id === initSettings.activeSelection?.providerId);
-      if (activeProv?.baseUrl) {
-        http.prewarmOrigin(activeProv.baseUrl);
-      }
+      void mcpManager?.syncServers(initSettings.tools.mcpServers);
+    } else {
+      mainWindow = createWindow();
 
-      // Auto-register Firecrawl MCP if user authenticated Firecrawl CLI on this PC
-      const fcAuth = mcpManager?.detectFirecrawlCliAuth();
-      if (fcAuth?.authenticated) {
-        const curSettings = settings.get();
-        const hasFirecrawl = curSettings.tools.mcpServers.some(
-          (s) => /firecrawl/i.test(s.name) || /mcp\.firecrawl\.dev/i.test(s.url),
-        );
-        if (!hasFirecrawl) {
-          settings.save({
-            ...curSettings,
-            tools: {
-              ...curSettings.tools,
-              mcpServers: [...curSettings.tools.mcpServers, buildFirecrawlMcpConfig()],
-            },
-          });
+      // Defer non-critical background initialization until after BrowserWindow is created/painted
+      // so cold-start reaches first paint with zero synchronous network/filesystem stalls.
+      setImmediate(() => {
+        skills.seedBuiltinSkills();
+        void rpcServer?.start().catch(() => undefined);
+
+        const initSettings = settings.get();
+        if (initSettings.network.vpn?.enabled) {
+          void vpnManager?.connect(initSettings.network.vpn);
         }
-      }
+        const activeProv = initSettings.providers.find((p) => p.id === initSettings.activeSelection?.providerId);
+        if (activeProv?.baseUrl) {
+          http.prewarmOrigin(activeProv.baseUrl);
+        }
 
-      mcpManager?.setStatesListener((states) => sendToRenderer("mcp:statesChanged", states));
-      void mcpManager?.syncServers(settings.get().tools.mcpServers);
-    });
-
-    // Global Quick-Summon Hotkey (default Alt+Space)
-    const hotkey = settings.get().ui.globalShortcut || "Alt+Space";
-    try {
-      globalShortcut.register(hotkey, () => {
-        if (!mainWindow) return;
-        if (mainWindow.isMinimized()) mainWindow.restore();
-        mainWindow.show();
-        mainWindow.focus();
-        sendToRenderer("app:quickSummon");
-      });
-    } catch {
-      // ignore shortcut collision
-    }
-
-    // System Tray
-    const iconFile = resolveAppIcon();
-    if (iconFile) {
-      try {
-        const trayImg = nativeImage.createFromPath(iconFile);
-        if (!trayImg.isEmpty()) {
-          tray = new Tray(trayImg.resize({ width: 16, height: 16 }));
-          tray.setToolTip("InvokerKX3 Workstation");
-          tray.setContextMenu(
-            Menu.buildFromTemplate([
-              { label: "Open InvokerKX3", click: () => { mainWindow?.show(); mainWindow?.focus(); } },
-              { label: "Quick Summon", click: () => { mainWindow?.show(); sendToRenderer("app:quickSummon"); } },
-              { type: "separator" },
-              { label: "Quit", click: () => app.quit() },
-            ]),
+        // Auto-register Firecrawl MCP if user authenticated Firecrawl CLI on this PC
+        const fcAuth = mcpManager?.detectFirecrawlCliAuth();
+        if (fcAuth?.authenticated) {
+          const curSettings = settings.get();
+          const hasFirecrawl = curSettings.tools.mcpServers.some(
+            (s) => /firecrawl/i.test(s.name) || /mcp\.firecrawl\.dev/i.test(s.url),
           );
-          tray.on("click", () => { mainWindow?.show(); mainWindow?.focus(); });
+          if (!hasFirecrawl) {
+            settings.save({
+              ...curSettings,
+              tools: {
+                ...curSettings.tools,
+                mcpServers: [...curSettings.tools.mcpServers, buildFirecrawlMcpConfig()],
+              },
+            });
+          }
         }
+
+        mcpManager?.setStatesListener((states) => sendToRenderer("mcp:statesChanged", states));
+        void mcpManager?.syncServers(settings.get().tools.mcpServers);
+      });
+
+      // Global Quick-Summon Hotkey (default Alt+Space)
+      const hotkey = settings.get().ui.globalShortcut || "Alt+Space";
+      try {
+        globalShortcut.register(hotkey, () => {
+          if (!mainWindow) return;
+          if (mainWindow.isMinimized()) mainWindow.restore();
+          mainWindow.show();
+          mainWindow.focus();
+          sendToRenderer("app:quickSummon");
+        });
       } catch {
-        // ignore tray creation failure in restricted environments
+        // ignore shortcut collision
+      }
+
+      // System Tray
+      const iconFile = resolveAppIcon();
+      if (iconFile) {
+        try {
+          const trayImg = nativeImage.createFromPath(iconFile);
+          if (!trayImg.isEmpty()) {
+            tray = new Tray(trayImg.resize({ width: 16, height: 16 }));
+            tray.setToolTip("InvokerKX3 Workstation");
+            tray.setContextMenu(
+              Menu.buildFromTemplate([
+                { label: "Open InvokerKX3", click: () => { if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow(); else { mainWindow.show(); mainWindow.focus(); } } },
+                { label: "Quick Summon", click: () => { if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow(); else { mainWindow.show(); sendToRenderer("app:quickSummon"); } } },
+                { type: "separator" },
+                { label: "Quit", click: () => app.quit() },
+              ]),
+            );
+            tray.on("click", () => { if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow(); else { mainWindow.show(); mainWindow.focus(); } });
+          }
+        } catch {
+          // ignore tray creation failure in restricted environments
+        }
       }
     }
 
@@ -481,6 +531,7 @@ if (!gotLock) {
   });
 
   app.on("window-all-closed", () => {
+    if (isHeadlessMode) return;
     if (process.platform !== "darwin") app.quit();
   });
 }

@@ -19,8 +19,9 @@ import { McpManager } from "../electron/mcp/mcpManager";
 import { SkillManager } from "../electron/mcp/skillManager";
 import { LocalRpcServer } from "../electron/rpc/localServer";
 import { createSecretVault } from "../electron/security/secretVault";
-import { computeDiffFrame, CRUSH_THEMES } from "../electron/cli/kx3Tui";
+import { computeDiffFrame, CRUSH_THEMES, detectInlineTrigger, renderCustomAsciiAnsiLines } from "../electron/cli/kx3Tui";
 import { buildStandaloneCliLauncherScript } from "../electron/harness/ptyManager";
+import { pixelsToAsciiGrid } from "../src/utils/imageToAscii";
 import { NEBULA_EFFORT_STOPS } from "../src/components/chat/NebulaEffortPopover";
 import { PATRICK_ASCII_ROWS, PATRICK_COLOR_ROWS, PATRICK_COLS, PATRICK_ROWS } from "../src/components/chat/patrickJaneAsciiData";
 
@@ -511,5 +512,172 @@ describe("InvokerKX3 Desktop v4.1 — Red ASCII Eye, Effort Slider, Multi-Model 
     expect(script).toContain('set "FORCE_COLOR=3"');
     expect(script).toContain('set "COLORTERM=truecolor"');
     expect(script).toContain("ELECTRON_RUN_AS_NODE=1");
+  });
+
+  it("converts RGBA images to truecolor/mono custom ASCII for Desktop + CLI, detects inline @// triggers, and rewinds both code & conversation + inspects Windows system", async () => {
+    // 1. Custom Image -> ASCII pure engine
+    const rgba = new Uint8ClampedArray([
+      0, 0, 0, 255,       255, 60, 120, 255,
+      0, 220, 255, 255,   255, 255, 255, 255,
+    ]);
+    const gridColor = pixelsToAsciiGrid(rgba, 2, 2, { charset: "blocks", paletteMode: "truecolor", contrast: 1.2 });
+    expect(gridColor.asciiRows).toHaveLength(2);
+    expect(gridColor.asciiRows[0][0]).toBe(" ");
+    expect(gridColor.asciiRows[0][1]).not.toBe(" ");
+    expect(gridColor.colorRows[0]).toMatch(/^000[0-9a-f]{3}$/);
+
+    const ansi = renderCustomAsciiAnsiLines({
+      name: "test.png",
+      cliCols: 2,
+      cliRows: 2,
+      cliAsciiRows: gridColor.asciiRows,
+      cliColorRows: gridColor.colorRows,
+    });
+    expect(ansi).toHaveLength(2);
+    expect(ansi[0]).toContain("\x1b[38;2;");
+
+    // 2. Inline @file and /command autocomplete triggers
+    expect(detectInlineTrigger("/rew", 4)).toEqual({ kind: "slash", query: "rew", start: 0 });
+    expect(detectInlineTrigger("fix @src/App", 12)).toEqual({ kind: "file", query: "src/App", start: 4 });
+    expect(detectInlineTrigger("hello world", 11)).toBeNull();
+
+    // 3. Rewind (code + conversation), Custom ASCII RPC sync, Stats & Windows System Inspector
+    const dir = makeTmpDir();
+    const db = openKx3Database(":memory:");
+    const chatStore = new ChatStore(db.db);
+    const incStore = new ChatStore(openKx3Database(":memory:").db);
+    const settingsStore = new SettingsStore(path.join(dir, "settings.json"), createSecretVault(null));
+    const memories = new MemoryStore(db.db);
+    const revisions = new RevisionStore(db.db, path.join(dir, "revs"));
+    const mcp = new McpManager();
+    const httpPool = new HttpPool();
+    const skills = new SkillManager(path.join(dir, "skills"), httpPool, []);
+    const registry = new ToolRegistry(createFileTools(revisions), mcp, path.join(dir, "overflow"));
+    const catalog = new ModelCatalogService(httpPool);
+    const runner = new ConversationRunner(
+      chatStore,
+      incStore,
+      settingsStore,
+      {} as unknown as CompletionClient,
+      registry,
+      memories,
+      skills,
+      dir,
+      {
+        onStreamUpdate: () => undefined,
+        onChatChanged: () => undefined,
+        onApprovalRequest: () => undefined,
+        onAskUser: () => undefined,
+        onArtifact: () => undefined,
+        onSubagentUpdate: () => undefined,
+      },
+    );
+
+    const rpc = new LocalRpcServer({
+      userDataDir: dir,
+      chats: chatStore,
+      settings: settingsStore,
+      runner,
+      catalog,
+      revisions,
+      skills,
+      mcp,
+      port: 0,
+    });
+    const info = await rpc.start();
+    const headers = { Authorization: `Bearer ${info.token}`, "Content-Type": "application/json" };
+
+    try {
+      // Custom ASCII sync over RPC
+      const saveAscii = await fetch(`http://127.0.0.1:${info.port}/v1/ascii`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          art: { name: "hero.png", cliCols: 2, cliRows: 2, cliAsciiRows: gridColor.asciiRows, cliColorRows: gridColor.colorRows },
+        }),
+      });
+      expect(saveAscii.status).toBe(200);
+      const getAscii = (await (await fetch(`http://127.0.0.1:${info.port}/v1/ascii`, { headers })).json()) as {
+        art: { name: string } | null;
+      };
+      expect(getAscii.art?.name).toBe("hero.png");
+
+      // Rewind BOTH conversation branch AND file edit
+      const chat = chatStore.createChat({ title: "Rewind Test" });
+      const m1 = chatStore.appendMessage({
+        chatId: chat.id,
+        role: "USER",
+        content: "Turn 1",
+        reasoning: null,
+        status: "COMPLETE",
+        errorText: null,
+        modelId: null,
+        toolCallsJson: null,
+        toolCallId: null,
+        attachmentsJson: null,
+        finishedAt: Date.now(),
+        promptTokens: 1200,
+        completionTokens: 200,
+        cachedTokens: 400,
+        contextNote: null,
+        reasoningTraceJson: null,
+        costUsd: 0.002,
+      });
+      await new Promise((r) => setTimeout(r, 10));
+      const editFile = path.join(dir, "module.ts");
+      fs.writeFileSync(editFile, "export const v = 1;\n", "utf8");
+      const before = fs.readFileSync(editFile);
+      const after = Buffer.from("export const v = 999;\n", "utf8");
+      fs.writeFileSync(editFile, after);
+      revisions.recordChange({ chatId: chat.id, toolCallId: "tc_rw", filePath: editFile, beforeBytes: before, afterBytes: after });
+      chatStore.appendMessage({
+        chatId: chat.id,
+        role: "ASSISTANT",
+        content: "Turn 2 edited module.ts",
+        reasoning: null,
+        status: "COMPLETE",
+        errorText: null,
+        modelId: "test-model",
+        toolCallsJson: null,
+        toolCallId: null,
+        attachmentsJson: null,
+        finishedAt: Date.now(),
+        promptTokens: 2400,
+        completionTokens: 300,
+        cachedTokens: 800,
+        contextNote: null,
+        reasoningTraceJson: null,
+        costUsd: 0.003,
+      });
+
+      const stats = (await (await fetch(`http://127.0.0.1:${info.port}/v1/chats/${chat.id}/stats`, { headers })).json()) as {
+        messagesCount: number;
+        promptTokens: number;
+      };
+      expect(stats.messagesCount).toBe(2);
+      expect(stats.promptTokens).toBe(2400);
+
+      const rwRes = await fetch(`http://127.0.0.1:${info.port}/v1/chats/${chat.id}/rewind`, {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ messageId: m1.id, scope: "both" }),
+      });
+      expect(rwRes.status).toBe(200);
+      const rwJson = (await rwRes.json()) as { ok: boolean; rolledBackFiles: number };
+      expect(rwJson.ok).toBe(true);
+      expect(rwJson.rolledBackFiles).toBe(1);
+      expect(fs.readFileSync(editFile, "utf8")).toContain("v = 1");
+      expect(chatStore.getActiveBranch(chat.id)).toHaveLength(1);
+
+      // Windows System / Kernel Inspector endpoint
+      const sysRes = await fetch(`http://127.0.0.1:${info.port}/v1/system/inspect?topic=overview`, { headers });
+      expect(sysRes.status).toBe(200);
+      const sysJson = (await sysRes.json()) as { topic: string; output: string };
+      expect(sysJson.topic).toBe("overview");
+      expect(sysJson.output.length).toBeGreaterThan(10);
+    } finally {
+      await rpc.stop();
+      db.close();
+    }
   });
 });

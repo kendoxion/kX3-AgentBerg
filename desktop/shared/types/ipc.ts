@@ -455,6 +455,11 @@ export interface Kx3DesktopApi {
       cb: (p: { jobId: string; status: string; progressPct: number; message: string; error?: string }) => void,
     ) => () => void;
   };
+  ascii: {
+    get: () => Promise<import("./ascii").CustomAsciiArt | null>;
+    save: (art: import("./ascii").CustomAsciiArt) => Promise<{ ok: boolean; art?: import("./ascii").CustomAsciiArt; error?: string }>;
+    clear: () => Promise<{ ok: boolean }>;
+  };
 }
 
 declare global {

@@ -976,6 +976,34 @@ export function registerIpcHandlers(svc: IpcServices): void {
     svc.media.listGenerated(workspaceDir ?? svc.paths.workspace),
   );
 
+  // ---- Custom Image-to-ASCII Art (shared live between Desktop Landing & kx3 CLI TUI) ----
+  const customAsciiFile = path.join(svc.paths.userData, "custom-ascii.json");
+  ipcMain.handle("ascii:get", () => {
+    try {
+      if (!fs.existsSync(customAsciiFile)) return null;
+      return JSON.parse(fs.readFileSync(customAsciiFile, "utf8")) as import("../../shared/types/ascii").CustomAsciiArt;
+    } catch {
+      return null;
+    }
+  });
+  ipcMain.handle("ascii:save", (_, art: import("../../shared/types/ascii").CustomAsciiArt) => {
+    try {
+      fs.mkdirSync(svc.paths.userData, { recursive: true });
+      fs.writeFileSync(customAsciiFile, JSON.stringify(art), "utf8");
+      return { ok: true, art };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("ascii:clear", () => {
+    try {
+      if (fs.existsSync(customAsciiFile)) fs.unlinkSync(customAsciiFile);
+    } catch {
+      /* ignore */
+    }
+    return { ok: true };
+  });
+
   // Expose app path helper cleanly
   void app.getVersion();
   void DEFAULT_GOD_MODE_MODEL;

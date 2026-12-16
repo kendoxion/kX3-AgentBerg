@@ -1,8 +1,10 @@
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
+import type { CustomAsciiArt } from "@shared/types/ascii";
 import { PATRICK_ASCII_ROWS, PATRICK_COLOR_ROWS, PATRICK_COLS, PATRICK_ROWS } from "./patrickJaneAsciiData";
 
 interface Props {
   reducedMotion?: boolean;
+  customArt?: CustomAsciiArt | null;
   className?: string;
 }
 
@@ -14,28 +16,52 @@ interface ParsedCell {
   baseHex: string;
 }
 
-const PARSED_GRID: ParsedCell[][] = PATRICK_ASCII_ROWS.map((row, y) => {
-  const cRow = PATRICK_COLOR_ROWS[y] ?? "";
-  const cells: ParsedCell[] = [];
-  for (let x = 0; x < PATRICK_COLS; x++) {
-    const ch = row[x] ?? " ";
-    const h = cRow.slice(x * 3, x * 3 + 3);
-    const r = h.length === 3 ? parseInt(h[0], 16) * 17 : 0;
-    const g = h.length === 3 ? parseInt(h[1], 16) * 17 : 0;
-    const b = h.length === 3 ? parseInt(h[2], 16) * 17 : 0;
-    cells.push({ ch, r, g, b, baseHex: `rgb(${r},${g},${b})` });
+function parseAsciiGrid(asciiRows: readonly string[], colorRows: readonly string[], cols: number, rows: number): ParsedCell[][] {
+  const grid: ParsedCell[][] = [];
+  for (let y = 0; y < rows; y++) {
+    const row = asciiRows[y] ?? "";
+    const cRow = colorRows[y] ?? "";
+    const cells: ParsedCell[] = [];
+    for (let x = 0; x < cols; x++) {
+      const ch = row[x] ?? " ";
+      const h = cRow.slice(x * 3, x * 3 + 3);
+      const r = h.length === 3 ? parseInt(h[0], 16) * 17 : 0;
+      const g = h.length === 3 ? parseInt(h[1], 16) * 17 : 0;
+      const b = h.length === 3 ? parseInt(h[2], 16) * 17 : 0;
+      cells.push({ ch, r, g, b, baseHex: `rgb(${r},${g},${b})` });
+    }
+    grid.push(cells);
   }
-  return cells;
-});
+  return grid;
+}
 
+const DEFAULT_PATRICK_GRID = parseAsciiGrid(PATRICK_ASCII_ROWS, PATRICK_COLOR_ROWS, PATRICK_COLS, PATRICK_ROWS);
 const STEAM_GLYPHS = ["~", "(", ")", "`", "."];
 
 /**
- * High-resolution 60fps truecolor ASCII portrait of Patrick Jane (The Mentalist)
- * with subtle cursor-reactive specular lighting and rising teacup steam wisps.
+ * High-resolution 60fps truecolor ASCII canvas renderer:
+ * Renders Patrick Jane (The Mentalist) by default OR any user-uploaded/pasted custom image
+ * converted to compact truecolor ASCII, with cursor-reactive specular lighting.
  */
-export const PatrickJaneAsciiCanvas: React.FC<Props> = ({ reducedMotion = false, className }) => {
+export const PatrickJaneAsciiCanvas: React.FC<Props> = ({ reducedMotion = false, customArt = null, className }) => {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+
+  const activeData = useMemo(() => {
+    if (customArt && customArt.asciiRows.length > 0 && customArt.cols > 0 && customArt.rows > 0) {
+      return {
+        isCustom: true,
+        cols: customArt.cols,
+        rows: customArt.rows,
+        grid: parseAsciiGrid(customArt.asciiRows, customArt.colorRows, customArt.cols, customArt.rows),
+      };
+    }
+    return {
+      isCustom: false,
+      cols: PATRICK_COLS,
+      rows: PATRICK_ROWS,
+      grid: DEFAULT_PATRICK_GRID,
+    };
+  }, [customArt]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -43,12 +69,13 @@ export const PatrickJaneAsciiCanvas: React.FC<Props> = ({ reducedMotion = false,
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const { cols, rows, grid, isCustom } = activeData;
     const cellW = 6.4;
     const cellH = 9.4;
     const padX = 12;
     const padY = 8;
-    const cssW = Math.ceil(PATRICK_COLS * cellW + padX * 2);
-    const cssH = Math.ceil(PATRICK_ROWS * cellH + padY * 2);
+    const cssW = Math.ceil(cols * cellW + padX * 2);
+    const cssH = Math.ceil(rows * cellH + padY * 2);
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
     canvas.width = Math.round(cssW * dpr);
@@ -93,9 +120,8 @@ export const PatrickJaneAsciiCanvas: React.FC<Props> = ({ reducedMotion = false,
 
       ctx.clearRect(0, 0, cssW, cssH);
 
-      // Subtle atmospheric iridescent rim behind portrait following cursor
-      const gx = padX + curX * (PATRICK_COLS * cellW);
-      const gy = padY + curY * (PATRICK_ROWS * cellH);
+      const gx = padX + curX * (cols * cellW);
+      const gy = padY + curY * (rows * cellH);
       const halo = ctx.createRadialGradient(gx, gy, 10, gx, gy, cssW * 0.42);
       halo.addColorStop(0, "rgba(236, 72, 153, 0.10)");
       halo.addColorStop(0.45, "rgba(168, 85, 247, 0.055)");
@@ -106,14 +132,14 @@ export const PatrickJaneAsciiCanvas: React.FC<Props> = ({ reducedMotion = false,
       ctx.font = `600 9.6px "JetBrains Mono", Consolas, monospace`;
       ctx.textBaseline = "top";
 
-      const lightCol = curX * PATRICK_COLS;
-      const lightRow = curY * PATRICK_ROWS;
+      const lightCol = curX * cols;
+      const lightRow = curY * rows;
       const breath = reducedMotion ? 1 : 0.97 + 0.04 * Math.sin(t * 1.4);
 
-      for (let y = 0; y < PATRICK_ROWS; y++) {
-        const rowCells = PARSED_GRID[y];
+      for (let y = 0; y < rows; y++) {
+        const rowCells = grid[y];
         const py = padY + y * cellH;
-        for (let x = 0; x < PATRICK_COLS; x++) {
+        for (let x = 0; x < cols; x++) {
           const cell = rowCells[x];
           if (cell.ch === " ") continue;
 
@@ -134,8 +160,8 @@ export const PatrickJaneAsciiCanvas: React.FC<Props> = ({ reducedMotion = false,
         }
       }
 
-      // Delicate living ASCII steam wisps drifting gently above Patrick Jane's porcelain teacup
-      if (!reducedMotion) {
+      // Delicate living ASCII steam wisps above Patrick Jane's teacup (default portrait only)
+      if (!isCustom && !reducedMotion) {
         const cupBaseCol = 21;
         const cupTopRow = 28;
         for (let i = 0; i < 6; i++) {
@@ -162,12 +188,12 @@ export const PatrickJaneAsciiCanvas: React.FC<Props> = ({ reducedMotion = false,
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerdown", onPointerDown);
     };
-  }, [reducedMotion]);
+  }, [reducedMotion, activeData]);
 
   return (
     <canvas
       ref={canvasRef}
-      aria-label="Patrick Jane ASCII"
+      aria-label={activeData.isCustom ? customArt?.name || "Custom ASCII" : "Patrick Jane ASCII"}
       className={`block max-w-full select-none ${className ?? ""}`}
     />
   );
