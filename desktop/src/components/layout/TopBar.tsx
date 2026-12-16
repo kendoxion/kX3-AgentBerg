@@ -100,7 +100,7 @@ export const TopBar: React.FC = () => {
 
   return (
     <header
-      className="kx-iridescent-bar drag-region flex h-[38px] shrink-0 select-none items-center justify-between gap-2 px-2.5"
+      className="kx-iridescent-bar drag-region flex h-[34px] shrink-0 select-none items-center justify-between gap-2 px-2"
       style={{
         background: "var(--kx-bg)",
         borderBottom: "1px solid var(--kx-hairline)",
@@ -142,14 +142,14 @@ export const TopBar: React.FC = () => {
         </button>
 
         {/* Minimal Mode Switcher (Code / Tasks / Hooks — Heroes stays cleanly in Sidebar) */}
-        <div className="ml-1 hidden items-center gap-0.5 rounded-full border border-white/[0.10] bg-black/35 p-0.5 md:flex">
+        <div className="ml-1 hidden items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/35 p-0.5 md:flex">
           {modeTabs.map((tab) => {
             const active = activeView === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => void navigate(tab.id)}
-                className={`flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition ${
+                className={`flex h-[20px] items-center gap-1 rounded-full px-2 text-[10.5px] font-medium transition ${
                   active
                     ? "kx-glass-btn-active"
                     : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-white"
@@ -189,24 +189,24 @@ export const TopBar: React.FC = () => {
         </div>
       </div>
 
-      {/* Right: Liquid Glass Action Controls */}
-      <div className="no-drag flex shrink-0 items-center gap-1.5">
+      {/* Right: Compact Liquid Glass Controls */}
+      <div className="no-drag flex shrink-0 items-center gap-1">
         <button
           onClick={() => setCommandPaletteOpen(true)}
-          className="kx-glass-btn flex h-6.5 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] text-[var(--kx-text-muted)] hover:text-white"
+          className="kx-glass-btn flex h-[22px] shrink-0 items-center gap-1 rounded-full px-2 text-[10.5px] text-[var(--kx-text-muted)] hover:text-white"
           title="Ctrl+K"
         >
-          <Search size={11} />
+          <Search size={10} />
           <span className="hidden xl:inline">Ctrl+K</span>
         </button>
 
         {canUndo && (
           <button
             onClick={() => void runUndoAction()}
-            className="kx-glass-icon h-6.5 w-6.5 text-pink-200"
+            className="kx-glass-icon h-[22px] w-[22px] text-pink-200"
             title="Ctrl+Z"
           >
-            <RotateCcw size={11} />
+            <RotateCcw size={10} />
           </button>
         )}
 
@@ -217,31 +217,31 @@ export const TopBar: React.FC = () => {
               if (!res.ok && res.error) showToast(res.error);
             })
           }
-          className="kx-glass-btn-active flex h-6.5 items-center gap-1 rounded-full px-2.5 text-[10.5px] font-semibold"
+          className="kx-glass-btn-active flex h-[22px] items-center gap-1 rounded-full px-2 text-[10.5px] font-semibold"
           title="kx3 CLI"
         >
-          <Terminal size={11} />
+          <Terminal size={10} />
           <span className="hidden lg:inline">CLI</span>
         </button>
 
         {/* Quick Built-in VPN Status Pill */}
         <button
           onClick={() => void toggleVpnQuick()}
-          className={`flex h-6.5 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium ${
+          className={`flex h-[22px] items-center gap-1 rounded-full px-2 text-[10.5px] font-medium ${
             vpnStatus?.connected
               ? "kx-glass-btn-active text-emerald-200"
               : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
           }`}
           title={vpnStatus?.connected ? `VPN: ${vpnStatus.activeNodeName}` : "VPN"}
         >
-          <Shield size={11} />
+          <Shield size={10} />
           <span className="hidden lg:inline">{vpnStatus?.connected ? vpnStatus.activeNodeName?.slice(0, 14) || "VPN" : "VPN"}</span>
         </button>
 
         {settings?.ui.showBackendStatus && (
           <button
             onClick={() => void navigate("settings")}
-            className="kx-glass-btn flex h-6.5 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium text-white"
+            className="kx-glass-btn flex h-[22px] items-center gap-1 rounded-full px-2 text-[10.5px] font-medium text-white"
           >
             <span
               className="h-1.5 w-1.5 rounded-full"
@@ -259,14 +259,14 @@ export const TopBar: React.FC = () => {
         )}
 
         {/* Workbench Inspector Toggles */}
-        <div className="mx-0.5 hidden items-center gap-0.5 rounded-full border border-white/[0.10] bg-black/35 p-0.5 md:flex">
+        <div className="mx-0.5 hidden items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/35 p-0.5 md:flex">
           {workbenchButtons.map((b) => {
             const active = workbenchOpen && workbenchTab === b.id;
             return (
               <button
                 key={b.id}
                 onClick={() => (active ? setWorkbenchOpen(false) : setWorkbenchTab(b.id))}
-                className={`flex h-5.5 items-center gap-1 rounded-full px-2 text-[11px] transition ${
+                className={`flex h-[18px] items-center gap-1 rounded-full px-1.5 text-[10.5px] transition ${
                   active
                     ? "kx-glass-btn-active"
                     : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-white"

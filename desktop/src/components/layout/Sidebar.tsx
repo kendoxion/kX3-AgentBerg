@@ -133,14 +133,14 @@ export const Sidebar: React.FC = () => {
 
   const renderStatusBadge = (chatId: string) => {
     if (pendingApprovals.some((a) => a.chatId === chatId)) {
-      return <span className="h-2 w-2 shrink-0 animate-pulse rounded-full bg-amber-400" title="Awaiting approval" />;
+      return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-white" title="Awaiting approval" />;
     }
     if (streamingDrafts[chatId]) {
-      return <Loader2 size={11} className="shrink-0 animate-spin text-[var(--kx-primary)]" />;
+      return <Loader2 size={10} className="shrink-0 animate-spin text-zinc-200" />;
     }
     if (completedChats[chatId]) {
       return (
-        <span className="shrink-0 rounded-full border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.2 text-[9.5px] font-medium text-emerald-300">
+        <span className="shrink-0 rounded-full border border-white/20 bg-white/[0.08] px-1.5 py-0.2 text-[9px] font-medium text-zinc-200">
           {locale === "en" ? "Done" : "Готово"}
         </span>
       );
@@ -160,63 +160,63 @@ export const Sidebar: React.FC = () => {
 
   return (
     <aside
-      className="relative flex h-full shrink-0 select-none flex-col"
+      className="relative flex h-full shrink-0 select-none flex-col text-zinc-200"
       style={{
         width: sidebarWidth,
-        background: "var(--kx-sidebar)",
-        borderRight: "1px solid var(--kx-hairline)",
+        background: "#0A0A0C",
+        borderRight: "1px solid rgba(255, 255, 255, 0.075)",
       }}
     >
-      {/* T3 Code Top Search & Quick Actions */}
-      <div className="space-y-1.5 p-2.5 pb-2">
-        <div className="flex items-center gap-1.5">
-          <div className="flex flex-1 items-center gap-1.5 rounded-lg border border-[var(--kx-hairline)] bg-black/25 px-2.5 py-1.5">
-            <Search size={12} className="shrink-0 text-[var(--kx-text-muted)]" />
+      {/* Monochrome Top Search & Compact Actions */}
+      <div className="p-2 pb-1.5">
+        <div className="flex items-center gap-1">
+          <div className="flex h-[26px] flex-1 items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.03] px-2">
+            <Search size={11} className="shrink-0 text-zinc-500" />
             <input
               value={sessionFilter}
               onChange={(e) => setSessionFilter(e.target.value)}
               placeholder={locale === "en" ? "Search" : "Поиск…"}
-              className="w-full bg-transparent text-[12px] text-[var(--kx-text)] outline-none placeholder:text-[var(--kx-text-muted)]/60"
+              className="w-full bg-transparent text-[11.5px] text-zinc-100 outline-none placeholder:text-zinc-500"
             />
           </div>
           <button
             onClick={() => void openProjectDirectory()}
-            className="kx-glass-icon h-7.5 w-7.5 shrink-0 text-[var(--kx-text-muted)] hover:text-white"
+            className="kx-mono-btn flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg"
             title={t(locale, "openFolder")}
           >
-            <FolderPlus size={13} />
+            <FolderPlus size={12} />
           </button>
           <button
             onClick={() => void startNewChat(null)}
-            className="kx-glass-btn-active flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-[10px]"
+            className="kx-mono-btn-active flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg"
             title="Ctrl+N"
           >
-            <MessageSquarePlus size={13} />
+            <MessageSquarePlus size={12} />
           </button>
         </div>
       </div>
 
-      {/* Collapsible Workspace Panel (keeps Heroes & adds Servers) */}
-      <div className="border-b border-[var(--kx-hairline)] px-2 pb-2">
+      {/* Collapsible Monochrome Workspace Panel (keeps Heroes & Servers) */}
+      <div className="border-b border-white/[0.07] px-2 pb-1.5">
         <button
           onClick={() => setNavCollapsed((v) => !v)}
-          className="mb-1 flex w-full items-center justify-between px-1.5 py-0.5 text-[10.5px] font-medium uppercase tracking-wider text-[var(--kx-text-muted)]/75 hover:text-[var(--kx-text)]"
+          className="mb-1 flex w-full items-center justify-between px-1 py-0.5 text-[10px] font-medium uppercase tracking-wider text-zinc-500 hover:text-zinc-200"
         >
           <span>{locale === "en" ? "Workspace" : "Панель"}</span>
-          {navCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+          {navCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />}
         </button>
         {!navCollapsed && (
-          <nav className="grid grid-cols-2 gap-0.5">
+          <nav className="grid grid-cols-2 gap-1">
             {navItems.map((item) => {
               const active = activeView === item.id;
               return (
                 <button
                   key={item.id}
                   onClick={() => void navigate(item.id)}
-                  className={`flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-[11.5px] transition ${
+                  className={`flex h-[26px] items-center justify-between gap-1 rounded-lg px-2 text-[11px] transition ${
                     active
-                      ? "kx-glass-btn-active font-medium text-white"
-                      : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
+                      ? "kx-mono-btn-active font-medium text-white"
+                      : "text-zinc-400 hover:bg-white/[0.05] hover:text-zinc-100"
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5 truncate">
@@ -224,7 +224,7 @@ export const Sidebar: React.FC = () => {
                     <span className="truncate">{item.label}</span>
                   </span>
                   {item.badge != null && (
-                    <span className="rounded bg-white/[0.06] px-1 font-mono text-[9.5px] text-[var(--kx-text-muted)]">
+                    <span className="rounded bg-white/[0.07] px-1 font-mono text-[9px] text-zinc-400">
                       {item.badge}
                     </span>
                   )}
@@ -235,13 +235,13 @@ export const Sidebar: React.FC = () => {
         )}
       </div>
 
-      {/* Grouping + Filter Bar */}
-      <div className="flex items-center justify-between px-3 pb-1 pt-2">
+      {/* Monochrome Grouping + Filter Bar */}
+      <div className="flex items-center justify-between px-2.5 pb-1 pt-1.5">
         <button
           onClick={toggleGrouping}
-          className="flex items-center gap-1 rounded-md px-1 py-0.5 text-[11px] font-medium text-[var(--kx-text-muted)] transition hover:text-[var(--kx-text)]"
+          className="flex items-center gap-1 rounded-md px-1 py-0.5 text-[10.5px] font-medium text-zinc-400 transition hover:text-zinc-100"
         >
-          {groupByProject ? <FolderKanban size={11} className="text-[var(--kx-primary)]" /> : <Clock size={11} className="text-[var(--kx-primary)]" />}
+          {groupByProject ? <FolderKanban size={11} className="text-zinc-300" /> : <Clock size={11} className="text-zinc-300" />}
           <span>{groupByProject ? (locale === "en" ? "Projects" : "Проекты") : locale === "en" ? "Recent" : "Недавние"}</span>
         </button>
 
@@ -249,18 +249,18 @@ export const Sidebar: React.FC = () => {
           {(
             [
               { id: "active", icon: null, title: "Active" },
-              { id: "incognito", icon: <EyeOff size={11} />, title: t(locale, "incognito") },
-              { id: "archived", icon: <Archive size={11} />, title: t(locale, "archive") },
-              { id: "trashed", icon: <Trash2 size={11} />, title: t(locale, "trash") },
+              { id: "incognito", icon: <EyeOff size={10} />, title: t(locale, "incognito") },
+              { id: "archived", icon: <Archive size={10} />, title: t(locale, "archive") },
+              { id: "trashed", icon: <Trash2 size={10} />, title: t(locale, "trash") },
             ] as Array<{ id: ChatListFilter; icon: React.ReactNode; title: string }>
           ).map((f) => (
             <button
               key={f.id}
               onClick={() => void setChatFilter(f.id)}
-              className={`rounded px-1.5 py-0.5 text-[10px] transition ${
+              className={`rounded-md px-1.5 py-0.5 text-[10px] transition ${
                 chatFilter === f.id
-                  ? "bg-[var(--kx-surface-high)] text-[var(--kx-primary)]"
-                  : "text-[var(--kx-text-muted)]/60 hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
+                  ? "kx-mono-btn-active text-white"
+                  : "text-zinc-500 hover:bg-white/[0.05] hover:text-zinc-200"
               }`}
               title={f.title}
             >
@@ -270,7 +270,7 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* Scrollable Threads List */}
+      {/* Scrollable Monochrome Threads List */}
       <div className="flex-1 overflow-y-auto px-2 pb-2">
         {groupByProject ? (
           <>
@@ -281,14 +281,14 @@ export const Sidebar: React.FC = () => {
                 if (query && folderChats.length === 0 && !folder.name.toLowerCase().includes(query)) return null;
                 return (
                   <div key={folder.id}>
-                    <div className="group flex items-center justify-between rounded-md px-1.5 py-1 text-[12px] text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]">
+                    <div className="group flex items-center justify-between rounded-md px-1.5 py-0.5 text-[11.5px] text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100">
                       <button
                         onClick={() => setCollapsedFolders((prev) => ({ ...prev, [folder.id]: !prev[folder.id] }))}
                         className="flex min-w-0 flex-1 items-center gap-1.5 text-left"
                         title={folder.workspacePath ?? folder.name}
                       >
-                        {collapsed ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                        <Folder size={12} className="shrink-0 text-[var(--kx-primary)]/85" />
+                        {collapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+                        <Folder size={11} className="shrink-0 text-zinc-400" />
                         <span className="truncate font-medium">{folder.name}</span>
                       </button>
                       <div className="flex items-center gap-0.5 opacity-0 transition group-hover:opacity-100">
@@ -297,43 +297,43 @@ export const Sidebar: React.FC = () => {
                           className="rounded p-0.5 hover:bg-white/[0.08]"
                           title="Relocate workspace folder"
                         >
-                          <FolderPlus size={11} />
+                          <FolderPlus size={10} />
                         </button>
                         <button
                           onClick={() => void startNewChat(folder.id)}
                           className="rounded p-0.5 hover:bg-white/[0.08]"
                           title="New thread in project"
                         >
-                          <MessageSquarePlus size={11} />
+                          <MessageSquarePlus size={10} />
                         </button>
                       </div>
                     </div>
 
                     {!collapsed && (
-                      <div className="ml-3 space-y-0.5 border-l border-[var(--kx-hairline)] pl-2">
+                      <div className="ml-2.5 space-y-0.5 border-l border-white/[0.07] pl-2">
                         {folderChats.map((chat) => {
                           const active = activeView === "chat" && activeChatId === chat.id;
                           return (
                             <div
                               key={chat.id}
-                              className={`group rounded-xl px-2.5 py-1.5 transition ${
+                              className={`group rounded-lg px-2 py-1 transition ${
                                 active
-                                  ? "kx-glass-btn-active text-white"
-                                  : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
+                                  ? "kx-mono-btn-active text-white"
+                                  : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5">
                                 <button
                                   onClick={() => void navigate("chat", chat.id)}
-                                  className="min-w-0 flex-1 truncate text-left text-[12px] font-medium"
+                                  className="min-w-0 flex-1 truncate text-left text-[11.5px] font-medium"
                                 >
                                   {chat.title}
                                 </button>
                                 {renderStatusBadge(chat.id)}
-                                <span className="shrink-0 font-mono text-[10px] opacity-50">{relativeTime(chat.updatedAt)}</span>
+                                <span className="shrink-0 font-mono text-[9.5px] text-zinc-500">{relativeTime(chat.updatedAt)}</span>
                               </div>
                               {folder.gitBranch && (
-                                <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-[var(--kx-text-muted)]/60">
+                                <div className="mt-0.5 flex items-center gap-1 font-mono text-[9.5px] text-zinc-500">
                                   <GitBranch size={9} />
                                   <span className="truncate">{folder.gitBranch}</span>
                                 </div>
@@ -349,8 +349,8 @@ export const Sidebar: React.FC = () => {
             </div>
 
             {standaloneChats.length > 0 && (
-              <div className="mt-3">
-                <div className="px-2 py-1 text-[10.5px] font-medium text-[var(--kx-text-muted)]/65">
+              <div className="mt-2.5">
+                <div className="px-2 py-0.5 text-[10px] font-medium text-zinc-500">
                   {locale === "en" ? "No project" : "Без проекта"}
                 </div>
                 <div className="space-y-0.5">
@@ -359,10 +359,10 @@ export const Sidebar: React.FC = () => {
                     return (
                       <div
                         key={chat.id}
-                        className={`group flex items-center justify-between gap-1 rounded-xl px-2.5 py-1.5 text-[12px] transition ${
+                        className={`group flex items-center justify-between gap-1 rounded-lg px-2 py-1 text-[11.5px] transition ${
                           active
-                            ? "kx-glass-btn-active text-white"
-                            : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
+                            ? "kx-mono-btn-active text-white"
+                            : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
                         }`}
                       >
                         <button onClick={() => void navigate("chat", chat.id)} className="min-w-0 flex-1 truncate text-left">
@@ -376,7 +376,7 @@ export const Sidebar: React.FC = () => {
                               className="rounded p-0.5 opacity-70 hover:bg-white/10"
                               title="Restore"
                             >
-                              <RotateCcw size={11} />
+                              <RotateCcw size={10} />
                             </button>
                           ) : (
                             <button
@@ -384,10 +384,10 @@ export const Sidebar: React.FC = () => {
                               className="rounded p-0.5 opacity-0 transition hover:bg-white/10 group-hover:opacity-70 hover:!opacity-100"
                               title="Trash"
                             >
-                              <Trash2 size={11} />
+                              <Trash2 size={10} />
                             </button>
                           )}
-                          <span className="font-mono text-[10px] opacity-45">{relativeTime(chat.updatedAt)}</span>
+                          <span className="font-mono text-[9.5px] text-zinc-500">{relativeTime(chat.updatedAt)}</span>
                         </div>
                       </div>
                     );
@@ -404,21 +404,21 @@ export const Sidebar: React.FC = () => {
               return (
                 <div
                   key={chat.id}
-                  className={`group rounded-xl px-2.5 py-1.5 transition ${
+                  className={`group rounded-lg px-2 py-1 transition ${
                     active
-                      ? "kx-glass-btn-active text-white"
-                      : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
+                      ? "kx-mono-btn-active text-white"
+                      : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
-                    <button onClick={() => void navigate("chat", chat.id)} className="min-w-0 flex-1 truncate text-left text-[12px] font-medium">
+                    <button onClick={() => void navigate("chat", chat.id)} className="min-w-0 flex-1 truncate text-left text-[11.5px] font-medium">
                       {chat.title}
                     </button>
                     {renderStatusBadge(chat.id)}
-                    <span className="font-mono text-[10px] opacity-50">{relativeTime(chat.updatedAt)}</span>
+                    <span className="font-mono text-[9.5px] text-zinc-500">{relativeTime(chat.updatedAt)}</span>
                   </div>
                   {folder && (
-                    <div className="mt-0.5 flex items-center gap-1 font-mono text-[10px] text-[var(--kx-text-muted)]/60">
+                    <div className="mt-0.5 flex items-center gap-1 font-mono text-[9.5px] text-zinc-500">
                       <span className="truncate">{folder.name}</span>
                       {folder.gitBranch && <span>· {folder.gitBranch}</span>}
                     </div>
@@ -430,14 +430,14 @@ export const Sidebar: React.FC = () => {
         )}
       </div>
 
-      {/* T3 Code Sticky Working / Settled Section */}
-      <div className="border-t border-[var(--kx-hairline)] px-2.5 py-2 text-[11px]">
-        <div className="flex items-center justify-between text-[var(--kx-text-muted)]">
+      {/* Monochrome Sticky Working / Settled Section */}
+      <div className="border-t border-white/[0.07] px-2.5 py-1.5 text-[10.5px]">
+        <div className="flex items-center justify-between text-zinc-500">
           <span className="font-medium">Working</span>
-          <span className="font-mono text-[10.5px]">{workingChats.length}</span>
+          <span className="font-mono text-[10px]">{workingChats.length}</span>
         </div>
         {workingChats.length > 0 && (
-          <div className="mt-1.5 space-y-1">
+          <div className="mt-1 space-y-1">
             {workingChats.slice(0, 3).map((wc) => {
               const draft = streamingDrafts[wc.id];
               const folder = folders.find((f) => f.id === wc.folderId);
@@ -446,16 +446,16 @@ export const Sidebar: React.FC = () => {
                 <button
                   key={wc.id}
                   onClick={() => void navigate("chat", wc.id)}
-                  className="w-full rounded-lg border border-[var(--kx-hairline)] bg-[var(--kx-surface)] px-2.5 py-1.5 text-left transition hover:border-[var(--kx-primary)]/45"
+                  className="kx-mono-btn w-full rounded-lg px-2 py-1 text-left"
                 >
-                  <div className="flex items-center justify-between text-[10px] text-[var(--kx-text-muted)]">
+                  <div className="flex items-center justify-between text-[9.5px] text-zinc-400">
                     <span className="truncate">{folder?.name ?? "session"}</span>
-                    <span className="flex items-center gap-1 font-mono text-[var(--kx-primary)]">
+                    <span className="flex items-center gap-1 font-mono text-zinc-200">
                       <Loader2 size={9} className="animate-spin" />
                       {secs}s
                     </span>
                   </div>
-                  <div className="mt-0.5 truncate text-[11.5px] font-medium text-[var(--kx-text)]">{wc.title}</div>
+                  <div className="mt-0.5 truncate text-[11px] font-medium text-zinc-100">{wc.title}</div>
                 </button>
               );
             })}
@@ -463,81 +463,78 @@ export const Sidebar: React.FC = () => {
         )}
         <button
           onClick={() => setSettledCollapsed((v) => !v)}
-          className="mt-1.5 flex w-full items-center justify-between text-[var(--kx-text-muted)]/75 hover:text-[var(--kx-text)]"
+          className="mt-1 flex w-full items-center justify-between text-zinc-500 hover:text-zinc-200"
         >
           <span>Settled</span>
-          <span className="flex items-center gap-0.5 font-mono text-[10.5px]">
+          <span className="flex items-center gap-0.5 font-mono text-[10px]">
             {settledCount}
-            {settledCollapsed ? <ChevronRight size={11} /> : <ChevronDown size={11} />}
+            {settledCollapsed ? <ChevronRight size={10} /> : <ChevronDown size={10} />}
           </span>
         </button>
       </div>
 
-      {/* Preserved Dota Tier Progression Bar + T3 Bottom Utility Dock */}
-      <div className="space-y-1.5 border-t border-[var(--kx-hairline)] p-2">
+      {/* Preserved Dota Tier Progression Bar + Monochrome Utility Dock */}
+      <div className="space-y-1.5 border-t border-white/[0.07] p-2">
         <button
           onClick={() => setDotaProfileOpen(true)}
-          className="flex w-full items-center gap-2 rounded-lg border border-[var(--kx-hairline)] bg-white/[0.02] px-2 py-1.5 text-left transition hover:border-[var(--kx-primary)]/35 hover:bg-white/[0.045]"
+          className="kx-mono-btn flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left"
         >
           <img
             src={`./assets/heroes/${profile.tier.iconFile}`}
             alt={profile.tier.nameEn}
-            className="h-5.5 w-5.5 shrink-0 object-contain"
+            className="h-5 w-5 shrink-0 object-contain grayscale-[25%]"
           />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between text-[10.5px]">
-              <span className="font-semibold" style={{ color: profile.tier.accentHex }}>
+            <div className="flex items-center justify-between text-[10px]">
+              <span className="font-semibold text-zinc-100">
                 {locale === "en" ? profile.tier.nameEn : profile.tier.nameRu} · Lv.{profile.level}
               </span>
-              <span className="font-mono text-[9.5px] text-[var(--kx-text-muted)]">
+              <span className="font-mono text-[9px] text-zinc-400">
                 {profile.totalXp.toLocaleString()} XP
               </span>
             </div>
             <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full transition-all duration-300"
-                style={{
-                  width: `${Math.round(profile.progressFraction * 100)}%`,
-                  background: `linear-gradient(90deg, ${profile.tier.accentHex}, ${profile.tier.secondaryHex})`,
-                }}
+                className="h-full rounded-full bg-gradient-to-r from-zinc-400 to-white transition-all duration-300"
+                style={{ width: `${Math.round(profile.progressFraction * 100)}%` }}
               />
             </div>
           </div>
         </button>
 
-        {/* Sleek Utility Icon Bar */}
-        <div className="flex items-center justify-between px-1">
+        {/* Compact Monochrome Utility Bar */}
+        <div className="flex items-center justify-between px-0.5">
           <div className="flex items-center gap-1">
             <button
               onClick={() => void navigate("settings")}
-              className={`h-7 w-7 ${
-                activeView === "settings" ? "kx-glass-btn-active flex items-center justify-center rounded-[10px]" : "kx-glass-icon text-[var(--kx-text-muted)] hover:text-white"
+              className={`flex h-[24px] w-[24px] items-center justify-center rounded-md ${
+                activeView === "settings" ? "kx-mono-btn-active" : "kx-mono-btn"
               }`}
               title={t(locale, "settings")}
             >
-              <Settings size={13} />
+              <Settings size={12} />
             </button>
             <button
               onClick={() => setUsageModalOpen(true)}
-              className="kx-glass-icon h-7 w-7 text-[var(--kx-text-muted)] hover:text-white"
+              className="kx-mono-btn flex h-[24px] w-[24px] items-center justify-center rounded-md"
               title="Usage"
             >
-              <Gauge size={13} />
+              <Gauge size={12} />
             </button>
             <button
               onClick={() => setShortcutsModalOpen(true)}
-              className="kx-glass-icon h-7 w-7 text-[var(--kx-text-muted)] hover:text-white"
+              className="kx-mono-btn flex h-[24px] w-[24px] items-center justify-center rounded-md"
               title="Ctrl+/"
             >
-              <Keyboard size={13} />
+              <Keyboard size={12} />
             </button>
           </div>
           <button
             onClick={() => void startNewChat(null)}
-            className="kx-glass-btn-active flex h-7 w-7 items-center justify-center rounded-full"
+            className="kx-mono-btn-active flex h-[24px] w-[24px] items-center justify-center rounded-full"
             title="Ctrl+N"
           >
-            <MessageSquarePlus size={12} />
+            <MessageSquarePlus size={11} />
           </button>
         </div>
       </div>
@@ -545,7 +542,7 @@ export const Sidebar: React.FC = () => {
       {/* Right drag-resize handle */}
       <div
         onMouseDown={startResize}
-        className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-[var(--kx-primary)]/40"
+        className="absolute right-0 top-0 h-full w-1 cursor-col-resize hover:bg-white/25"
       />
     </aside>
   );

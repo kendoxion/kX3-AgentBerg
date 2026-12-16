@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { Check, Layers, Search, Wand2, X } from "lucide-react";
 import type { OrchestratorModelTarget, OrchestratorStrategy } from "@shared/types/harness";
 import type { AppSettings, ModelDescriptor } from "@shared/types/settings";
@@ -47,20 +47,6 @@ export const OrchestratorPopover: React.FC<{
 }) => {
   const [search, setSearch] = useState("");
   const [providerFilter, setProviderFilter] = useState<string>("all");
-  const [clampShiftX, setClampShiftX] = useState(0);
-  const popoverRef = useRef<HTMLDivElement>(null);
-
-  useLayoutEffect(() => {
-    const el = popoverRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const pad = 12;
-    if (rect.left < pad) {
-      setClampShiftX(Math.round(pad - rect.left));
-    } else if (rect.right > window.innerWidth - pad) {
-      setClampShiftX(Math.round(window.innerWidth - pad - rect.right));
-    }
-  }, []);
 
   const candidates = useMemo<CandidateModel[]>(() => {
     const out: CandidateModel[] = [];
@@ -150,11 +136,7 @@ export const OrchestratorPopover: React.FC<{
 
   return (
     <div
-      ref={popoverRef}
-      className="kx-glass-surface kx-iridescent-frame absolute bottom-full left-1/2 z-50 mb-2.5 w-[440px] max-w-[92vw] overflow-hidden rounded-[22px] p-3.5"
-      style={{
-        transform: `translateX(calc(-50% + ${clampShiftX}px))`,
-      }}
+      className="kx-glass-surface kx-iridescent-frame w-[420px] max-w-[92vw] overflow-hidden rounded-[20px] p-3"
       onPointerDown={(e) => e.stopPropagation()}
     >
       {/* Header */}

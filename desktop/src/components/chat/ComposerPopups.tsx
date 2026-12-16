@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Brain, Check, ExternalLink, FolderGit2, FolderOpen, FolderPlus, ShieldAlert, ShieldCheck, Sparkles, Star, Wrench, X } from "lucide-react";
 import { PERMISSION_MODES, type PermissionMode } from "@shared/types/claudeCode";
 import type { FolderEntity, ReasoningEffort } from "@shared/types/entities";
@@ -137,7 +137,7 @@ export const PermissionModePopover: React.FC<{
   onClose: () => void;
 }> = ({ mode, locale, onSelect, onClose }) => (
   <div
-    className="kx-glass-surface absolute bottom-full left-0 z-50 mb-2.5 w-[310px] overflow-hidden rounded-[20px] p-2.5"
+    className="kx-glass-surface w-[300px] overflow-hidden rounded-[18px] p-2.5"
     onPointerDown={(e) => e.stopPropagation()}
   >
     <div className="mb-1.5 flex items-center justify-between px-2 py-1">
@@ -191,7 +191,7 @@ export const ProjectFolderPopover: React.FC<{
   const isInAppData = Boolean(activeFolder?.workspacePath && /appdata[\\/]+roaming[\\/]+invokerkx3/i.test(activeFolder.workspacePath));
   return (
     <div
-      className="kx-glass-surface absolute bottom-full left-0 z-50 mb-2.5 w-[360px] overflow-hidden rounded-[20px] p-3"
+      className="kx-glass-surface w-[350px] overflow-hidden rounded-[18px] p-2.5"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between px-1">
@@ -314,6 +314,18 @@ export const ModelPickerPopover: React.FC<{
   const isFav = (pid: string, mid: string) => favorites.some((f) => f.providerId === pid && f.modelId === mid);
   const locale = settings.ui.locale;
 
+  // Auto-load models for active / configured providers on open so the picker is populated immediately
+  useEffect(() => {
+    for (const p of settings.providers) {
+      const hasList = (modelsByProvider[p.id]?.length ?? 0) > 0;
+      const isConfigured = Boolean(p.apiKey?.trim() || p.chatGptAuth?.accessToken || p.id === activeSelection?.providerId);
+      if (!hasList && isConfigured) {
+        onLoadProvider(p.id);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleRepair = async (pid: string, mid: string) => {
     const key = `${pid}:${mid}`;
     setFixingKey(key);
@@ -342,7 +354,7 @@ export const ModelPickerPopover: React.FC<{
 
   return (
     <div
-      className="kx-glass-surface kx-iridescent-frame absolute bottom-full left-0 z-50 mb-2.5 w-[490px] max-w-[92vw] overflow-hidden rounded-[22px] p-3.5"
+      className="kx-glass-surface kx-iridescent-frame w-[520px] max-w-[92vw] overflow-hidden rounded-[20px] p-3"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -462,7 +474,7 @@ export const ModelPickerPopover: React.FC<{
         ))}
       </div>
 
-      <div className="max-h-72 space-y-2.5 overflow-y-auto pr-1">
+      <div className="max-h-[380px] space-y-2 overflow-y-auto pr-1">
         {/* Pinned Favorites Section */}
         {favorites.length > 0 && policyFilter === "all" && providerFilter === "all" && taskFilter === "all" && (
           <div className="rounded-lg border border-[var(--kx-primary)]/20 bg-[var(--kx-primary)]/[0.04] p-1.5">

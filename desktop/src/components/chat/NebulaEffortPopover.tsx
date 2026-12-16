@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ChevronRight, Zap } from "lucide-react";
 import type { ReasoningEffort } from "@shared/types/entities";
 
@@ -47,7 +47,6 @@ export const NebulaEffortPopover: React.FC<{
 
   const [localIdx, setLocalIdx] = useState(propIdx);
   const [dragFraction, setDragFraction] = useState<number | null>(null);
-  const [clampShiftX, setClampShiftX] = useState(0);
 
   useEffect(() => {
     if (dragFraction === null) setLocalIdx(propIdx);
@@ -58,24 +57,10 @@ export const NebulaEffortPopover: React.FC<{
   const displayFraction =
     dragFraction !== null ? dragFraction : activeIdx / (NEBULA_EFFORT_STOPS.length - 1);
 
-  const popoverRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastEmittedIdxRef = useRef(propIdx);
   lastEmittedIdxRef.current = activeIdx;
-
-  // Keep popover anchored directly above the Effort button while clamping cleanly inside viewport edges
-  useLayoutEffect(() => {
-    const el = popoverRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const pad = 12;
-    if (rect.left < pad) {
-      setClampShiftX(Math.round(pad - rect.left));
-    } else if (rect.right > window.innerWidth - pad) {
-      setClampShiftX(Math.round(window.innerWidth - pad - rect.right));
-    }
-  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -160,11 +145,7 @@ export const NebulaEffortPopover: React.FC<{
 
   return (
     <div
-      ref={popoverRef}
-      className="kx-glass-surface kx-iridescent-frame absolute bottom-full left-1/2 z-50 mb-2.5 w-[312px] select-none rounded-[22px] p-3.5"
-      style={{
-        transform: `translateX(calc(-50% + ${clampShiftX}px))`,
-      }}
+      className="kx-glass-surface kx-iridescent-frame w-[296px] select-none rounded-[20px] p-3"
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();

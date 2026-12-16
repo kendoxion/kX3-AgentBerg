@@ -155,12 +155,12 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-1 rounded-full border border-white/[0.10] bg-black/35 p-1 text-[10.5px] backdrop-blur-md">
+          <div className="flex flex-wrap items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/35 p-0.5 text-[10px] backdrop-blur-md">
             {SCENE_PRESETS.map((sc) => (
               <button
                 key={sc.id}
                 onClick={() => void saveSettings({ ...settings, ui: { ...settings.ui, landing3dPreset: sc.id } })}
-                className={`rounded-full px-2.5 py-1 font-medium transition ${
+                className={`h-[22px] rounded-full px-2 font-medium transition ${
                   preset3d === sc.id
                     ? "kx-glass-btn-active"
                     : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-white"
@@ -171,21 +171,21 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
             ))}
             <button
               onClick={() => void openProjectDirectory()}
-              className="kx-glass-btn ml-0.5 flex items-center gap-1.5 rounded-full px-2.5 py-1 text-white"
+              className="kx-glass-btn ml-0.5 flex h-[22px] items-center gap-1 rounded-full px-2 text-white"
             >
-              <FolderPlus size={11} className="text-pink-300" />
+              <FolderPlus size={10} className="text-pink-300" />
               <span>{locale === "en" ? "Folder" : "Папка"}</span>
             </button>
           </div>
         </div>
 
-        {/* Tactile Liquid Glass Quick Action Tiles (Clean Icon + Label Only) */}
-        <div className="grid w-full grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+        {/* Compact Tactile Liquid Glass Quick Actions */}
+        <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
           {actions.map((act) => (
             <button
               key={act.title}
               onClick={act.onClick}
-              className="kx-glass-btn flex items-center justify-center gap-2 rounded-2xl px-3 py-2.5 text-[12px] font-medium text-white"
+              className="kx-glass-btn flex h-[28px] items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium text-white"
             >
               {act.icon}
               <span className="truncate">{act.title}</span>
@@ -195,7 +195,7 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
 
         {/* Pinned Models Strip with Real Vendor SVGs */}
         {favorites.length > 0 && (
-          <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
+          <div className="flex w-full flex-wrap items-center justify-center gap-1">
             {favorites.map((fav) => {
               const prov = settings.providers.find((p) => p.id === fav.providerId);
               const vk = inferVendorKey(fav.modelId, prov?.name, prov?.format);
@@ -206,12 +206,12 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
                 <button
                   key={`${fav.providerId}:${fav.modelId}`}
                   onClick={() => void selectFavorite(fav.providerId, fav.modelId)}
-                  className={`flex items-center gap-1.5 rounded-full px-3 py-1 text-[11px] ${
+                  className={`flex h-[24px] items-center gap-1.5 rounded-full px-2.5 text-[10.5px] ${
                     active ? "kx-glass-btn-active" : "kx-glass-btn text-[var(--kx-text)]"
                   }`}
                 >
-                  <Star size={10} className="fill-pink-300 text-pink-300" />
-                  <img src={`./assets/vendors/ic_vendor_${vk}.svg`} alt="" className="h-3.5 w-3.5 object-contain" />
+                  <Star size={9} className="fill-pink-300 text-pink-300" />
+                  <img src={`./assets/vendors/ic_vendor_${vk}.svg`} alt="" className="h-3 w-3 object-contain" />
                   <span className="font-mono">{fav.modelId}</span>
                 </button>
               );
@@ -221,12 +221,12 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
 
         {/* Recent Threads */}
         {recentChats.length > 0 && (
-          <div className="flex flex-wrap items-center justify-center gap-1.5 text-[11px]">
+          <div className="flex flex-wrap items-center justify-center gap-1 text-[10.5px]">
             {recentChats.map((c) => (
               <button
                 key={c.id}
                 onClick={() => void navigate("chat", c.id)}
-                className="kx-glass-btn max-w-[210px] truncate rounded-full px-3 py-1 text-[var(--kx-text-muted)] hover:text-white"
+                className="kx-glass-btn h-[24px] max-w-[200px] truncate rounded-full px-2.5 text-[var(--kx-text-muted)] hover:text-white"
               >
                 {c.title}
               </button>

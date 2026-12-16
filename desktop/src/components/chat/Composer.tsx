@@ -21,6 +21,7 @@ import {
 } from "./ComposerPopups";
 import { NEBULA_EFFORT_STOPS, NebulaEffortPopover } from "./NebulaEffortPopover";
 import { OrchestratorPopover } from "./OrchestratorPopover";
+import { AnchoredPortal } from "@/components/ui/AnchoredPortal";
 
 const HARNESS_MODES: Array<{ id: HarnessMode; label: string }> = [
   { id: "chat", label: "Chat" },
@@ -83,26 +84,14 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   const [recording, setRecording] = useState(false);
   const [localHarness, setLocalHarness] = useState<HarnessMode>("chat");
   const isRunning = Boolean(streamingDraft || pendingChat);
-  const composerRootRef = useRef<HTMLDivElement | null>(null);
+  const folderBtnRef = useRef<HTMLButtonElement | null>(null);
+  const permBtnRef = useRef<HTMLButtonElement | null>(null);
+  const modelBtnRef = useRef<HTMLDivElement | null>(null);
+  const effortBtnRef = useRef<HTMLButtonElement | null>(null);
+  const orchBtnRef = useRef<HTMLButtonElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
-
-  // Native desktop click-outside dismissal for all anchored popovers
-  useEffect(() => {
-    if (!modelPickerOpen && !thinkingPickerOpen && !orchestratorOpen && !permPickerOpen && !folderPickerOpen) return;
-    const onPointerDown = (ev: PointerEvent) => {
-      if (composerRootRef.current && !composerRootRef.current.contains(ev.target as Node)) {
-        setModelPickerOpen(false);
-        setThinkingPickerOpen(false);
-        setOrchestratorOpen(false);
-        setPermPickerOpen(false);
-        setFolderPickerOpen(false);
-      }
-    };
-    document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [modelPickerOpen, thinkingPickerOpen, orchestratorOpen, permPickerOpen, folderPickerOpen]);
 
   useEffect(() => {
     if (!composerPrefill) return;
@@ -461,18 +450,18 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   };
 
   return (
-    <div ref={composerRootRef} className="relative px-6 pb-4 pt-2">
+    <div className="relative px-5 pb-3 pt-1.5">
       <SlashPopup matches={slashMatches} activeIndex={popupIndex % Math.max(1, slashMatches.length)} onPick={(name) => setText(`/${name} `)} />
       {skillTriggerMatches.length > 0 && (
         <div
-          className="kx-glass-surface absolute bottom-full left-6 right-6 z-30 mb-2 max-w-[540px] overflow-hidden rounded-2xl p-1.5"
+          className="kx-glass-surface absolute bottom-full left-5 right-5 z-30 mb-2 max-w-[520px] overflow-hidden rounded-xl p-1.5"
         >
-          <div className="px-3 py-1 text-[10.5px] font-medium text-[var(--kx-text-muted)]">$ Skills</div>
+          <div className="px-2.5 py-0.5 text-[10px] font-medium text-[var(--kx-text-muted)]">$ Skills</div>
           {skillTriggerMatches.map((entry) => (
             <button
               key={entry.name}
               onClick={() => setText((prev) => prev.replace(/\$[a-zA-Z0-9_-]*$/, `$${entry.name} `))}
-              className="flex w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-xs transition hover:bg-white/[0.08]"
+              className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1 text-left text-xs transition hover:bg-white/[0.08]"
             >
               <span className="font-mono font-semibold text-[var(--kx-secondary)]">${entry.name}</span>
               <span className="truncate text-[var(--kx-text-muted)]">{entry.desc}</span>
@@ -486,9 +475,9 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
         onPick={(token) => setText((prev) => prev.replace(/@[a-zA-Z]*$/, token))}
       />
 
-      {/* Fluid Left-Aligned Iridescent Liquid Glass Composer Capsule */}
+      {/* Compact Iridescent Liquid Glass Composer Capsule */}
       <div
-        className="kx-glass-surface kx-iridescent-frame w-full max-w-[1120px] rounded-[22px] transition"
+        className="kx-glass-surface kx-iridescent-frame w-full max-w-[1120px] rounded-2xl transition"
         onDragOver={(e) => e.preventDefault()}
         onDrop={async (e) => {
           e.preventDefault();
@@ -498,55 +487,43 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           if (files.length > 0) addDraftAttachments(await window.kx3.chats.prepareAttachments(files));
         }}
       >
-        {/* Top Micro-Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.07] px-3 py-1.5 text-[12px]">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Top Micro-Bar (Compact) */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 border-b border-white/[0.07] px-2.5 py-1 text-[11px]">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               onClick={cycleEngineMode}
-              className="kx-glass-btn rounded-full px-2.5 py-0.5 text-[11px] font-medium text-white"
+              className="kx-glass-btn flex h-[22px] items-center rounded-full px-2 text-[10.5px] font-medium text-white"
             >
               {engineMode === "GOD_MODE" ? "God Mode" : engineMode === "HYBRID" ? "Hybrid" : "GrandMaster"}
             </button>
 
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setModelPickerOpen(false);
-                  setThinkingPickerOpen(false);
-                  setOrchestratorOpen(false);
-                  setPermPickerOpen(false);
-                  setFolderPickerOpen(!folderPickerOpen);
-                }}
-                className={`flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11.5px] ${
-                  activeFolder ? "kx-glass-btn-active" : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
-                }`}
-                title={activeFolder?.workspacePath ?? undefined}
-              >
-                <FolderGit2 size={12} className="text-pink-200" />
-                <span className="max-w-[165px] truncate">{activeFolder?.name ?? (locale === "en" ? "Folder" : "Папка")}</span>
-                {activeFolder?.gitBranch && <span className="font-mono text-[10.5px] opacity-75">/{activeFolder.gitBranch}</span>}
-                <ChevronDown size={11} className="opacity-70" />
-              </button>
-              {folderPickerOpen && (
-                <ProjectFolderPopover
-                  folders={folders}
-                  activeFolder={activeFolder ?? null}
-                  onPickNewPcFolder={() => void openProjectDirectory()}
-                  onSelectFolder={(fid) => void bindActiveChatToFolder(fid)}
-                  onRelocateFolder={(fid) => void relocateFolderWorkspace(fid)}
-                  onOpenInExplorer={(dirPath) => void window.kx3.window.openFolderPath(dirPath)}
-                  onClose={() => setFolderPickerOpen(false)}
-                />
-              )}
-            </div>
+            <button
+              ref={folderBtnRef}
+              onClick={() => {
+                setModelPickerOpen(false);
+                setThinkingPickerOpen(false);
+                setOrchestratorOpen(false);
+                setPermPickerOpen(false);
+                setFolderPickerOpen((v) => !v);
+              }}
+              className={`flex h-[22px] items-center gap-1 rounded-full px-2 text-[10.5px] ${
+                activeFolder ? "kx-glass-btn-active" : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
+              }`}
+              title={activeFolder?.workspacePath ?? undefined}
+            >
+              <FolderGit2 size={11} className="text-pink-200" />
+              <span className="max-w-[150px] truncate">{activeFolder?.name ?? (locale === "en" ? "Folder" : "Папка")}</span>
+              {activeFolder?.gitBranch && <span className="font-mono text-[10px] opacity-75">/{activeFolder.gitBranch}</span>}
+              <ChevronDown size={10} className="opacity-70" />
+            </button>
 
             {settings && (
-              <div className="kx-glass-btn flex items-center gap-1.5 rounded-full px-2.5 py-0.5">
-                {heroMeta && <img src={`./assets/heroes/${heroMeta.iconFile}`} alt="" className="h-3.5 w-3.5 rounded-sm object-cover" />}
+              <div className="kx-glass-btn flex h-[22px] items-center gap-1 rounded-full px-2">
+                {heroMeta && <img src={`./assets/heroes/${heroMeta.iconFile}`} alt="" className="h-3 w-3 rounded-sm object-cover" />}
                 <select
                   value={activeAgent?.id ?? "main"}
                   onChange={(e) => void changeAgent(e.target.value)}
-                  className="bg-transparent text-[11.5px] text-[var(--kx-text)] outline-none"
+                  className="bg-transparent text-[10.5px] text-[var(--kx-text)] outline-none"
                 >
                   {settings.agents.agents.map((a) => (
                     <option key={a.id} value={a.id} className="bg-[#111]">
@@ -558,7 +535,7 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
             )}
           </div>
 
-          <div className="flex items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/30 p-0.5">
+          <div className="flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-black/30 p-0.5">
             {HARNESS_MODES.map((hm) => (
               <button
                 key={hm.id}
@@ -566,7 +543,7 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
                   setLocalHarness(hm.id);
                   void setHarnessModeForActiveChat(hm.id);
                 }}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition ${
+                className={`rounded-full px-2 py-0.5 text-[10.5px] font-medium transition ${
                   harnessMode === hm.id
                     ? "kx-glass-btn-active"
                     : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-white"
@@ -629,233 +606,249 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           </div>
         )}
 
-        {/* Bottom Controls Row: Liquid Glass Buttons with Directly Anchored Popovers */}
-        <div className="flex flex-wrap items-center justify-between gap-2 px-3 pb-2.5">
-          <div className="flex flex-wrap items-center gap-1.5">
+        {/* Bottom Controls Row: Compact Liquid Glass Buttons + Portal Popovers */}
+        <div className="flex flex-wrap items-center justify-between gap-1.5 px-2.5 pb-2">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               onClick={() => void handleAttachFiles()}
-              className="kx-glass-icon h-8 w-8 text-[var(--kx-text-muted)] hover:text-white"
+              className="kx-glass-icon h-[26px] w-[26px] text-[var(--kx-text-muted)] hover:text-white"
               title={locale === "en" ? "Attach" : "Файлы"}
             >
-              <Paperclip size={14} />
+              <Paperclip size={13} />
             </button>
             <button
               onClick={() => void handleScreenshot()}
-              className="kx-glass-icon h-8 w-8 text-[var(--kx-text-muted)] hover:text-white"
+              className="kx-glass-icon h-[26px] w-[26px] text-[var(--kx-text-muted)] hover:text-white"
               title={locale === "en" ? "Screenshot" : "Скриншот"}
             >
-              <Camera size={14} />
+              <Camera size={13} />
             </button>
 
-            {/* Permission Mode Button + Anchored Popover */}
-            <div className="relative">
+            {/* Permission Mode Button */}
+            <button
+              ref={permBtnRef}
+              onClick={() => {
+                setModelPickerOpen(false);
+                setThinkingPickerOpen(false);
+                setOrchestratorOpen(false);
+                setFolderPickerOpen(false);
+                setPermPickerOpen((v) => !v);
+              }}
+              className={`flex h-[26px] items-center gap-1 rounded-full px-2 text-[11px] font-medium ${
+                permMeta.danger
+                  ? "kx-glass-danger"
+                  : permissionMode === "plan"
+                    ? "kx-glass-btn-active"
+                    : "kx-glass-btn text-[var(--kx-text)]"
+              }`}
+            >
+              {permMeta.danger ? <ShieldAlert size={11} className="text-rose-200" /> : <ShieldCheck size={11} className="text-pink-300" />}
+              <span>{permMeta.shortRu}</span>
+              <ChevronDown size={10} className="opacity-65" />
+            </button>
+
+            {/* Model Picker + Favorite Star */}
+            <div ref={modelBtnRef} className="kx-glass-btn flex h-[26px] items-center overflow-hidden rounded-full">
               <button
                 onClick={() => {
-                  setModelPickerOpen(false);
                   setThinkingPickerOpen(false);
-                  setOrchestratorOpen(false);
-                  setFolderPickerOpen(false);
-                  setPermPickerOpen(!permPickerOpen);
-                }}
-                className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium ${
-                  permMeta.danger
-                    ? "kx-glass-danger"
-                    : permissionMode === "plan"
-                      ? "kx-glass-btn-active"
-                      : "kx-glass-btn text-[var(--kx-text)]"
-                }`}
-              >
-                {permMeta.danger ? <ShieldAlert size={12} className="text-rose-200" /> : <ShieldCheck size={12} className="text-pink-300" />}
-                <span>{permMeta.shortRu}</span>
-                <ChevronDown size={11} className="opacity-65" />
-              </button>
-              {permPickerOpen && (
-                <PermissionModePopover
-                  mode={permissionMode}
-                  locale={locale}
-                  onSelect={(m) => {
-                    void setPermissionMode(m);
-                    const meta = PERMISSION_MODES.find((p) => p.id === m);
-                    if (meta) showToast(meta.labelRu);
-                  }}
-                  onClose={() => setPermPickerOpen(false)}
-                />
-              )}
-            </div>
-
-            {/* Model Picker + Favorite Star + Anchored Popover */}
-            <div className="relative flex items-center">
-              <div className="kx-glass-btn flex h-8 items-center overflow-hidden rounded-full">
-                <button
-                  onClick={() => {
-                    setThinkingPickerOpen(false);
-                    setPermPickerOpen(false);
-                    setOrchestratorOpen(false);
-                    setFolderPickerOpen(false);
-                    setModelPickerOpen(!modelPickerOpen);
-                    if (activeSelection?.providerId) void loadModelsForProvider(activeSelection.providerId);
-                  }}
-                  className="flex h-full items-center gap-1.5 px-3 text-[12px] text-[var(--kx-text)] transition hover:bg-white/[0.06]"
-                >
-                  <img src={`./assets/vendors/ic_vendor_${activeVendorKey}.svg`} alt="" className="h-3.5 w-3.5 shrink-0 object-contain" />
-                  <span className="max-w-[185px] truncate font-mono text-[11.5px]">
-                    {settings?.chat.autoTaskRouting
-                      ? `Auto · ${activeSelection?.modelId ?? "Smart"}`
-                      : activeSelection?.modelId ?? (locale === "en" ? "Model" : "Модель")}
-                  </span>
-                  <ChevronDown size={12} className="opacity-65" />
-                </button>
-                {activeSelection && (
-                  <button
-                    onClick={() => void toggleFavoriteModel(activeSelection.providerId, activeSelection.modelId)}
-                    className={`flex h-full w-8 items-center justify-center border-l border-white/[0.12] transition hover:bg-white/[0.08] ${
-                      isCurrentFavorite ? "text-pink-300" : "text-[var(--kx-text-muted)]/70 hover:text-pink-300"
-                    }`}
-                  >
-                    <Star size={12} className={isCurrentFavorite ? "fill-current" : ""} />
-                  </button>
-                )}
-              </div>
-              {modelPickerOpen && settings && (
-                <ModelPickerPopover
-                  settings={settings}
-                  activeSelection={activeSelection}
-                  modelsByProvider={modelsByProvider}
-                  onLoadProvider={(id) => void loadModelsForProvider(id)}
-                  onSelectModel={(pid, mid) => void selectModel(pid, mid)}
-                  onToggleFavorite={(pid, mid) => void toggleFavoriteModel(pid, mid)}
-                  onToggleAutoRoute={(enabled) => {
-                    void saveSettings({ ...settings, chat: { ...settings.chat, autoTaskRouting: enabled } });
-                    showToast(enabled ? "Auto-Router ON" : "Auto-Router OFF");
-                  }}
-                  onRepairModel={async (pid, mid) => {
-                    showToast(`Diagnosing ${mid}…`);
-                    const rep = await window.kx3.providers.diagnoseAndRepairModel(pid, mid);
-                    await loadModelsForProvider(pid);
-                    showToast(
-                      rep.ok
-                        ? `${mid} OK (${rep.ttftMs ?? "?"}ms)`
-                        : `Repair failed: ${rep.error}`,
-                    );
-                  }}
-                  onClose={() => setModelPickerOpen(false)}
-                />
-              )}
-            </div>
-
-            {/* Effort Pill + Directly Anchored Effort Slider Popover */}
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setModelPickerOpen(false);
                   setPermPickerOpen(false);
                   setOrchestratorOpen(false);
                   setFolderPickerOpen(false);
-                  setThinkingPickerOpen(!thinkingPickerOpen);
+                  setModelPickerOpen((v) => !v);
+                  if (activeSelection?.providerId) void loadModelsForProvider(activeSelection.providerId);
                 }}
-                className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium ${
-                  activeSelection?.reasoningEffort && activeSelection.reasoningEffort !== "none"
-                    ? "kx-glass-btn-active"
-                    : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
-                }`}
+                className="flex h-full items-center gap-1.5 px-2.5 text-[11px] text-[var(--kx-text)] transition hover:bg-white/[0.06]"
               >
-                <Zap size={11} className="fill-current text-pink-200" />
-                <span>{thinkingLabel}</span>
-                <ChevronDown size={11} className="opacity-65" />
-              </button>
-              {thinkingPickerOpen && (
-                <NebulaEffortPopover
-                  effort={activeSelection?.reasoningEffort ?? null}
-                  modelName={activeSelection?.modelId ?? "Astra"}
-                  locale={locale}
-                  soundEffects={settings?.ui.soundEffects !== false}
-                  onChangeEffort={(val) => void setReasoningEffort(val)}
-                  onOpenModelPicker={() => setModelPickerOpen(true)}
-                  onClose={() => setThinkingPickerOpen(false)}
-                />
-              )}
-            </div>
-
-            {/* Orchestrator Pill + Directly Anchored Popover */}
-            <div className="relative">
-              <button
-                onClick={() => {
-                  setModelPickerOpen(false);
-                  setPermPickerOpen(false);
-                  setThinkingPickerOpen(false);
-                  setFolderPickerOpen(false);
-                  setOrchestratorOpen(!orchestratorOpen);
-                }}
-                className={`flex h-8 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-medium ${
-                  orchestratorEnabled && orchestratorTargets.length >= 2
-                    ? "kx-glass-btn-active"
-                    : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
-                }`}
-              >
-                <Layers size={11} className="text-pink-200" />
-                <span>
-                  {orchestratorEnabled && orchestratorTargets.length >= 2
-                    ? `Orch ×${orchestratorTargets.length}`
-                    : "Orch"}
+                <img src={`./assets/vendors/ic_vendor_${activeVendorKey}.svg`} alt="" className="h-3.5 w-3.5 shrink-0 object-contain" />
+                <span className="max-w-[175px] truncate font-mono text-[11px]">
+                  {settings?.chat.autoTaskRouting
+                    ? `Auto · ${activeSelection?.modelId ?? "Smart"}`
+                    : activeSelection?.modelId ?? (locale === "en" ? "Model" : "Модель")}
                 </span>
                 <ChevronDown size={11} className="opacity-65" />
               </button>
-              {orchestratorOpen && settings && (
-                <OrchestratorPopover
-                  settings={settings}
-                  modelsByProvider={modelsByProvider}
-                  enabled={orchestratorEnabled}
-                  strategy={orchestratorStrategy}
-                  targets={orchestratorTargets}
-                  locale={locale}
-                  onSetEnabled={setOrchestratorEnabled}
-                  onSetStrategy={setOrchestratorStrategy}
-                  onSetTargets={setOrchestratorTargets}
-                  onLoadProvider={(id) => void loadModelsForProvider(id)}
-                  onClose={() => setOrchestratorOpen(false)}
-                />
+              {activeSelection && (
+                <button
+                  onClick={() => void toggleFavoriteModel(activeSelection.providerId, activeSelection.modelId)}
+                  className={`flex h-full w-6 items-center justify-center border-l border-white/[0.12] transition hover:bg-white/[0.08] ${
+                    isCurrentFavorite ? "text-pink-300" : "text-[var(--kx-text-muted)]/70 hover:text-pink-300"
+                  }`}
+                >
+                  <Star size={11} className={isCurrentFavorite ? "fill-current" : ""} />
+                </button>
               )}
             </div>
+
+            {/* Effort Pill */}
+            <button
+              ref={effortBtnRef}
+              onClick={() => {
+                setModelPickerOpen(false);
+                setPermPickerOpen(false);
+                setOrchestratorOpen(false);
+                setFolderPickerOpen(false);
+                setThinkingPickerOpen((v) => !v);
+              }}
+              className={`flex h-[26px] items-center gap-1 rounded-full px-2 text-[11px] font-medium ${
+                activeSelection?.reasoningEffort && activeSelection.reasoningEffort !== "none"
+                  ? "kx-glass-btn-active"
+                  : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
+              }`}
+            >
+              <Zap size={10} className="fill-current text-pink-200" />
+              <span>{thinkingLabel}</span>
+              <ChevronDown size={10} className="opacity-65" />
+            </button>
+
+            {/* Orchestrator Pill */}
+            <button
+              ref={orchBtnRef}
+              onClick={() => {
+                setModelPickerOpen(false);
+                setPermPickerOpen(false);
+                setThinkingPickerOpen(false);
+                setFolderPickerOpen(false);
+                setOrchestratorOpen((v) => !v);
+              }}
+              className={`flex h-[26px] items-center gap-1 rounded-full px-2 text-[11px] font-medium ${
+                orchestratorEnabled && orchestratorTargets.length >= 2
+                  ? "kx-glass-btn-active"
+                  : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
+              }`}
+            >
+              <Layers size={10} className="text-pink-200" />
+              <span>
+                {orchestratorEnabled && orchestratorTargets.length >= 2
+                  ? `Orch ×${orchestratorTargets.length}`
+                  : "Orch"}
+              </span>
+              <ChevronDown size={10} className="opacity-65" />
+            </button>
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1">
             {totalTokens > 0 && (
               <button
                 onClick={() => setUsageModalOpen(true)}
-                className="kx-glass-btn rounded-full px-2.5 py-1 font-mono text-[11px] text-[var(--kx-text-muted)] hover:text-white"
+                className="kx-glass-btn h-[26px] rounded-full px-2 font-mono text-[10.5px] text-[var(--kx-text-muted)] hover:text-white"
               >
                 {Math.round(totalTokens / 1000)}k tok
               </button>
             )}
             <button
               onClick={() => void toggleVoice()}
-              className={`h-8 w-8 ${recording ? "kx-glass-danger rounded-xl" : "kx-glass-icon text-[var(--kx-text-muted)] hover:text-white"}`}
+              className={`h-[26px] w-[26px] ${recording ? "kx-glass-danger flex items-center justify-center rounded-[8px]" : "kx-glass-icon text-[var(--kx-text-muted)] hover:text-white"}`}
             >
-              {recording ? <MicOff size={14} /> : <Mic size={14} />}
+              {recording ? <MicOff size={13} /> : <Mic size={13} />}
             </button>
 
             {isRunning ? (
               <button
                 onClick={() => void cancelActiveAction()}
-                className="kx-glass-danger flex h-8 items-center gap-1.5 rounded-full px-3.5 text-xs font-semibold"
+                className="kx-glass-danger flex h-[26px] items-center gap-1 rounded-full px-2.5 text-[11px] font-semibold"
                 title="Esc"
               >
-                <Ban size={13} />
+                <Ban size={12} />
                 <span>{locale === "en" ? "Cancel" : "Отменить"}</span>
               </button>
             ) : (
               <button
                 onClick={() => void handleSend()}
                 disabled={!text.trim() && draftAttachments.length === 0}
-                className="kx-glass-btn-active flex h-8 w-9 items-center justify-center rounded-xl disabled:opacity-35"
+                className="kx-glass-btn-active flex h-[26px] w-[28px] items-center justify-center rounded-[8px] disabled:opacity-35"
                 title={t(locale, "send")}
               >
-                <ArrowUp size={16} />
+                <ArrowUp size={14} />
               </button>
             )}
           </div>
         </div>
       </div>
+
+      {/* Portal-Anchored Floating Popovers — Guaranteed Above Trigger, Never Clipped */}
+      <AnchoredPortal open={folderPickerOpen} anchorRef={folderBtnRef} align="left" onClose={() => setFolderPickerOpen(false)}>
+        <ProjectFolderPopover
+          folders={folders}
+          activeFolder={activeFolder ?? null}
+          onPickNewPcFolder={() => void openProjectDirectory()}
+          onSelectFolder={(fid) => void bindActiveChatToFolder(fid)}
+          onRelocateFolder={(fid) => void relocateFolderWorkspace(fid)}
+          onOpenInExplorer={(dirPath) => void window.kx3.window.openFolderPath(dirPath)}
+          onClose={() => setFolderPickerOpen(false)}
+        />
+      </AnchoredPortal>
+
+      <AnchoredPortal open={permPickerOpen} anchorRef={permBtnRef} align="left" onClose={() => setPermPickerOpen(false)}>
+        <PermissionModePopover
+          mode={permissionMode}
+          locale={locale}
+          onSelect={(m) => {
+            void setPermissionMode(m);
+            const meta = PERMISSION_MODES.find((p) => p.id === m);
+            if (meta) showToast(meta.labelRu);
+          }}
+          onClose={() => setPermPickerOpen(false)}
+        />
+      </AnchoredPortal>
+
+      <AnchoredPortal open={modelPickerOpen && Boolean(settings)} anchorRef={modelBtnRef} align="left" onClose={() => setModelPickerOpen(false)}>
+        {settings && (
+          <ModelPickerPopover
+            settings={settings}
+            activeSelection={activeSelection}
+            modelsByProvider={modelsByProvider}
+            onLoadProvider={(id) => void loadModelsForProvider(id)}
+            onSelectModel={(pid, mid) => void selectModel(pid, mid)}
+            onToggleFavorite={(pid, mid) => void toggleFavoriteModel(pid, mid)}
+            onToggleAutoRoute={(enabled) => {
+              void saveSettings({ ...settings, chat: { ...settings.chat, autoTaskRouting: enabled } });
+              showToast(enabled ? "Auto-Router ON" : "Auto-Router OFF");
+            }}
+            onRepairModel={async (pid, mid) => {
+              showToast(`Diagnosing ${mid}…`);
+              const rep = await window.kx3.providers.diagnoseAndRepairModel(pid, mid);
+              await loadModelsForProvider(pid);
+              showToast(
+                rep.ok
+                  ? `${mid} OK (${rep.ttftMs ?? "?"}ms)`
+                  : `Repair failed: ${rep.error}`,
+              );
+            }}
+            onClose={() => setModelPickerOpen(false)}
+          />
+        )}
+      </AnchoredPortal>
+
+      <AnchoredPortal open={thinkingPickerOpen} anchorRef={effortBtnRef} align="center" onClose={() => setThinkingPickerOpen(false)}>
+        <NebulaEffortPopover
+          effort={activeSelection?.reasoningEffort ?? null}
+          modelName={activeSelection?.modelId ?? "Astra"}
+          locale={locale}
+          soundEffects={settings?.ui.soundEffects !== false}
+          onChangeEffort={(val) => void setReasoningEffort(val)}
+          onOpenModelPicker={() => setModelPickerOpen(true)}
+          onClose={() => setThinkingPickerOpen(false)}
+        />
+      </AnchoredPortal>
+
+      <AnchoredPortal open={orchestratorOpen && Boolean(settings)} anchorRef={orchBtnRef} align="center" onClose={() => setOrchestratorOpen(false)}>
+        {settings && (
+          <OrchestratorPopover
+            settings={settings}
+            modelsByProvider={modelsByProvider}
+            enabled={orchestratorEnabled}
+            strategy={orchestratorStrategy}
+            targets={orchestratorTargets}
+            locale={locale}
+            onSetEnabled={setOrchestratorEnabled}
+            onSetStrategy={setOrchestratorStrategy}
+            onSetTargets={setOrchestratorTargets}
+            onLoadProvider={(id) => void loadModelsForProvider(id)}
+            onClose={() => setOrchestratorOpen(false)}
+          />
+        )}
+      </AnchoredPortal>
     </div>
   );
 };
