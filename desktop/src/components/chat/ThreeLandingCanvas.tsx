@@ -19,7 +19,7 @@ export const ThreeLandingCanvas: React.FC<Props> = ({ preset, primaryHex, second
 
   useEffect(() => {
     const host = hostRef.current;
-    if (!host || preset === "off" || preset === "ascii_eye") return;
+    if (!host || preset === "off" || preset === "ascii_eye" || preset === "mentalist_ascii") return;
 
     let renderer: THREE.WebGLRenderer;
     try {

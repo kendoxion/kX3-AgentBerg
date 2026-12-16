@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight, Zap } from "lucide-react";
 import type { ReasoningEffort } from "@shared/types/entities";
 
@@ -11,20 +11,20 @@ export interface EffortStop {
 }
 
 export const NEBULA_EFFORT_STOPS: EffortStop[] = [
-  { value: "none", shortLabel: "Off", tierWord: "Direct", descEn: "Instant reply, no thinking overhead", descRu: "Мгновенный ответ без цепочки мыслей" },
-  { value: "", shortLabel: "Auto", tierWord: "Auto", descEn: "Model default adaptive effort", descRu: "Адаптивная глубина по умолчанию" },
-  { value: "low", shortLabel: "Low", tierWord: "Swift", descEn: "Fast lightweight reasoning", descRu: "Быстрые короткие рассуждения" },
-  { value: "medium", shortLabel: "Med", tierWord: "Balanced", descEn: "Balanced coding & analysis", descRu: "Сбалансированная глубина" },
-  { value: "high", shortLabel: "High", tierWord: "High", descEn: "Deep multi-file engineering", descRu: "Глубокий анализ и архитектура" },
-  { value: "xhigh", shortLabel: "XHigh", tierWord: "XHigh", descEn: "Heavy debugging & RE depth", descRu: "Максимальный бюджет на сложный код" },
-  { value: "max", shortLabel: "Ultra", tierWord: "Ultra", descEn: "Unleashed maximum reasoning budget", descRu: "Предельный reasoning + Ultra Codex" },
+  { value: "none", shortLabel: "Off", tierWord: "Direct", descEn: "Instant", descRu: "Без задержки" },
+  { value: "", shortLabel: "Auto", tierWord: "Auto", descEn: "Adaptive", descRu: "Авто" },
+  { value: "low", shortLabel: "Low", tierWord: "Swift", descEn: "Fast", descRu: "Быстро" },
+  { value: "medium", shortLabel: "Med", tierWord: "Balanced", descEn: "Balanced", descRu: "Баланс" },
+  { value: "high", shortLabel: "High", tierWord: "High", descEn: "Deep", descRu: "Глубоко" },
+  { value: "xhigh", shortLabel: "XHigh", tierWord: "XHigh", descEn: "Heavy", descRu: "Максимум" },
+  { value: "max", shortLabel: "Ultra", tierWord: "Ultra", descEn: "Unleashed", descRu: "Предел" },
 ];
 
 function playSoftClick(enabled: boolean): void {
   if (!enabled) return;
   try {
     const audio = new Audio("./assets/sounds/tap_soft_a.mp3");
-    audio.volume = 0.24;
+    audio.volume = 0.22;
     void audio.play().catch(() => undefined);
   } catch {
     // ignore audio playback restriction
@@ -39,15 +39,15 @@ export const NebulaEffortPopover: React.FC<{
   onChangeEffort: (val: string) => void;
   onOpenModelPicker?: () => void;
   onClose: () => void;
-}> = ({ effort, modelName, locale, soundEffects, onChangeEffort, onOpenModelPicker, onClose }) => {
+}> = ({ effort, modelName, soundEffects, onChangeEffort, onOpenModelPicker, onClose }) => {
   const propIdx = Math.max(
     0,
     NEBULA_EFFORT_STOPS.findIndex((s) => s.value === (effort ?? "")),
   );
 
-  // Instant optimistic state + continuous drag fraction for zero-lag 60fps scrubbing
   const [localIdx, setLocalIdx] = useState(propIdx);
   const [dragFraction, setDragFraction] = useState<number | null>(null);
+  const [clampShiftX, setClampShiftX] = useState(0);
 
   useEffect(() => {
     if (dragFraction === null) setLocalIdx(propIdx);
@@ -58,27 +58,40 @@ export const NebulaEffortPopover: React.FC<{
   const displayFraction =
     dragFraction !== null ? dragFraction : activeIdx / (NEBULA_EFFORT_STOPS.length - 1);
 
+  const popoverRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const lastEmittedIdxRef = useRef(propIdx);
   lastEmittedIdxRef.current = activeIdx;
 
-  // Drifting starfield canvas inside the iridescent nebula pill track
+  // Keep popover anchored directly above the Effort button while clamping cleanly inside viewport edges
+  useLayoutEffect(() => {
+    const el = popoverRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const pad = 12;
+    if (rect.left < pad) {
+      setClampShiftX(Math.round(pad - rect.left));
+    } else if (rect.right > window.innerWidth - pad) {
+      setClampShiftX(Math.round(window.innerWidth - pad - rect.right));
+    }
+  }, []);
+
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
-    const w = 284;
-    const h = 44;
+    const w = 276;
+    const h = 42;
     canvas.width = w;
     canvas.height = h;
 
-    const stars = Array.from({ length: 30 }, (_, i) => ({
+    const stars = Array.from({ length: 26 }, (_, i) => ({
       x: (i * 53.7) % w,
       y: 6 + ((i * 19.3) % (h - 12)),
-      r: i % 5 === 0 ? 1.85 : i % 2 === 0 ? 1.2 : 0.85,
+      r: i % 5 === 0 ? 1.7 : i % 2 === 0 ? 1.15 : 0.8,
       phase: i * 0.8,
       speed: 0.02 + (i % 4) * 0.008,
     }));
@@ -89,8 +102,8 @@ export const NebulaEffortPopover: React.FC<{
       frame++;
       ctx.clearRect(0, 0, w, h);
       for (const s of stars) {
-        const alpha = 0.45 + 0.55 * Math.sin(frame * s.speed + s.phase);
-        const driftX = (s.x + frame * 0.09) % w;
+        const alpha = 0.42 + 0.55 * Math.sin(frame * s.speed + s.phase);
+        const driftX = (s.x + frame * 0.085) % w;
         ctx.beginPath();
         ctx.arc(driftX, s.y, s.r, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(255, 255, 255, ${alpha.toFixed(2)})`;
@@ -143,12 +156,15 @@ export const NebulaEffortPopover: React.FC<{
     setDragFraction(null);
   };
 
-  const displayModel = modelName.split("/").pop()?.slice(0, 22) || "Astra";
+  const displayModel = modelName.split("/").pop()?.slice(0, 20) || "Astra";
 
   return (
     <div
-      className="kx-iridescent-frame absolute bottom-full left-6 z-40 mb-2.5 w-[324px] select-none rounded-[22px] p-4 shadow-[0_24px_64px_rgba(0,0,0,0.82)] backdrop-blur-xl"
-      style={{ background: "rgba(17, 17, 22, 0.96)" }}
+      ref={popoverRef}
+      className="kx-glass-surface kx-iridescent-frame absolute bottom-full left-1/2 z-50 mb-2.5 w-[312px] select-none rounded-[22px] p-3.5"
+      style={{
+        transform: `translateX(calc(-50% + ${clampShiftX}px))`,
+      }}
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
@@ -157,9 +173,9 @@ export const NebulaEffortPopover: React.FC<{
       }}
       tabIndex={0}
     >
-      {/* Header Row: Lightning Glyph + Model Name + Highlighted Tier + Chevron */}
-      <div className="mb-3.5 flex items-center justify-between px-0.5">
-        <Zap size={17} className="fill-[#A78BFA] text-[#A78BFA] drop-shadow-[0_0_8px_rgba(167,139,250,0.65)]" />
+      {/* Compact Header */}
+      <div className="mb-3 flex items-center justify-between px-0.5">
+        <Zap size={15} className="fill-[#F472B6] text-[#F472B6]" />
         <button
           type="button"
           onClick={() => {
@@ -168,55 +184,54 @@ export const NebulaEffortPopover: React.FC<{
               onOpenModelPicker();
             }
           }}
-          className="flex items-center gap-1.5 text-[15px] font-medium tracking-[-0.015em] text-[#F4F4F6] transition hover:opacity-90"
+          className="flex items-center gap-1.5 text-[14px] font-medium tracking-[-0.015em] text-[#F4F4F6] transition hover:opacity-85"
         >
           <span className="max-w-[140px] truncate">{displayModel}</span>
           <span className="kx-iridescent-text font-semibold">{activeStop.tierWord}</span>
-          <ChevronRight size={15} className="text-white/55" />
+          <ChevronRight size={14} className="text-white/55" />
         </button>
         <div className="w-4" />
       </div>
 
-      {/* Interactive Pointer-Captured Cosmic Nebula Pill Track */}
+      {/* Liquid Glass Specular Nebula Pill Track */}
       <div
         ref={trackRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={() => setDragFraction(null)}
-        className="relative h-11 w-full touch-none cursor-grab overflow-hidden rounded-full border border-white/[0.14] bg-[#181722] active:cursor-grabbing"
+        className="relative h-10 w-full touch-none cursor-grab overflow-hidden rounded-full border border-white/[0.22] bg-[#161320]/90 shadow-[inset_0_2px_6px_rgba(0,0,0,0.55),inset_0_-1px_1px_rgba(255,255,255,0.16)] active:cursor-grabbing"
         role="slider"
         aria-label="Reasoning effort"
         aria-valuemin={0}
         aria-valuemax={NEBULA_EFFORT_STOPS.length - 1}
         aria-valuenow={activeIdx}
       >
-        {/* Active Filled Iridescent Cosmic Gradient Track */}
         <div
           className={`absolute inset-y-0 left-0 rounded-full ${dragFraction === null ? "transition-[width] duration-150 ease-out" : ""}`}
           style={{
             width: `calc(${Math.max(15, displayFraction * 100)}%)`,
             background:
-              "linear-gradient(90deg, #FF3B6B 0%, #8E6BFF 36%, #6EA8FF 72%, #B28DFF 100%)",
-            boxShadow: "0 0 26px rgba(142, 107, 255, 0.55)",
+              "linear-gradient(90deg, rgba(236,72,153,0.92) 0%, rgba(168,85,247,0.90) 48%, rgba(126,184,255,0.90) 100%)",
+            boxShadow:
+              "inset 0 1.5px 1px rgba(255,255,255,0.48), 0 0 24px rgba(236, 72, 153, 0.45)",
           }}
         />
-        {/* Animated Starfield Overlay */}
         <canvas
           ref={canvasRef}
           className="pointer-events-none absolute inset-0 h-full w-full opacity-95"
         />
-        {/* Tactile Pure-White Circular Thumb */}
+        {/* Sculpted Crystal Glass Thumb */}
         <div
-          className={`pointer-events-none absolute top-1/2 h-10 w-10 -translate-y-1/2 rounded-full bg-white shadow-[0_2px_18px_rgba(255,255,255,0.68)] ${dragFraction === null ? "transition-[left] duration-150 ease-out" : ""}`}
+          className={`pointer-events-none absolute top-1/2 h-9 w-9 -translate-y-1/2 rounded-full border border-white/85 bg-gradient-to-br from-white via-[#F9ECFA] to-[#EAD7F8] shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.95),0_2px_14px_rgba(255,255,255,0.55)] ${dragFraction === null ? "transition-[left] duration-150 ease-out" : ""}`}
           style={{
-            left: `calc(${displayFraction * 100}% - ${displayFraction * 40}px)`,
+            left: `calc(${displayFraction * 100}% - ${displayFraction * 36}px)`,
           }}
         />
       </div>
 
-      {/* Stop Ticks + Concise Caption */}
-      <div className="mt-2.5 flex items-center justify-between px-1 text-[10px] font-medium">
+      {/* Crisp Stop Pills */}
+      <div className="mt-2.5 flex items-center justify-between gap-0.5 text-[10px] font-medium">
         {NEBULA_EFFORT_STOPS.map((stop, idx) => (
           <button
             key={stop.shortLabel}
@@ -225,18 +240,15 @@ export const NebulaEffortPopover: React.FC<{
               setDragFraction(null);
               commitIndex(idx);
             }}
-            className={`rounded px-1 py-0.5 transition ${
+            className={`rounded-lg px-1.5 py-0.5 transition ${
               idx === activeIdx
-                ? "bg-white/[0.08] text-[#E0C3FC]"
-                : "text-white/40 hover:text-white/85"
+                ? "kx-glass-btn-active text-white"
+                : "text-white/45 hover:bg-white/[0.07] hover:text-white/90"
             }`}
           >
             {stop.shortLabel}
           </button>
         ))}
-      </div>
-      <div className="mt-1.5 text-center text-[11px] text-[#9A9AA8]">
-        {locale === "en" ? activeStop.descEn : activeStop.descRu}
       </div>
     </div>
   );

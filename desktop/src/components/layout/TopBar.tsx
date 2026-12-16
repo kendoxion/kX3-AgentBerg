@@ -142,23 +142,20 @@ export const TopBar: React.FC = () => {
         </button>
 
         {/* Minimal Mode Switcher (Code / Tasks / Hooks — Heroes stays cleanly in Sidebar) */}
-        <div
-          className="ml-1 hidden items-center gap-0.5 rounded-lg border border-[var(--kx-hairline)] p-0.5 md:flex"
-          style={{ background: "var(--kx-surface-low)" }}
-        >
+        <div className="ml-1 hidden items-center gap-0.5 rounded-full border border-white/[0.10] bg-black/35 p-0.5 md:flex">
           {modeTabs.map((tab) => {
             const active = activeView === tab.id;
             return (
               <button
                 key={tab.id}
                 onClick={() => void navigate(tab.id)}
-                className={`flex h-5.5 items-center gap-1 rounded-md px-2 text-[11px] font-medium transition ${
+                className={`flex h-6 items-center gap-1 rounded-full px-2.5 text-[11px] font-medium transition ${
                   active
-                    ? "bg-[var(--kx-surface-high)] text-[var(--kx-text)]"
-                    : "text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                    ? "kx-glass-btn-active"
+                    : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-white"
                 }`}
               >
-                <span className={active ? "text-[var(--kx-primary)]" : ""}>{tab.icon}</span>
+                <span>{tab.icon}</span>
                 <span>{tab.label}</span>
               </button>
             );
@@ -192,22 +189,22 @@ export const TopBar: React.FC = () => {
         </div>
       </div>
 
-      {/* Right: Search, Undo, VPN Pill, Engine Status, Compact Workbench Toggles, Window Controls */}
-      <div className="no-drag flex shrink-0 items-center gap-1">
+      {/* Right: Liquid Glass Action Controls */}
+      <div className="no-drag flex shrink-0 items-center gap-1.5">
         <button
           onClick={() => setCommandPaletteOpen(true)}
-          className="flex h-6 shrink-0 items-center gap-1.5 rounded-md border border-[var(--kx-hairline)] bg-white/[0.02] px-2 text-[11px] text-[var(--kx-text-muted)] transition hover:bg-white/[0.05] hover:text-[var(--kx-text)]"
-          title="Command Palette (Ctrl+K)"
+          className="kx-glass-btn flex h-6.5 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[11px] text-[var(--kx-text-muted)] hover:text-white"
+          title="Ctrl+K"
         >
-          <Search size={12} />
+          <Search size={11} />
           <span className="hidden xl:inline">Ctrl+K</span>
         </button>
 
         {canUndo && (
           <button
             onClick={() => void runUndoAction()}
-            className="flex h-6 items-center gap-1 rounded-md border border-[var(--kx-primary)]/40 bg-[var(--kx-primary-container)]/40 px-2 text-[11px] font-medium text-[var(--kx-primary)] transition hover:bg-[var(--kx-primary-container)]/70"
-            title="Undo (Ctrl+Z)"
+            className="kx-glass-icon h-6.5 w-6.5 text-pink-200"
+            title="Ctrl+Z"
           >
             <RotateCcw size={11} />
           </button>
@@ -217,25 +214,25 @@ export const TopBar: React.FC = () => {
         <button
           onClick={() =>
             void window.kx3.pty.openStandaloneCli(activeFolder?.workspacePath ?? ".").then((res) => {
-              showToast(res.ok ? "Открыто окно kx3 CLI (Fast Mode)" : res.error ?? "Не удалось открыть CLI");
+              if (!res.ok && res.error) showToast(res.error);
             })
           }
-          className="kx-iridescent-pill flex h-6 items-center gap-1 rounded-full border px-2 text-[10.5px] font-semibold text-white transition hover:brightness-110"
-          title={locale === "en" ? "Open Standalone Fast kx3 CLI Window" : "Открыть быстрое отдельное окно kx3 CLI"}
+          className="kx-glass-btn-active flex h-6.5 items-center gap-1 rounded-full px-2.5 text-[10.5px] font-semibold"
+          title="kx3 CLI"
         >
-          <Terminal size={11} className="text-rose-400" />
+          <Terminal size={11} />
           <span className="hidden lg:inline">CLI</span>
         </button>
 
         {/* Quick Built-in VPN Status Pill */}
         <button
           onClick={() => void toggleVpnQuick()}
-          className={`flex h-6 items-center gap-1.5 rounded-full border px-2 text-[10.5px] font-medium transition ${
+          className={`flex h-6.5 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium ${
             vpnStatus?.connected
-              ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
-              : "border-[var(--kx-hairline)] bg-white/[0.02] text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
+              ? "kx-glass-btn-active text-emerald-200"
+              : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
           }`}
-          title={vpnStatus?.connected ? `VPN active: ${vpnStatus.activeNodeName}` : "Toggle Built-in VPN"}
+          title={vpnStatus?.connected ? `VPN: ${vpnStatus.activeNodeName}` : "VPN"}
         >
           <Shield size={11} />
           <span className="hidden lg:inline">{vpnStatus?.connected ? vpnStatus.activeNodeName?.slice(0, 14) || "VPN" : "VPN"}</span>
@@ -244,15 +241,14 @@ export const TopBar: React.FC = () => {
         {settings?.ui.showBackendStatus && (
           <button
             onClick={() => void navigate("settings")}
-            className="flex h-6 items-center gap-1.5 rounded-full border border-[var(--kx-hairline)] bg-white/[0.02] px-2 text-[10.5px] font-medium transition hover:bg-white/[0.06]"
-            title="Engine mode & Gateway"
+            className="kx-glass-btn flex h-6.5 items-center gap-1.5 rounded-full px-2.5 text-[10.5px] font-medium text-white"
           >
             <span
               className="h-1.5 w-1.5 rounded-full"
               style={{
                 background:
                   mode === "GRANDMASTER"
-                    ? "var(--kx-primary)"
+                    ? "#F472B6"
                     : gatewayStatus?.online
                       ? "#34D399"
                       : "#F87171",
@@ -263,17 +259,17 @@ export const TopBar: React.FC = () => {
         )}
 
         {/* Workbench Inspector Toggles */}
-        <div className="mx-0.5 hidden items-center gap-0.5 rounded-md border border-[var(--kx-hairline)] bg-white/[0.02] p-0.5 md:flex">
+        <div className="mx-0.5 hidden items-center gap-0.5 rounded-full border border-white/[0.10] bg-black/35 p-0.5 md:flex">
           {workbenchButtons.map((b) => {
             const active = workbenchOpen && workbenchTab === b.id;
             return (
               <button
                 key={b.id}
                 onClick={() => (active ? setWorkbenchOpen(false) : setWorkbenchTab(b.id))}
-                className={`flex h-5.5 items-center gap-1 rounded px-1.5 text-[11px] transition ${
+                className={`flex h-5.5 items-center gap-1 rounded-full px-2 text-[11px] transition ${
                   active
-                    ? "bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
-                    : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-[var(--kx-text)]"
+                    ? "kx-glass-btn-active"
+                    : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-white"
                 }`}
                 title={b.label}
               >

@@ -171,7 +171,7 @@ export function createDefaultSettings(): AppSettings {
       uiFontSizePx: 14,
       lineHeight: 1.62,
       motionLevel: "full",
-      landing3dPreset: "ascii_eye",
+      landing3dPreset: "mentalist_ascii",
       customFonts: [],
       groupSidebarByProject: true,
       showBackendStatus: true,
@@ -365,7 +365,14 @@ export class SettingsStore {
         },
         chat: { ...defaults.chat, ...(raw.chat ?? {}) },
         voice: { ...defaults.voice, ...(raw.voice ?? {}) },
-        ui: { ...defaults.ui, ...(raw.ui ?? {}) },
+        ui: {
+          ...defaults.ui,
+          ...(raw.ui ?? {}),
+          landing3dPreset:
+            raw.ui?.landing3dPreset === "ascii_eye"
+              ? "mentalist_ascii"
+              : raw.ui?.landing3dPreset ?? defaults.ui.landing3dPreset,
+        },
         cloud: { ...defaults.cloud, ...(raw.cloud ?? {}) },
         profile: { ...defaults.profile, ...(raw.profile ?? {}) },
       };

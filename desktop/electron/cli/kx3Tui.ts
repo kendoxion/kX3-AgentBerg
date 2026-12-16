@@ -82,13 +82,29 @@ const ANSI = {
   red: "\x1b[38;2;248;113;113m",
 };
 
-const RED_EYE_BANNER = [
-  `${ANSI.ruby}          .,-=+*#%@@%#*+=-,.          ${ANSI.reset}`,
-  `${ANSI.crimson}     .-=+*#%@@###${ANSI.bold}(@)${ANSI.reset}${ANSI.crimson}###@@%#*+=-.     ${ANSI.reset}`,
-  `${ANSI.crimson}   <==*#%@@####${ANSI.bold}(( • ))${ANSI.reset}${ANSI.crimson}####@@%#*==>   ${ANSI.reset}`,
-  `${ANSI.crimson}     .-=+*#%@@###${ANSI.bold}(@)${ANSI.reset}${ANSI.crimson}###@@%#*+=-.     ${ANSI.reset}`,
-  `${ANSI.ruby}          \`'-=+*#%@@%#*+=-'\`          ${ANSI.reset}`,
-].join("\n");
+const MENTALIST_BANNER = [
+  "                          .,::;;::::,, .                ",
+  "                       :;iit1t1;11:,,:i:::              ",
+  "                      :;i111fi:ii1i:,  ,,,              ",
+  "                     ,;i1t1;1ftt111i;;:,,::             ",
+  "                     ,;11tt;C##8000Cfti::::,            ",
+  "                      ;11ttiG80888Cffti,,,              ",
+  "                     ,;11111C0fL8LtCfti;,               ",
+  "                     ,;1i111L8G00i1GCfti,               ",
+  "                      :iiii;t8##Gi:fGL1;   ,            ",
+  "    ,1LfLfi;,        ,,;i;i;iG00GLt1tL1:,               ",
+  "   ;f8GCGtGti:      :;;;iiiiit00CCftfLi:                ",
+  "  :GGGt:;iCLii      :i;;;iiii;f0GCLf1;::;;:.            ",
+  "  :Gf1;1ffLCL;.    ,::::::,:1ffLCLfiittti:   ,.,,,,     ",
+  "   GC1itG88GL:    :::,,,   ;fffLCCCfft:,   ,:::::,      ",
+  "  ,CCtif000Ctt;:::,,,:. ;1fLLCCGCff1:   ,,::::,,,       ",
+  " ,iGGfif@8CG8GLi:,,, ,  tGGLtiii1;,. ,::::::,  ,.       ",
+  " ,f#01;i@##80Lt::;::;;,  11:::::, . ,:::::,   ,.,       ",
+  "  1GCfLL#@@8GCfLCGCCLf1;;;,,.,,      .,,,,     ..       ",
+  "   ,1f11ttttCG0CftCC1iii;iiii;,               ,,,       ",
+]
+  .map((line, i) => `${i < 9 ? ANSI.amber : ANSI.violet}${line}${ANSI.reset}`)
+  .join("\n");
 
 async function runMain(): Promise<void> {
   const parsed = parseKx3CliArgs(process.argv.slice(2));
@@ -244,15 +260,12 @@ async function runMain(): Promise<void> {
   // Interactive standalone ultra-fast CLI loop
   const health = await apiGet<{ activeSelection?: { modelId?: string; reasoningEffort?: string | null } }>("/v1/health");
   console.log("");
-  console.log(RED_EYE_BANNER);
+  console.log(MENTALIST_BANNER);
   console.log(
-    `\n${ANSI.crimson}${ANSI.bold}  InvokerKX3 Fast CLI v4.1${ANSI.reset} ${ANSI.dim}· Direct Zero-Overhead Mode · Ctrl+C aborts turn${ANSI.reset}`,
+    `\n  ${ANSI.amber}${ANSI.bold}kx3${ANSI.reset}  ${ANSI.violet}${health.activeSelection?.modelId ?? "default"}${ANSI.reset}  ${ANSI.dim}${currentMode} · ${process.cwd()}${ANSI.reset}`,
   );
   console.log(
-    `  ${ANSI.violet}Model:${ANSI.reset} ${health.activeSelection?.modelId ?? "default"}  ${ANSI.cyan}Mode:${ANSI.reset} ${currentMode}  ${ANSI.dim}CWD: ${process.cwd()}${ANSI.reset}`,
-  );
-  console.log(
-    `  ${ANSI.dim}Commands: /model [filter] · /orch <prompt> · /effort <off|low|med|high|xhigh|max> · /mode <ultra_codex|build|plan|debug> · /new · /quit${ANSI.reset}\n`,
+    `  ${ANSI.dim}/model  /orch  /effort  /mode  /new  /quit  (Ctrl+C cancel)${ANSI.reset}\n`,
   );
 
   const rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: `${ANSI.crimson}kx3>${ANSI.reset} ` });

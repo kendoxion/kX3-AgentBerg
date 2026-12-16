@@ -20,6 +20,7 @@ import { SkillManager } from "../electron/mcp/skillManager";
 import { LocalRpcServer } from "../electron/rpc/localServer";
 import { createSecretVault } from "../electron/security/secretVault";
 import { NEBULA_EFFORT_STOPS } from "../src/components/chat/NebulaEffortPopover";
+import { PATRICK_ASCII_ROWS, PATRICK_COLOR_ROWS, PATRICK_COLS, PATRICK_ROWS } from "../src/components/chat/patrickJaneAsciiData";
 
 const tempDirs: string[] = [];
 function makeTmpDir(): string {
@@ -40,9 +41,21 @@ afterEach(() => {
 });
 
 describe("InvokerKX3 Desktop v4.1 — Red ASCII Eye, Effort Slider, Multi-Model Orchestrator & Preemptive Cancel", () => {
-  it("defaults landing3dPreset to ascii_eye and exposes all 7 Nebula effort stops", () => {
+  it("defaults landing3dPreset to mentalist_ascii, migrates legacy ascii_eye, and validates Patrick Jane ASCII + 7 effort stops", () => {
     const def = createDefaultSettings();
-    expect(def.ui.landing3dPreset).toBe("ascii_eye");
+    expect(def.ui.landing3dPreset).toBe("mentalist_ascii");
+
+    // Verify legacy ascii_eye saved on disk upgrades automatically to mentalist_ascii
+    const dir = makeTmpDir();
+    const cfgPath = path.join(dir, "settings.json");
+    fs.writeFileSync(cfgPath, JSON.stringify({ ui: { landing3dPreset: "ascii_eye" } }), "utf8");
+    const store = new SettingsStore(cfgPath, createSecretVault(null));
+    expect(store.get().ui.landing3dPreset).toBe("mentalist_ascii");
+
+    expect(PATRICK_ASCII_ROWS.length).toBe(PATRICK_ROWS);
+    expect(PATRICK_COLOR_ROWS.length).toBe(PATRICK_ROWS);
+    expect(PATRICK_ASCII_ROWS[0].length).toBe(PATRICK_COLS);
+    expect(PATRICK_COLOR_ROWS[0].length).toBe(PATRICK_COLS * 3);
 
     const values = NEBULA_EFFORT_STOPS.map((s) => s.value);
     expect(values).toEqual(["none", "", "low", "medium", "high", "xhigh", "max"]);

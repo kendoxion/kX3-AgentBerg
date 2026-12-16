@@ -185,16 +185,16 @@ export const CommandPalette: React.FC = () => {
     },
     {
       id: "cycle-3d",
-      label: locale === "en" ? "Cycle Landing Stage (Red Eye / Astra 3D / Nebula / Grid / Off)" : "Сменить сцену (Красный Глаз / Astra 3D / Nebula / Grid / Выкл)",
-      keywords: "3d threejs eye ascii landing animation stage 3д глаз сцена анимация",
-      icon: <Box size={14} className="text-rose-400" />,
+      label: locale === "en" ? "Cycle Landing Stage (Mentalist / Astra / Nebula / Grid / Off)" : "Сменить сцену (Mentalist / Astra / Nebula / Grid / Выкл)",
+      keywords: "3d threejs mentalist patrick jane ascii landing stage сцена",
+      icon: <Box size={14} className="text-pink-400" />,
       run: () => {
         if (!settings) return;
-        const presets: Landing3dPreset[] = ["ascii_eye", "astra_core", "nebula_field", "kinetic_grid", "off"];
-        const cur = settings.ui.landing3dPreset ?? "ascii_eye";
+        const presets: Landing3dPreset[] = ["mentalist_ascii", "astra_core", "nebula_field", "kinetic_grid", "off"];
+        const cur = settings.ui.landing3dPreset === "ascii_eye" ? "mentalist_ascii" : settings.ui.landing3dPreset ?? "mentalist_ascii";
         const next = presets[(presets.indexOf(cur) + 1) % presets.length];
         void saveSettings({ ...settings, ui: { ...settings.ui, landing3dPreset: next } });
-        showToast(`Landing Stage: ${next}`);
+        showToast(`Stage: ${next}`);
       },
     },
     {

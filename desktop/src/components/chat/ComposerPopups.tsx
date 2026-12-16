@@ -4,6 +4,7 @@ import { PERMISSION_MODES, type PermissionMode } from "@shared/types/claudeCode"
 import type { FolderEntity, ReasoningEffort } from "@shared/types/entities";
 import type { AppSettings, ModelDescriptor, ModelPolicyKind, ModelSelection, ModelTaskStrength } from "@shared/types/settings";
 import { inferModelPolicy, inferTaskStrengths, inferVendorKey } from "@shared/domain/taskModelRouter";
+import { GlassSwitch } from "@/components/ui/GlassSwitch";
 
 export const THINKING_LEVELS: Array<{ value: ReasoningEffort | ""; labelRu: string; labelEn: string; descRu: string }> = [
   { value: "", labelRu: "Авто", labelEn: "Auto", descRu: "По умолчанию для модели" },
@@ -136,8 +137,8 @@ export const PermissionModePopover: React.FC<{
   onClose: () => void;
 }> = ({ mode, locale, onSelect, onClose }) => (
   <div
-    className="absolute bottom-full left-6 z-30 mb-2 w-[340px] overflow-hidden rounded-xl border border-[var(--kx-hairline)] p-2 shadow-2xl"
-    style={{ background: "var(--kx-surface-high)" }}
+    className="kx-glass-surface absolute bottom-full left-0 z-50 mb-2.5 w-[310px] overflow-hidden rounded-[20px] p-2.5"
+    onPointerDown={(e) => e.stopPropagation()}
   >
     <div className="mb-1.5 flex items-center justify-between px-2 py-1">
       <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kx-text)]">
@@ -190,8 +191,8 @@ export const ProjectFolderPopover: React.FC<{
   const isInAppData = Boolean(activeFolder?.workspacePath && /appdata[\\/]+roaming[\\/]+invokerkx3/i.test(activeFolder.workspacePath));
   return (
     <div
-      className="absolute bottom-full left-6 z-30 mb-2 w-[380px] overflow-hidden rounded-xl border border-[var(--kx-hairline)] p-2.5 shadow-2xl"
-      style={{ background: "var(--kx-surface-high)" }}
+      className="kx-glass-surface absolute bottom-full left-0 z-50 mb-2.5 w-[360px] overflow-hidden rounded-[20px] p-3"
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between px-1">
         <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--kx-text)]">
@@ -341,31 +342,28 @@ export const ModelPickerPopover: React.FC<{
 
   return (
     <div
-      className="absolute bottom-full left-4 z-30 mb-2 w-[500px] max-w-[92vw] overflow-hidden rounded-2xl border border-[var(--kx-hairline)] p-3 shadow-2xl"
-      style={{ background: "var(--kx-surface)" }}
+      className="kx-glass-surface kx-iridescent-frame absolute bottom-full left-0 z-50 mb-2.5 w-[490px] max-w-[92vw] overflow-hidden rounded-[22px] p-3.5"
+      onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2.5">
           <span className="text-[13px] font-semibold text-[var(--kx-text)]">
-            {locale === "en" ? "Models & Smart Router" : "Модели и умный роутер"}
+            {locale === "en" ? "Models" : "Модели"}
           </span>
           {onToggleAutoRoute && (
-            <button
-              onClick={() => onToggleAutoRoute(!autoRoute)}
-              className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-medium transition ${
-                autoRoute
-                  ? "border-[var(--kx-secondary)]/60 bg-[var(--kx-secondary)]/15 text-[var(--kx-secondary)]"
-                  : "border-[var(--kx-hairline)] bg-white/[0.03] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
-              }`}
-              title={locale === "en" ? "Automatically pick best model per task" : "Автоматически сортировать и выбирать модель под задачу"}
-            >
-              <Sparkles size={10} />
-              <span>Auto-Route {autoRoute ? "ON" : "OFF"}</span>
-            </button>
+            <div className="flex items-center gap-1.5">
+              <Sparkles size={11} className="text-pink-300" />
+              <span className="text-[11px] text-[var(--kx-text-muted)]">Auto</span>
+              <GlassSwitch
+                checked={autoRoute}
+                onChange={onToggleAutoRoute}
+                label="Auto Task Router"
+              />
+            </div>
           )}
         </div>
-        <button onClick={onClose} className="rounded p-0.5 text-[var(--kx-text-muted)] hover:bg-white/10 hover:text-[var(--kx-text)]">
-          <X size={14} />
+        <button onClick={onClose} className="kx-glass-icon h-6 w-6 text-[var(--kx-text-muted)] hover:text-white">
+          <X size={13} />
         </button>
       </div>
 
@@ -393,10 +391,10 @@ export const ModelPickerPopover: React.FC<{
               setPolicyFilter(pol.id);
               setOnlyFavorites(false);
             }}
-            className={`rounded-md px-2 py-1 font-medium transition ${
+            className={`rounded-full px-2.5 py-0.5 font-medium ${
               !onlyFavorites && policyFilter === pol.id
-                ? "bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
-                : "bg-white/[0.04] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                ? "kx-glass-btn-active"
+                : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
             }`}
           >
             {pol.label}

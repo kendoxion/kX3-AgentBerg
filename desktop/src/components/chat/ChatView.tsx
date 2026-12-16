@@ -205,8 +205,8 @@ export const ChatView: React.FC = () => {
           </div>
           <button
             onClick={() => void cancelActiveAction()}
-            className="flex items-center gap-1.5 rounded-md border border-rose-400/55 bg-rose-500/20 px-2.5 py-1 text-[11.5px] font-semibold text-rose-100 shadow-[0_0_16px_rgba(244,63,94,0.25)] transition hover:bg-rose-500/35"
-            title="Преждевременно отменить (Esc)"
+            className="kx-glass-danger flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold"
+            title="Esc"
           >
             <Ban size={12} />
             <span>{locale === "en" ? "Cancel (Esc)" : "Отменить (Esc)"}</span>

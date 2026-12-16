@@ -181,15 +181,15 @@ export const Sidebar: React.FC = () => {
           </div>
           <button
             onClick={() => void openProjectDirectory()}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--kx-hairline)] bg-white/[0.02] text-[var(--kx-text-muted)] transition hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
+            className="kx-glass-icon h-7.5 w-7.5 shrink-0 text-[var(--kx-text-muted)] hover:text-white"
             title={t(locale, "openFolder")}
           >
             <FolderPlus size={13} />
           </button>
           <button
             onClick={() => void startNewChat(null)}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-[var(--kx-primary)]/40 bg-[var(--kx-primary-container)]/50 text-[var(--kx-primary)] transition hover:bg-[var(--kx-primary-container)]"
-            title="New Session (Ctrl+N)"
+            className="kx-glass-btn-active flex h-7.5 w-7.5 shrink-0 items-center justify-center rounded-[10px]"
+            title="Ctrl+N"
           >
             <MessageSquarePlus size={13} />
           </button>
@@ -213,10 +213,10 @@ export const Sidebar: React.FC = () => {
                 <button
                   key={item.id}
                   onClick={() => void navigate(item.id)}
-                  className={`flex items-center justify-between gap-1.5 rounded-lg px-2 py-1.5 text-[11.5px] transition ${
+                  className={`flex items-center justify-between gap-1.5 rounded-xl px-2.5 py-1.5 text-[11.5px] transition ${
                     active
-                      ? "kx-iridescent-pill border font-medium text-white"
-                      : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
+                      ? "kx-glass-btn-active font-medium text-white"
+                      : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
                   }`}
                 >
                   <span className="flex min-w-0 items-center gap-1.5 truncate">
@@ -316,10 +316,10 @@ export const Sidebar: React.FC = () => {
                           return (
                             <div
                               key={chat.id}
-                              className={`group rounded-lg px-2 py-1.5 transition ${
+                              className={`group rounded-xl px-2.5 py-1.5 transition ${
                                 active
-                                  ? "kx-iridescent-pill border text-[var(--kx-text)]"
-                                  : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
+                                  ? "kx-glass-btn-active text-white"
+                                  : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
                               }`}
                             >
                               <div className="flex items-center justify-between gap-1.5">
@@ -359,10 +359,10 @@ export const Sidebar: React.FC = () => {
                     return (
                       <div
                         key={chat.id}
-                        className={`group flex items-center justify-between gap-1 rounded-lg px-2 py-1.5 text-[12px] transition ${
+                        className={`group flex items-center justify-between gap-1 rounded-xl px-2.5 py-1.5 text-[12px] transition ${
                           active
-                            ? "kx-iridescent-pill border text-[var(--kx-text)]"
-                            : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
+                            ? "kx-glass-btn-active text-white"
+                            : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
                         }`}
                       >
                         <button onClick={() => void navigate("chat", chat.id)} className="min-w-0 flex-1 truncate text-left">
@@ -404,10 +404,10 @@ export const Sidebar: React.FC = () => {
               return (
                 <div
                   key={chat.id}
-                  className={`group rounded-lg px-2 py-1.5 transition ${
+                  className={`group rounded-xl px-2.5 py-1.5 transition ${
                     active
-                      ? "kx-iridescent-pill border text-[var(--kx-text)]"
-                      : "text-[var(--kx-text-muted)] hover:bg-white/[0.04] hover:text-[var(--kx-text)]"
+                      ? "kx-glass-btn-active text-white"
+                      : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-1">
@@ -507,35 +507,35 @@ export const Sidebar: React.FC = () => {
 
         {/* Sleek Utility Icon Bar */}
         <div className="flex items-center justify-between px-1">
-          <div className="flex items-center gap-0.5">
+          <div className="flex items-center gap-1">
             <button
               onClick={() => void navigate("settings")}
-              className={`rounded-md p-1.5 transition ${
-                activeView === "settings" ? "bg-[var(--kx-surface-high)] text-[var(--kx-primary)]" : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
+              className={`h-7 w-7 ${
+                activeView === "settings" ? "kx-glass-btn-active flex items-center justify-center rounded-[10px]" : "kx-glass-icon text-[var(--kx-text-muted)] hover:text-white"
               }`}
               title={t(locale, "settings")}
             >
-              <Settings size={14} />
+              <Settings size={13} />
             </button>
             <button
               onClick={() => setUsageModalOpen(true)}
-              className="rounded-md p-1.5 text-[var(--kx-text-muted)] transition hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
-              title="Usage & Context Window"
+              className="kx-glass-icon h-7 w-7 text-[var(--kx-text-muted)] hover:text-white"
+              title="Usage"
             >
-              <Gauge size={14} />
+              <Gauge size={13} />
             </button>
             <button
               onClick={() => setShortcutsModalOpen(true)}
-              className="rounded-md p-1.5 text-[var(--kx-text-muted)] transition hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
-              title="Shortcuts (Ctrl+/)"
+              className="kx-glass-icon h-7 w-7 text-[var(--kx-text-muted)] hover:text-white"
+              title="Ctrl+/"
             >
-              <Keyboard size={14} />
+              <Keyboard size={13} />
             </button>
           </div>
           <button
             onClick={() => void startNewChat(null)}
-            className="flex h-6 w-6 items-center justify-center rounded-full border border-[var(--kx-hairline)] text-[var(--kx-text-muted)] transition hover:border-[var(--kx-primary)]/50 hover:text-[var(--kx-primary)]"
-            title="New Session (Ctrl+N)"
+            className="kx-glass-btn-active flex h-7 w-7 items-center justify-center rounded-full"
+            title="Ctrl+N"
           >
             <MessageSquarePlus size={12} />
           </button>
