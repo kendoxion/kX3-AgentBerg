@@ -266,8 +266,7 @@ export const CommandPalette: React.FC = () => {
       onClick={() => setOpen(false)}
     >
       <div
-        className="kx-iridescent-frame w-full max-w-[600px] overflow-hidden rounded-xl shadow-2xl"
-        style={{ background: "rgba(15, 15, 20, 0.96)" }}
+        className="kx-surface-pop w-full max-w-[600px] overflow-hidden rounded-xl"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2.5 border-b border-[var(--kx-hairline)] px-4 py-3">
@@ -465,8 +464,7 @@ export const QuickSummonOverlay: React.FC = () => {
       onClick={() => setOpen(false)}
     >
       <div
-        className="kx-iridescent-frame w-full max-w-[640px] rounded-2xl p-3 shadow-2xl"
-        style={{ background: "rgba(15, 15, 20, 0.96)" }}
+        className="kx-surface-pop w-full max-w-[640px] rounded-2xl p-3"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-2 flex items-center justify-between px-1 text-[11px] text-[var(--kx-text-muted)]">

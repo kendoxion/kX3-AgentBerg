@@ -212,7 +212,7 @@ export const WorkSummaryCard: React.FC<{
   };
 
   return (
-    <div className="kx-iridescent-card my-4 overflow-hidden rounded-2xl text-xs">
+    <div className="kx-surface-card my-4 overflow-hidden rounded-xl text-xs">
       {/* Summary Header Bar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/[0.06] px-3.5 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
@@ -308,7 +308,7 @@ export const WorkSummaryCard: React.FC<{
                   type="button"
                   disabled={busyPath === "__all__"}
                   onClick={() => void undoAll()}
-                  className="kx-glass-danger flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium disabled:opacity-40"
+                  className="kx-btn-danger flex items-center gap-1 rounded-md px-2.5 py-0.5 text-[10.5px] font-medium disabled:opacity-40"
                 >
                   <RotateCcw size={10} />
                   <span>{locale === "en" ? "Undo All" : "Откатить все"}</span>
@@ -359,16 +359,16 @@ export const WorkSummaryCard: React.FC<{
                   <button
                     type="button"
                     onClick={() => openRevisionInWorkbench(file.latestRevisionId)}
-                    className="kx-glass-btn flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-white"
+                    className="kx-btn flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] text-zinc-200"
                   >
-                    <FileDiff size={10} className="text-pink-300" />
+                    <FileDiff size={10} className="text-[var(--kx-primary)]" />
                     <span>Diff</span>
                   </button>
                   <button
                     type="button"
                     disabled={busyPath === file.path}
                     onClick={() => void rollbackFile(file)}
-                    className="kx-glass-btn flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-[var(--kx-text-muted)] hover:text-white disabled:opacity-40"
+                    className="kx-btn flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] disabled:opacity-40"
                     title={file.allRolledBack ? "Redo" : "Undo"}
                   >
                     <RotateCcw size={10} />

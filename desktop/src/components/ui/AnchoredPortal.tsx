@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 interface AnchoredPortalProps {
   open: boolean;
   anchorRef: React.RefObject<HTMLElement | null>;
+  fallbackAnchorRef?: React.RefObject<HTMLElement | null>;
   align?: "left" | "center" | "right";
   gap?: number;
   onClose: () => void;
@@ -18,6 +19,7 @@ interface AnchoredPortalProps {
 export const AnchoredPortal: React.FC<AnchoredPortalProps> = ({
   open,
   anchorRef,
+  fallbackAnchorRef,
   align = "center",
   gap = 8,
   onClose,
@@ -34,13 +36,23 @@ export const AnchoredPortal: React.FC<AnchoredPortalProps> = ({
     if (!open) return;
 
     const update = () => {
-      const anchor = anchorRef.current;
+      const anchor = anchorRef.current ?? fallbackAnchorRef?.current ?? null;
       const panel = panelRef.current;
-      if (!anchor || !panel) return;
+      if (!panel) return;
 
-      const aRect = anchor.getBoundingClientRect();
       const pRect = panel.getBoundingClientRect();
       const pad = 12;
+
+      if (!anchor) {
+        setCoords({
+          left: Math.max(pad, Math.round((window.innerWidth - pRect.width) / 2)),
+          bottom: 84,
+          ready: true,
+        });
+        return;
+      }
+
+      const aRect = anchor.getBoundingClientRect();
 
       let left = aRect.left;
       if (align === "center") {
@@ -65,7 +77,7 @@ export const AnchoredPortal: React.FC<AnchoredPortalProps> = ({
       window.removeEventListener("resize", update);
       window.removeEventListener("scroll", update, true);
     };
-  }, [open, anchorRef, align, gap]);
+  }, [open, anchorRef, fallbackAnchorRef, align, gap]);
 
   useEffect(() => {
     if (!open) return;
@@ -74,6 +86,7 @@ export const AnchoredPortal: React.FC<AnchoredPortalProps> = ({
       if (!target) return;
       if (panelRef.current?.contains(target)) return;
       if (anchorRef.current?.contains(target)) return;
+      if (fallbackAnchorRef?.current?.contains(target)) return;
       onClose();
     };
     const onKeyDown = (ev: KeyboardEvent) => {

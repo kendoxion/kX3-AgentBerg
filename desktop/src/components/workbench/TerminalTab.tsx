@@ -269,7 +269,7 @@ export const TerminalTab: React.FC = () => {
                 if (!r.ok && r.error) showToast(r.error);
               })
             }
-            className="kx-glass-btn-active flex items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] font-semibold"
+            className="kx-btn-active flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium"
             title="kx3 CLI Window"
           >
             <ExternalLink size={10} />

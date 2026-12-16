@@ -7,6 +7,7 @@ import { useWorkstationStore } from "@/store/useWorkstationStore";
 import { ChatLanding } from "./ChatLanding";
 import { Composer } from "./Composer";
 import { MessageItem } from "./MessageItem";
+import type { ToolCallMeta } from "./ToolCallCard";
 import { ApprovalBanner, AskUserCard } from "./RichOutputs";
 import { WorkSummaryCard } from "./WorkSummaryCard";
 
@@ -64,6 +65,23 @@ export const ChatView: React.FC = () => {
   const rafScrollRef = useRef<number | null>(null);
   const locale = settings?.ui.locale ?? "ru";
   const hasUnrolledRevisions = useMemo(() => revisions.some((r) => !r.rolledBack), [revisions]);
+
+  // Index tool call metadata (name + arguments) by toolCallId so TOOL messages render structured ToolCallCards
+  const toolCallMetaById = useMemo(() => {
+    const map = new Map<string, ToolCallMeta>();
+    for (const m of messages) {
+      if (m.role !== "ASSISTANT" || !m.toolCallsJson) continue;
+      try {
+        const calls = JSON.parse(m.toolCallsJson) as Array<{ id: string; name: string; arguments: string }>;
+        for (const c of calls) {
+          if (c?.id) map.set(c.id, { name: c.name, arguments: c.arguments ?? "" });
+        }
+      } catch {
+        // ignore malformed json
+      }
+    }
+    return map;
+  }, [messages]);
 
   // Smooth zero-jank rAF auto-scroll (only pins bottom when user is already near bottom)
   useEffect(() => {
@@ -171,12 +189,12 @@ export const ChatView: React.FC = () => {
 
   return (
     <section
-      className="kx-ambient-iridescent flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+      className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
       style={{ background: "var(--kx-canvas)" }}
     >
       {/* Live Execution / Preemptive Cancel Ribbon */}
       {isBusy && (
-        <div className="kx-iridescent-bar flex items-center justify-between border-b border-white/[0.08] bg-[#100E16]/90 px-5 py-1.5 text-xs backdrop-blur-md">
+        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[var(--kx-surface-1)] px-5 py-1.5 text-xs">
           <div className="flex items-center gap-2 text-[var(--kx-text)]">
             {streamingDraft?.activeToolName ? (
               <>
@@ -188,7 +206,7 @@ export const ChatView: React.FC = () => {
               </>
             ) : pendingChat && !streamingDraft ? (
               <>
-                <Loader2 size={13} className="animate-spin text-rose-400" />
+                <Loader2 size={13} className="animate-spin text-[var(--kx-primary)]" />
                 <span>{pendingChat.label}</span>
               </>
             ) : streamingDraft?.reasoning && !streamingDraft.content ? (
@@ -198,7 +216,7 @@ export const ChatView: React.FC = () => {
               </>
             ) : (
               <>
-                <span className="h-2 w-2 animate-pulse rounded-full bg-rose-500" />
+                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--kx-primary)]" />
                 <span>{locale === "en" ? "Streaming response…" : "Генерация ответа…"}</span>
               </>
             )}
@@ -208,11 +226,11 @@ export const ChatView: React.FC = () => {
           </div>
           <button
             onClick={() => void cancelActiveAction()}
-            className="kx-glass-danger flex items-center gap-1.5 rounded-full px-3 py-1 text-[11.5px] font-semibold"
+            className="kx-btn-danger flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium"
             title="Esc"
           >
             <Ban size={12} />
-            <span>{locale === "en" ? "Cancel (Esc)" : "Отменить (Esc)"}</span>
+            <span>{locale === "en" ? "Stop (Esc)" : "Отменить (Esc)"}</span>
           </button>
         </div>
       )}
@@ -350,6 +368,7 @@ export const ChatView: React.FC = () => {
                     >
                       <MessageItem
                         message={m}
+                        toolMeta={m.toolCallId ? toolCallMetaById.get(m.toolCallId) : undefined}
                         isStreaming={isLive}
                         streamContent={isLive ? streamingDraft.content : undefined}
                         streamReasoning={isLive ? streamingDraft.reasoning : undefined}
@@ -369,6 +388,7 @@ export const ChatView: React.FC = () => {
                   <MessageItem
                     key={m.id}
                     message={m}
+                    toolMeta={m.toolCallId ? toolCallMetaById.get(m.toolCallId) : undefined}
                     isStreaming={isLive}
                     streamContent={isLive ? streamingDraft.content : undefined}
                     streamReasoning={isLive ? streamingDraft.reasoning : undefined}

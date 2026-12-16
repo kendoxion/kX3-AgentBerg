@@ -271,8 +271,8 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
               const f = ev.dataTransfer.files?.[0];
               if (f) handleImageFile(f);
             }}
-            className={`kx-glass-surface kx-iridescent-frame group relative flex w-full items-center justify-center overflow-hidden rounded-[26px] bg-[#08070C]/92 px-3 py-2.5 transition ${
-              dragActive ? "ring-2 ring-pink-400/80" : ""
+            className={`kx-surface-card group relative flex w-full items-center justify-center overflow-hidden rounded-2xl bg-[#09090B] px-3 py-2.5 transition ${
+              dragActive ? "ring-2 ring-[var(--kx-primary)]/70" : ""
             }`}
           >
             <PatrickJaneAsciiCanvas
@@ -284,16 +284,16 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
             <div className="absolute right-2.5 top-2.5 flex items-center gap-1 opacity-0 transition group-hover:opacity-100">
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="kx-glass-btn flex h-[22px] items-center gap-1 rounded-full px-2 text-[10px] font-medium text-white"
+                className="kx-btn flex h-[24px] items-center gap-1 rounded-md px-2 text-[10.5px] font-medium text-zinc-200"
                 title={locale === "en" ? "Drop, paste, or upload image → ASCII" : "Загрузить картинку → ASCII"}
               >
-                <ImagePlus size={10} className="text-pink-300" />
+                <ImagePlus size={10} className="text-[var(--kx-primary)]" />
                 <span>{locale === "en" ? "Image" : "Картинка"}</span>
               </button>
               {customArt && (
                 <button
                   onClick={() => void resetToPatrick()}
-                  className="kx-glass-icon h-[22px] w-[22px] text-[var(--kx-text-muted)] hover:text-white"
+                  className="kx-btn-icon h-[24px] w-[24px]"
                   title="Patrick Jane"
                 >
                   <RotateCcw size={10} />
@@ -305,35 +305,35 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
 
         {/* Compact Inline Custom ASCII Studio Bar (Upload / Ctrl+V / Drop + Palette + Charset) */}
         {asciiStudioOpen && (
-          <div className="kx-glass-surface flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl px-3 py-2 text-[10.5px]">
+          <div className="kx-surface-card flex w-full flex-wrap items-center justify-between gap-2 rounded-xl px-3 py-2 text-[10.5px]">
             <div className="flex flex-wrap items-center gap-1.5">
               <button
                 onClick={() => fileInputRef.current?.click()}
-                className="kx-glass-btn-active flex h-[22px] items-center gap-1 rounded-full px-2.5 font-medium"
+                className="kx-btn-active flex h-[24px] items-center gap-1 rounded-md px-2.5 font-medium"
               >
                 <ImagePlus size={10} />
                 <span>{locale === "en" ? "Pick Image / Ctrl+V" : "Выбрать / Ctrl+V"}</span>
               </button>
-              <div className="flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-black/40 p-0.5">
+              <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-black/35 p-0.5">
                 {ASCII_PALETTES.map((p) => (
                   <button
                     key={p.id}
                     onClick={() => handleStyleUpdate(p.id, charset)}
-                    className={`h-[18px] rounded-full px-2 text-[10px] transition ${
-                      paletteMode === p.id ? "bg-white/18 text-white" : "text-[var(--kx-text-muted)] hover:text-white"
+                    className={`h-[20px] rounded-md px-2 text-[10px] transition ${
+                      paletteMode === p.id ? "bg-white/14 text-white" : "text-[var(--kx-text-muted)] hover:text-white"
                     }`}
                   >
                     {p.label}
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-0.5 rounded-full border border-white/[0.08] bg-black/40 p-0.5">
+              <div className="flex items-center gap-0.5 rounded-lg border border-white/[0.08] bg-black/35 p-0.5">
                 {ASCII_CHARSETS.map((c) => (
                   <button
                     key={c.id}
                     onClick={() => handleStyleUpdate(paletteMode, c.id)}
-                    className={`h-[18px] rounded-full px-2 text-[10px] transition ${
-                      charset === c.id ? "bg-white/18 text-white" : "text-[var(--kx-text-muted)] hover:text-white"
+                    className={`h-[20px] rounded-md px-2 text-[10px] transition ${
+                      charset === c.id ? "bg-white/14 text-white" : "text-[var(--kx-text-muted)] hover:text-white"
                     }`}
                   >
                     {c.label}
@@ -344,7 +344,7 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
             {customArt && (
               <button
                 onClick={() => void resetToPatrick()}
-                className="kx-glass-btn flex h-[22px] items-center gap-1 rounded-full px-2 text-[10px] text-[var(--kx-text-muted)] hover:text-white"
+                className="kx-btn flex h-[24px] items-center gap-1 rounded-md px-2 text-[10px]"
               >
                 <RotateCcw size={10} />
                 <span>Patrick Jane</span>
@@ -357,11 +357,11 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
         <div className="flex w-full flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             {activeFolder && (
-              <div className="kx-glass-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[12px] text-white">
-                <FolderGit2 size={12} className="text-pink-300" />
+              <div className="kx-btn inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[11.5px] text-zinc-200">
+                <FolderGit2 size={12} className="text-[var(--kx-primary)]" />
                 <span className="max-w-[200px] truncate font-medium">{activeFolder.name}</span>
                 {activeFolder.gitBranch && (
-                  <span className="inline-flex items-center gap-0.5 font-mono text-[10.5px] opacity-70">
+                  <span className="inline-flex items-center gap-0.5 font-mono text-[10.5px] opacity-65">
                     <GitBranch size={10} />
                     {activeFolder.gitBranch}
                   </span>
@@ -370,15 +370,15 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
             )}
           </div>
 
-          <div className="flex flex-wrap items-center gap-0.5 rounded-full border border-white/[0.09] bg-black/35 p-0.5 text-[10px] backdrop-blur-md">
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border border-white/[0.08] bg-white/[0.02] p-0.5 text-[10.5px]">
             {SCENE_PRESETS.map((sc) => (
               <button
                 key={sc.id}
                 onClick={() => void saveSettings({ ...settings, ui: { ...settings.ui, landing3dPreset: sc.id } })}
-                className={`h-[22px] rounded-full px-2 font-medium transition ${
+                className={`h-[22px] rounded-md px-2 font-medium transition ${
                   preset3d === sc.id
-                    ? "kx-glass-btn-active"
-                    : "text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-white"
+                    ? "bg-white/[0.11] text-white"
+                    : "text-[var(--kx-text-muted)] hover:bg-white/[0.05] hover:text-white"
                 }`}
               >
                 {sc.label}
@@ -386,31 +386,31 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
             ))}
             <button
               onClick={() => setAsciiStudioOpen((v) => !v)}
-              className={`ml-0.5 flex h-[22px] items-center gap-1 rounded-full px-2 font-medium transition ${
-                asciiStudioOpen || customArt ? "kx-glass-btn-active" : "kx-glass-btn text-white"
+              className={`ml-0.5 flex h-[22px] items-center gap-1 rounded-md px-2 font-medium transition ${
+                asciiStudioOpen || customArt ? "kx-btn-active" : "kx-btn text-zinc-200"
               }`}
               title="Custom Image -> ASCII (Desktop + CLI)"
             >
-              <ImagePlus size={10} className="text-pink-300" />
+              <ImagePlus size={10} className="text-[var(--kx-primary)]" />
               <span>{customArt ? "Custom" : "+ASCII"}</span>
             </button>
             <button
               onClick={() => void openProjectDirectory()}
-              className="kx-glass-btn ml-0.5 flex h-[22px] items-center gap-1 rounded-full px-2 text-white"
+              className="kx-btn ml-0.5 flex h-[22px] items-center gap-1 rounded-md px-2 text-zinc-200"
             >
-              <FolderPlus size={10} className="text-pink-300" />
+              <FolderPlus size={10} className="text-[var(--kx-primary)]" />
               <span>{locale === "en" ? "Folder" : "Папка"}</span>
             </button>
           </div>
         </div>
 
-        {/* Compact Tactile Liquid Glass Quick Actions */}
+        {/* Compact Obsidian Quick Actions */}
         <div className="flex w-full flex-wrap items-center justify-center gap-1.5">
           {actions.map((act) => (
             <button
               key={act.title}
               onClick={act.onClick}
-              className="kx-glass-btn flex h-[28px] items-center gap-1.5 rounded-xl px-2.5 text-[11px] font-medium text-white"
+              className="kx-btn flex h-[28px] items-center gap-1.5 rounded-lg px-2.5 text-[11px] font-medium text-zinc-200"
             >
               {act.icon}
               <span className="truncate">{act.title}</span>
@@ -431,11 +431,11 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
                 <button
                   key={`${fav.providerId}:${fav.modelId}`}
                   onClick={() => void selectFavorite(fav.providerId, fav.modelId)}
-                  className={`flex h-[24px] items-center gap-1.5 rounded-full px-2.5 text-[10.5px] ${
-                    active ? "kx-glass-btn-active" : "kx-glass-btn text-[var(--kx-text)]"
+                  className={`flex h-[24px] items-center gap-1.5 rounded-md px-2.5 text-[10.5px] ${
+                    active ? "kx-btn-active" : "kx-btn text-[var(--kx-text)]"
                   }`}
                 >
-                  <Star size={9} className="fill-pink-300 text-pink-300" />
+                  <Star size={9} className="fill-[var(--kx-primary)] text-[var(--kx-primary)]" />
                   <img src={`./assets/vendors/ic_vendor_${vk}.svg`} alt="" className="h-3 w-3 object-contain" />
                   <span className="font-mono">{fav.modelId}</span>
                 </button>
@@ -451,7 +451,7 @@ export const ChatLanding: React.FC<Props> = ({ onSendQuick }) => {
               <button
                 key={c.id}
                 onClick={() => void navigate("chat", c.id)}
-                className="kx-glass-btn max-w-[200px] truncate rounded-full px-2.5 py-0.5 text-[var(--kx-text-muted)] hover:text-white"
+                className="kx-btn max-w-[200px] truncate rounded-md px-2.5 py-0.5"
               >
                 {c.title}
               </button>

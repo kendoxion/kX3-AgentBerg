@@ -134,14 +134,14 @@ export const Sidebar: React.FC = () => {
 
   const renderStatusBadge = (chatId: string) => {
     if (pendingApprovals.some((a) => a.chatId === chatId)) {
-      return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-white shadow-[0_0_8px_#fff]" title="Awaiting approval" />;
+      return <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-amber-300" title="Awaiting approval" />;
     }
     if (activeStreamingSet.has(chatId)) {
-      return <Loader2 size={10} className="shrink-0 animate-spin text-white drop-shadow-[0_0_6px_rgba(255,255,255,0.7)]" />;
+      return <Loader2 size={10} className="shrink-0 animate-spin text-zinc-200" />;
     }
     if (completedChats[chatId]) {
       return (
-        <span className="shrink-0 rounded-full border border-white/35 bg-white/[0.12] px-1.5 py-0.2 text-[9px] font-medium text-white shadow-[0_0_8px_rgba(255,255,255,0.22)]">
+        <span className="shrink-0 rounded border border-white/15 bg-white/[0.08] px-1.5 py-0.2 text-[9px] font-medium text-zinc-200">
           {locale === "en" ? "Done" : "Готово"}
         </span>
       );
@@ -479,11 +479,11 @@ export const Sidebar: React.FC = () => {
           <img
             src={`./assets/heroes/${profile.tier.iconFile}`}
             alt={profile.tier.nameEn}
-            className="h-5 w-5 shrink-0 object-contain grayscale contrast-125 drop-shadow-[0_0_8px_rgba(255,255,255,0.48)]"
+            className="h-5 w-5 shrink-0 object-contain grayscale contrast-125"
           />
           <div className="min-w-0 flex-1">
             <div className="flex items-center justify-between text-[10px]">
-              <span className="font-semibold text-white [text-shadow:0_0_8px_rgba(255,255,255,0.3)]">
+              <span className="font-semibold text-zinc-100">
                 {locale === "en" ? profile.tier.nameEn : profile.tier.nameRu} · Lv.{profile.level}
               </span>
               <span className="font-mono text-[9px] text-zinc-400">
@@ -492,7 +492,7 @@ export const Sidebar: React.FC = () => {
             </div>
             <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="kx-mono-glow-bar h-full rounded-full transition-all duration-300"
+                className="kx-mono-bar h-full rounded-full transition-all duration-300"
                 style={{ width: `${Math.round(profile.progressFraction * 100)}%` }}
               />
             </div>

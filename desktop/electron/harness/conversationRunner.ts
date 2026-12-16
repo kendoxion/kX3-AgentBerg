@@ -927,14 +927,34 @@ export class ConversationRunner {
     }
   }
 
-  private async getCachedGitBranch(workspaceDir: string): Promise<string | null> {
+  private async getCachedGitBranch(workspaceDir: string, signal?: AbortSignal): Promise<string | null> {
+    if (signal?.aborted) return null;
     const now = Date.now();
     const cached = this.gitBranchCache.get(workspaceDir);
     if (cached && now - cached.at < 5_000) {
       return cached.branch;
     }
-    const branch = await getGitBranch(workspaceDir);
-    this.gitBranchCache.set(workspaceDir, { branch, at: now });
+    const branchPromise = getGitBranch(workspaceDir);
+    if (!signal) {
+      const branch = await branchPromise;
+      this.gitBranchCache.set(workspaceDir, { branch, at: now });
+      return branch;
+    }
+    const branch = await new Promise<string | null>((resolve) => {
+      const onAbort = () => resolve(null);
+      signal.addEventListener("abort", onAbort, { once: true });
+      branchPromise.then(
+        (b) => {
+          signal.removeEventListener("abort", onAbort);
+          this.gitBranchCache.set(workspaceDir, { branch: b, at: Date.now() });
+          resolve(b);
+        },
+        () => {
+          signal.removeEventListener("abort", onAbort);
+          resolve(null);
+        },
+      );
+    });
     return branch;
   }
 
@@ -1173,7 +1193,7 @@ export class ConversationRunner {
           freshSettings.agents.agents.find((a) => a.id === freshSettings.agents.activeAgentId) ??
           freshSettings.agents.agents[0];
         const workspaceDir = this.resolveWorkspaceForChat(chatId, incognito);
-        const gitBranch = await this.getCachedGitBranch(workspaceDir);
+        const gitBranch = await this.getCachedGitBranch(workspaceDir, controller.signal);
         if (controller.signal.aborted) {
           store.appendMessage({
             chatId,

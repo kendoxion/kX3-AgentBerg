@@ -16,9 +16,11 @@ import { t } from "@/i18n/dict";
 import { parseFileLinkTarget, renderMarkdownWithKatex, splitStableMarkdownBlocks } from "@/utils/markdownRenderer";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 import { ChartCard, DiagramCard, QuickReplyBar } from "./RichOutputs";
+import { ToolCallCard, type ToolCallMeta } from "./ToolCallCard";
 
 interface Props {
   message: MessageEntity;
+  toolMeta?: ToolCallMeta;
   isStreaming?: boolean;
   streamContent?: string;
   streamReasoning?: string;
@@ -37,6 +39,7 @@ const MemoMarkdownBlock = React.memo<{ block: string }>(({ block }) => {
 export const MessageItem: React.FC<Props> = React.memo(
   ({
     message,
+    toolMeta,
     isStreaming,
     streamContent,
     streamReasoning,
@@ -58,14 +61,12 @@ export const MessageItem: React.FC<Props> = React.memo(
     const isActivelyThinking = Boolean(isStreaming && reasoning && !content);
 
     const [userToggledThinking, setUserToggledThinking] = useState<boolean | null>(null);
-    const [userToggledTool, setUserToggledTool] = useState<boolean | null>(null);
     const [editing, setEditing] = useState(false);
     const [editText, setEditText] = useState(message.content);
     const [liveSeconds, setLiveSeconds] = useState(0);
 
     const autoExpand = settings?.chat.autoExpandReasoning !== false;
     const thinkingOpen = userToggledThinking ?? (viewMode === "verbose" || (isActivelyThinking && autoExpand));
-    const toolExpanded = userToggledTool ?? (viewMode === "verbose");
 
     useEffect(() => {
       if (!isActivelyThinking) return;
@@ -152,22 +153,17 @@ export const MessageItem: React.FC<Props> = React.memo(
     if (message.role === "TOOL") {
       if (viewMode === "summary") return null;
       return (
-        <div className="my-1.5 ml-1">
-          <button
-            onClick={() => setUserToggledTool(!toolExpanded)}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--kx-hairline)] bg-white/[0.02] px-2.5 py-1 text-[12px] text-[var(--kx-text-muted)] transition hover:bg-white/[0.05]"
-          >
-            {toolExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
-            <Wrench size={12} className={message.status === "ERROR" ? "text-red-400" : "text-[var(--kx-tertiary)]"} />
-            <span>{locale === "en" ? "Tool output" : "Результат инструмента"}</span>
-            <span className="font-mono text-[11px] opacity-60">({content.length})</span>
-          </button>
-          {toolExpanded && (
-            <pre className="mt-1.5 max-h-64 overflow-auto rounded-xl border border-[var(--kx-hairline)] bg-black/45 p-3 font-mono text-[11.5px] text-[var(--kx-text-muted)]">
-              {content}
-            </pre>
-          )}
-        </div>
+        <ToolCallCard
+          message={message}
+          meta={toolMeta}
+          defaultExpanded={viewMode === "verbose"}
+          locale={locale}
+          onOpenFile={(fp) => openFileInWorkbench(fp)}
+          onCopy={(txt) => {
+            void navigator.clipboard.writeText(txt);
+            showToast(locale === "en" ? "Tool output copied" : "Вывод скопирован");
+          }}
+        />
       );
     }
 

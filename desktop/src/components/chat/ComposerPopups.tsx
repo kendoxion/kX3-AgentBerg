@@ -137,7 +137,7 @@ export const PermissionModePopover: React.FC<{
   onClose: () => void;
 }> = ({ mode, locale, onSelect, onClose }) => (
   <div
-    className="kx-glass-surface w-[300px] overflow-hidden rounded-[18px] p-2.5"
+    className="kx-surface-pop w-[300px] overflow-hidden rounded-2xl p-2.5"
     onPointerDown={(e) => e.stopPropagation()}
   >
     <div className="mb-1.5 flex items-center justify-between px-2 py-1">
@@ -191,7 +191,7 @@ export const ProjectFolderPopover: React.FC<{
   const isInAppData = Boolean(activeFolder?.workspacePath && /appdata[\\/]+roaming[\\/]+invokerkx3/i.test(activeFolder.workspacePath));
   return (
     <div
-      className="kx-glass-surface w-[350px] overflow-hidden rounded-[18px] p-2.5"
+      className="kx-surface-pop w-[350px] overflow-hidden rounded-2xl p-2.5"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between px-1">
@@ -354,7 +354,7 @@ export const ModelPickerPopover: React.FC<{
 
   return (
     <div
-      className="kx-glass-surface kx-iridescent-frame w-[520px] max-w-[92vw] overflow-hidden rounded-[20px] p-3"
+      className="kx-surface-pop w-[520px] max-w-[92vw] overflow-hidden rounded-2xl p-3"
       onPointerDown={(e) => e.stopPropagation()}
     >
       <div className="mb-2 flex items-center justify-between gap-2">
@@ -364,7 +364,7 @@ export const ModelPickerPopover: React.FC<{
           </span>
           {onToggleAutoRoute && (
             <div className="flex items-center gap-1.5">
-              <Sparkles size={11} className="text-pink-300" />
+              <Sparkles size={11} className="text-[var(--kx-primary)]" />
               <span className="text-[11px] text-[var(--kx-text-muted)]">Auto</span>
               <GlassSwitch
                 checked={autoRoute}
@@ -374,7 +374,7 @@ export const ModelPickerPopover: React.FC<{
             </div>
           )}
         </div>
-        <button onClick={onClose} className="kx-glass-icon h-6 w-6 text-[var(--kx-text-muted)] hover:text-white">
+        <button onClick={onClose} className="kx-btn-icon h-6 w-6">
           <X size={13} />
         </button>
       </div>
@@ -403,10 +403,10 @@ export const ModelPickerPopover: React.FC<{
               setPolicyFilter(pol.id);
               setOnlyFavorites(false);
             }}
-            className={`rounded-full px-2.5 py-0.5 font-medium ${
+            className={`rounded-md px-2.5 py-0.5 font-medium ${
               !onlyFavorites && policyFilter === pol.id
-                ? "kx-glass-btn-active"
-                : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
+                ? "kx-btn-active"
+                : "kx-btn"
             }`}
           >
             {pol.label}

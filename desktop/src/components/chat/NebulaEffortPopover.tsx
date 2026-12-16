@@ -145,7 +145,7 @@ export const NebulaEffortPopover: React.FC<{
 
   return (
     <div
-      className="kx-glass-surface kx-iridescent-frame w-[296px] select-none rounded-[20px] p-3"
+      className="kx-surface-pop w-[296px] select-none rounded-2xl p-3"
       onPointerDown={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         if (e.key === "Escape") onClose();
@@ -156,7 +156,7 @@ export const NebulaEffortPopover: React.FC<{
     >
       {/* Compact Header */}
       <div className="mb-3 flex items-center justify-between px-0.5">
-        <Zap size={15} className="fill-[#F472B6] text-[#F472B6]" />
+        <Zap size={14} className="text-[var(--kx-primary)]" />
         <button
           type="button"
           onClick={() => {
@@ -165,23 +165,23 @@ export const NebulaEffortPopover: React.FC<{
               onOpenModelPicker();
             }
           }}
-          className="flex items-center gap-1.5 text-[14px] font-medium tracking-[-0.015em] text-[#F4F4F6] transition hover:opacity-85"
+          className="flex items-center gap-1.5 text-[13px] font-medium tracking-[-0.015em] text-[#F4F4F6] transition hover:opacity-85"
         >
           <span className="max-w-[140px] truncate">{displayModel}</span>
-          <span className="kx-iridescent-text font-semibold">{activeStop.tierWord}</span>
-          <ChevronRight size={14} className="text-white/55" />
+          <span className="font-semibold text-[var(--kx-primary)]">{activeStop.tierWord}</span>
+          <ChevronRight size={13} className="text-white/50" />
         </button>
         <div className="w-4" />
       </div>
 
-      {/* Liquid Glass Specular Nebula Pill Track */}
+      {/* Tactile Obsidian Effort Slider Track */}
       <div
         ref={trackRef}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={() => setDragFraction(null)}
-        className="relative h-10 w-full touch-none cursor-grab overflow-hidden rounded-full border border-white/[0.22] bg-[#161320]/90 shadow-[inset_0_2px_6px_rgba(0,0,0,0.55),inset_0_-1px_1px_rgba(255,255,255,0.16)] active:cursor-grabbing"
+        className="relative h-9 w-full touch-none cursor-grab overflow-hidden rounded-full border border-white/[0.14] bg-[#0B0B0E] active:cursor-grabbing"
         role="slider"
         aria-label="Reasoning effort"
         aria-valuemin={0}
@@ -192,21 +192,18 @@ export const NebulaEffortPopover: React.FC<{
           className={`absolute inset-y-0 left-0 rounded-full ${dragFraction === null ? "transition-[width] duration-150 ease-out" : ""}`}
           style={{
             width: `calc(${Math.max(15, displayFraction * 100)}%)`,
-            background:
-              "linear-gradient(90deg, rgba(236,72,153,0.92) 0%, rgba(168,85,247,0.90) 48%, rgba(126,184,255,0.90) 100%)",
-            boxShadow:
-              "inset 0 1.5px 1px rgba(255,255,255,0.48), 0 0 24px rgba(236, 72, 153, 0.45)",
+            background: "linear-gradient(90deg, rgba(217,119,87,0.45) 0%, rgba(217,119,87,0.85) 100%)",
           }}
         />
         <canvas
           ref={canvasRef}
-          className="pointer-events-none absolute inset-0 h-full w-full opacity-95"
+          className="pointer-events-none absolute inset-0 h-full w-full opacity-45"
         />
-        {/* Sculpted Crystal Glass Thumb */}
+        {/* Precision Thumb */}
         <div
-          className={`pointer-events-none absolute top-1/2 h-9 w-9 -translate-y-1/2 rounded-full border border-white/85 bg-gradient-to-br from-white via-[#F9ECFA] to-[#EAD7F8] shadow-[inset_0_1.5px_2px_rgba(255,255,255,0.95),0_2px_14px_rgba(255,255,255,0.55)] ${dragFraction === null ? "transition-[left] duration-150 ease-out" : ""}`}
+          className={`pointer-events-none absolute top-1/2 h-8 w-8 -translate-y-1/2 rounded-full border border-white/80 bg-[#F4F4F5] shadow-[0_2px_8px_rgba(0,0,0,0.45)] ${dragFraction === null ? "transition-[left] duration-150 ease-out" : ""}`}
           style={{
-            left: `calc(${displayFraction * 100}% - ${displayFraction * 36}px)`,
+            left: `calc(${displayFraction * 100}% - ${displayFraction * 32}px)`,
           }}
         />
       </div>
@@ -221,10 +218,10 @@ export const NebulaEffortPopover: React.FC<{
               setDragFraction(null);
               commitIndex(idx);
             }}
-            className={`rounded-lg px-1.5 py-0.5 transition ${
+            className={`rounded-md px-1.5 py-0.5 transition ${
               idx === activeIdx
-                ? "kx-glass-btn-active text-white"
-                : "text-white/45 hover:bg-white/[0.07] hover:text-white/90"
+                ? "kx-btn-active text-white"
+                : "text-white/45 hover:bg-white/[0.06] hover:text-white/90"
             }`}
           >
             {stop.shortLabel}

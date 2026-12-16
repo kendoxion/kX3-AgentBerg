@@ -136,17 +136,17 @@ export const OrchestratorPopover: React.FC<{
 
   return (
     <div
-      className="kx-glass-surface kx-iridescent-frame w-[420px] max-w-[92vw] overflow-hidden rounded-[20px] p-3"
+      className="kx-surface-pop w-[420px] max-w-[92vw] overflow-hidden rounded-2xl p-3"
       onPointerDown={(e) => e.stopPropagation()}
     >
       {/* Header */}
       <div className="mb-2.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Layers size={14} className="text-pink-400" />
+          <Layers size={14} className="text-[var(--kx-primary)]" />
           <span className="text-[13px] font-semibold text-[var(--kx-text)]">
             {locale === "en" ? "Orchestrator" : "Оркестратор"}
           </span>
-          <span className="rounded-full border border-white/12 bg-white/[0.05] px-2 py-0.5 font-mono text-[10px] text-[var(--kx-text-muted)]">
+          <span className="rounded-md border border-white/10 bg-white/[0.04] px-1.5 py-0.5 font-mono text-[10px] text-[var(--kx-text-muted)]">
             {targets.length}/5
           </span>
         </div>
@@ -155,9 +155,9 @@ export const OrchestratorPopover: React.FC<{
           <button
             type="button"
             onClick={autoPickTop3}
-            className="kx-glass-btn flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[10.5px] font-medium text-white"
+            className="kx-btn flex items-center gap-1 rounded-md px-2 py-0.5 text-[10.5px] font-medium text-zinc-200"
           >
-            <Wand2 size={10} className="text-pink-300" />
+            <Wand2 size={10} className="text-[var(--kx-primary)]" />
             <span>Top 3</span>
           </button>
           <GlassSwitch
@@ -166,7 +166,7 @@ export const OrchestratorPopover: React.FC<{
             onChange={onSetEnabled}
             label="Toggle Multi-Model Orchestrator"
           />
-          <button type="button" onClick={onClose} className="kx-glass-icon h-6 w-6 text-[var(--kx-text-muted)] hover:text-white">
+          <button type="button" onClick={onClose} className="kx-btn-icon h-6 w-6">
             <X size={12} />
           </button>
         </div>
@@ -179,8 +179,8 @@ export const OrchestratorPopover: React.FC<{
             key={st.id}
             type="button"
             onClick={() => onSetStrategy(st.id)}
-            className={`rounded-xl px-2 py-1.5 text-[11px] font-medium ${
-              strategy === st.id ? "kx-glass-btn-active" : "kx-glass-btn text-[var(--kx-text-muted)] hover:text-white"
+            className={`rounded-lg px-2 py-1.5 text-[11px] font-medium ${
+              strategy === st.id ? "kx-btn-active" : "kx-btn"
             }`}
           >
             {st.label}
@@ -190,21 +190,21 @@ export const OrchestratorPopover: React.FC<{
 
       {/* Selected Roster */}
       {targets.length > 0 && (
-        <div className="mb-2.5 flex flex-wrap gap-1.5 rounded-xl border border-white/[0.09] bg-black/30 p-2">
+        <div className="mb-2.5 flex flex-wrap gap-1.5 rounded-xl border border-white/[0.08] bg-black/30 p-2">
           {targets.map((tg, idx) => {
             const prov = settings.providers.find((p) => p.id === tg.providerId);
             const vk = inferVendorKey(tg.modelId, prov?.name, prov?.format);
             return (
               <div
                 key={`${tg.providerId}:${tg.modelId}`}
-                className="kx-glass-btn flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px]"
+                className="kx-btn flex items-center gap-1.5 rounded-md px-2 py-0.5 text-[11px]"
               >
                 <img src={`./assets/vendors/ic_vendor_${vk}.svg`} alt="" className="h-3.5 w-3.5 object-contain" />
                 <span className="max-w-[120px] truncate font-mono text-[var(--kx-text)]">{tg.modelId}</span>
                 <button
                   type="button"
                   onClick={() => cycleRole(idx)}
-                  className="rounded-full bg-pink-500/25 px-1.5 py-0.2 font-mono text-[9.5px] uppercase text-pink-200 hover:bg-pink-500/40"
+                  className="rounded bg-white/[0.1] px-1.5 py-0.2 font-mono text-[9.5px] uppercase text-zinc-200 hover:bg-white/[0.18]"
                 >
                   {tg.role}
                 </button>
@@ -264,9 +264,9 @@ export const OrchestratorPopover: React.FC<{
               key={`${c.providerId}::${c.modelId}`}
               type="button"
               onClick={() => toggleTarget(c)}
-              className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-1.5 text-left text-[11.5px] transition ${
+              className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[11.5px] transition ${
                 checked
-                  ? "kx-glass-btn-active text-white"
+                  ? "kx-btn-active text-white"
                   : "border border-transparent text-[var(--kx-text-muted)] hover:bg-white/[0.06] hover:text-[var(--kx-text)]"
               }`}
             >
