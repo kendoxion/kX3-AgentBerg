@@ -1,5 +1,6 @@
 package com.kendoxion.kx3ag.feature.chat
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -138,6 +139,7 @@ private fun IncognitoToggle(active: Boolean, onClick: () -> Unit) {
         onClick = onClick,
         shape = CircleShape,
         color = if (active) colors.primaryContainer else colors.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
+        border = BorderStroke(1.dp, if (active) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier.size(HEADER_BUTTON),
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -187,6 +189,7 @@ private fun HeaderSubtitle(state: ChatUiState, onPickModel: () -> Unit, onOpenCo
                 onClick = onPickModel,
                 shape = CircleShape,
                 color = colors.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
+                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
                 modifier = Modifier.weight(1f, fill = false),
             ) {
                 Row(
@@ -264,10 +267,12 @@ internal fun Modifier.renameOnLongPress(rename: () -> Unit): Modifier = this
 
 @Composable
 private fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
+    val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
+        color = colors.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
         modifier = Modifier.size(HEADER_BUTTON),
     ) {
         Box(contentAlignment = Alignment.Center) { content() }

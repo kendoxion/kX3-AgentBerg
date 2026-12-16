@@ -90,7 +90,10 @@ jobs:
           if (gh release view "$env:GITHUB_REF_NAME" 2>$null) {
             gh release upload "$env:GITHUB_REF_NAME" desktop/release/*.exe --clobber
           } else {
-            gh release create "$env:GITHUB_REF_NAME" desktop/release/*.exe --title "InvokerKX3 $env:GITHUB_REF_NAME" --notes "InvokerKX3 Desktop Windows x64 + native Rust kx3-core" --verify-tag
+            gh release create "$env:GITHUB_REF_NAME" desktop/release/*.exe --title "InvokerKX3 $env:GITHUB_REF_NAME" --notes "InvokerKX3 Desktop Windows x64 + Android Aether OLED Edition" --verify-tag
+            if ($LASTEXITCODE -ne 0) {
+              gh release upload "$env:GITHUB_REF_NAME" desktop/release/*.exe --clobber
+            }
           }
 
   android-build:
@@ -230,18 +233,19 @@ jobs:
             digest=$("$apksigner" verify --print-certs dist/InvokerKX3.apk | awk '/certificate SHA-256 digest:/ && !found {found = $NF} END {print found}' || true)
           fi
           cat > release-notes.md <<EOF
-          ## InvokerKX3 $GITHUB_REF_NAME
+          ## InvokerKX3 $GITHUB_REF_NAME — Desktop + Android Aether OLED Edition
 
           ### Downloads
-          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`) — Full unrestricted edition (all 36+ tools, DeepSeek Harness + 20/20 agent stack, Python 3.13, Accessibility phone control, Authentic Dota 2 Hero HUD, editable 6-slot item attributes, Lv. 30 talents, 3-mode engine).
-          - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`) — Play Protect friendly edition without \`AccessibilityService\`.
-          - **\`source.code.zip\`** — Complete source snapshot (Android app + \`backend/\` Cloudflare Workers gateway).
+          - **Windows x64 Desktop (\`InvokerKX3-Desktop-Setup-${APP_VERSION}.exe\` & Portable \`.exe\`)** — Full Electron + React 19 + native Rust \`kx3-core.exe\` workstation with Higgsfield AI MCP, Aether engines (\`/goal\`, \`/doctor\`, \`/caveman\`, live widgets), 1-click MCP & Skill Pack installer, Usage Analytics, Auto-Updater, and \`--safe-gpu\` low-RAM hardware compatibility.
+          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`) — Full Android APK with **Aether OLED** pitch-black design, sage-mint glass accents, animated wavy tool progress bar, morphing floating composer pill, 36+ tools, Python 3.13, Accessibility phone control, Authentic Dota 2 Hero HUD, Lv. 30 Talent Tree, and 3-mode Cloudflare engine.
+          - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`) — Play Protect friendly Android APK without \`AccessibilityService\`.
+          - **\`source.code.zip\`** — Complete source snapshot (Desktop + Android + Cloudflare Workers gateway).
 
-          ### Highlights
-          - **100% Official Valve Dota 2 HD Ability & Item Icons (Zero AI Generation):** Replaced all 28 ability & item icons across **Morphling**, **Anti-Mage**, **Phantom Lancer**, **Tinker**, and **Terrorblade** with crisp official Valve Dota 2 HD PNGs (`Mana Break`, `Blink`, `Counterspell`, `Mana Void`, `Spirit Lance`, `Doppelganger`, `Phantom Rush`, `Juxtapose`, `Laser`, `March of the Machines`, `Defense Matrix`, `Rearm`, `Reflection`, `Conjure Image`, `Metamorphosis`, `Sunder`, `Waveform`, `Adaptive Strike`, `Attribute Shift`, `Diffusal Blade`, `Blink Dagger`, `Eye of Skadi`, `Manta Style`, `Ethereal Blade`, `Divine Rapier`)
-          - **Live Animated Dota 2 Talent Tree Branch Ignition:** Custom Compose Canvas Talent Tree medallion (on both the live Hero HUD and Talent Tree sheet) + outward molten-gold sweep on talent cards — picking Left/Right at Lv. 10/15/20/25 or Lv. 30 Grandmaster dynamically ignites the exact branch from trunk to tip with golden sparks, shockwave halo, and 8-segment arc pips
-          - **Signed 1-Tap QR & Deep Link Setup (`kx3://setup`):** Constant-time HMAC-SHA256 verification, Arcane Obsidian & Gold confirmation dialog, Android Keystore persistence, Hybrid/God Mode auto-switch, live ping, and manual paste in **Settings → Network**
-          - **Ukrainian (`uk`) / Russian (`ru`) / English (`en`) Localization** + **Exo 2 / Russo One / JetBrains Mono** typography + **Cloudflare Workers Gateway**
+          ### What's New in v7.0.0
+          - **Aether OLED Design Port (Android APK):** Pitch-black true-OLED \`#000000\` surfaces + signature Sage-Mint (\`#8ED8A8\`) & Aether Blue (\`#A8C7FA\`) palettes, calm tightened corner scale, rounded-square \`12dp\` icon badges, \`1dp\` OLED hairlines, animated squiggly/wavy Canvas progress bars on running tools & reasoning blocks, and a morphing floating pill composer with coral Stop and focused primary rim glow.
+          - **Canonical Model Specs & 1M Context Sync (Desktop + Android):** Exact **1,048,576 tokens (1024K / 1M)** context window support for \`DeepSeek-V4.1-Flash-1214\` across both Desktop and Android, plus accurate capabilities & token pricing.
+          - **Higgsfield AI MCP + 1-Click MCP & Skill Pack Installer (Desktop):** OAuth 2.1 PKCE + DCR login, live model catalog discovery, direct image/video generation in Model Picker & Media Studio, plus one-click install for Context7, GitHub, Fetch, Filesystem, Playwright, Sequential Thinking, Firecrawl, and Higgsfield.
+          - **Aether Harness Engines + Low-RAM Performance (Desktop):** Secret Redactor, \`/caveman\` concise mode, \`/doctor\` environment diagnostics, \`/goal\` autonomous goal-judge loop, live HTML widgets, Usage Analytics modal, Release Update Checker, and \`--safe-gpu\` universal GPU compatibility.
 
           **APK Signing Certificate SHA-256:** \`${digest:-verified}\` (\`${SIGNING_MODE:-unknown}\`)
           EOF
@@ -252,8 +256,11 @@ jobs:
             gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME" --notes-file release-notes.md
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
-            gh release create "$GITHUB_REF_NAME" dist/* \
+            if ! gh release create "$GITHUB_REF_NAME" dist/* \
               --title "InvokerKX3 $GITHUB_REF_NAME" \
               --notes-file release-notes.md \
-              --verify-tag
+              --verify-tag; then
+              gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME" --notes-file release-notes.md
+              gh release upload "$GITHUB_REF_NAME" dist/* --clobber
+            fi
           fi

@@ -20,7 +20,8 @@ object ModelInfoParser {
     private const val TOKENS_PER_MILLION = 1_000_000.0
     private val CONTEXT_KEYS = listOf(
         "context_length", "context_window", "max_context_length", "inputTokenLimit", "max_model_len",
-        "max_input_tokens", "contextLength", "context_size", "max_context_tokens", "context",
+        "max_input_tokens", "contextLength", "context_size", "max_context_tokens", "max_sequence_length",
+        "max_position_embeddings", "context",
     )
     private val CONTEXT_LIMIT_KEYS = listOf("context", "context_length", "input")
     private val PRICE_TABLE_KEYS = listOf("pricing", "price", "prices", "cost")
@@ -63,7 +64,8 @@ object ModelInfoParser {
             name = entry.string("displayName") ?: entry.string("name")?.takeIf { geminiName == null } ?: entry.string("display_name"),
             contextLength = CONTEXT_KEYS.firstNotNullOfOrNull { entry.int(it) }
                 ?: entry.obj("top_provider")?.int("context_length")
-                ?: (entry.obj("limit") ?: entry.obj("limits"))?.let { limits -> CONTEXT_LIMIT_KEYS.firstNotNullOfOrNull { limits.int(it) } },
+                ?: (entry.obj("limit") ?: entry.obj("limits"))?.let { limits -> CONTEXT_LIMIT_KEYS.firstNotNullOfOrNull { limits.int(it) } }
+                ?: ModelHeuristics.canonicalContextLength(id),
             vision = capabilities?.flag("vision", "image_input") ?: entry.flag("supports_vision", "vision") ?: inputs?.contains(IMAGE),
             reasoning = reasoning,
             output = outputs?.let(::outputOf) ?: capabilities?.flag("image_generation")?.let { if (it) ModelOutput.TEXT_AND_IMAGE else null },

@@ -131,6 +131,8 @@
     <string name="appearance_dynamic_colors_summary">Замінити фірмову тему InvokerKX3 Obsidian &amp; Gold кольорами шпалер Android</string>
     <string name="appearance_show_backend_status">Показувати статус Backend онлайн</string>
     <string name="appearance_show_backend_status_summary">Зелений/червоний індикатор Cloudflare Gateway на кнопці режиму зверху</string>
+    <string name="theme_aether_oled">Aether OLED</string>
+    <string name="theme_aether_blue">Aether Blue</string>
     <string name="theme_invoker_obsidian">Invoker Gold</string>
     <string name="theme_dota_beta">Dota 2 (Test)</string>
     <string name="theme_morphling_tide">Morphling Aqua</string>

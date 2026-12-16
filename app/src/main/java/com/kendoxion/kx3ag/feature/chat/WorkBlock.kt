@@ -70,6 +70,7 @@ fun WorkBlock(work: ReplyPart.Work, modifier: Modifier = Modifier, trailing: (@C
     ExpandableBlock(
         title = title,
         modifier = modifier,
+        isActive = current != null || isThinking,
         trailing = trailing,
         leading = {
             when {
@@ -109,7 +110,11 @@ private fun StepDetails(step: WorkStep) {
 @Composable
 private fun ToolStep(call: ToolCallUi) {
     val look = ToolLook.of(call)
-    ExpandableBlock(title = look.titleText(), leading = { StatusMark(call.status) }) { ToolDetails(call) }
+    ExpandableBlock(
+        title = look.titleText(),
+        isActive = call.status == ToolStatus.RUNNING,
+        leading = { StatusMark(call.status) },
+    ) { ToolDetails(call) }
 }
 
 @Composable

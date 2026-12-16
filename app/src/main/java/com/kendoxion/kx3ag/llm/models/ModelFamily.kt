@@ -74,9 +74,28 @@ internal object ModelHeuristics {
     )
     private val VISION = Regex(
         "gpt-4o|gpt-4[.]1|gpt-4-turbo|gpt-5|(?<![a-z0-9])o[34](?![0-9])|claude-(3|sonnet|opus|haiku|[4-9])|gemini|gemma-?[3-9]|" +
-            "llama-?4|llama-3[.]2-.*vision|pixtral|mistral-(small|medium)-3|(?<![a-z])vl(?![a-z])|vision|qvq|omni|kimi-k2[.]5|" +
+            "deepseek-v[4-9]|llama-?4|llama-3[.]2-.*vision|pixtral|mistral-(small|medium)-3|(?<![a-z])vl(?![a-z])|vision|qvq|omni|kimi-k2[.]5|" +
             "grok-[4-9]|glm-[0-9.]+v|muse|step-?3|seed-?1[.][5-9]|nova-(lite|pro|premier)|phi-4-multimodal|minimax-(m2[.]5|vl)",
     )
+    private val CONTEXT_1M = Regex(
+        "deepseek-v4(?:[.]1)?(?:-flash)?|gemini-(2[.]5|[3-9])|gpt-4[.]1|qwen3[.]5",
+    )
+    private val CONTEXT_200K = Regex(
+        "claude-(3[.-]7|opus-4|sonnet-4|haiku-4|(opus|sonnet|haiku)-[5-9]|[4-9])|(?<![a-z0-9])o[34](?![0-9])",
+    )
+    private val CONTEXT_128K = Regex(
+        "deepseek-(v3|r1|chat|reasoner)|gpt-4o",
+    )
+
+    fun canonicalContextLength(modelId: String): Int? {
+        val id = modelId.lowercase()
+        return when {
+            CONTEXT_1M.containsMatchIn(id) -> 1_048_576
+            CONTEXT_200K.containsMatchIn(id) -> 200_000
+            CONTEXT_128K.containsMatchIn(id) -> 128_000
+            else -> null
+        }
+    }
 
     fun guess(modelId: String): HeuristicTraits {
         val id = modelId.lowercase()

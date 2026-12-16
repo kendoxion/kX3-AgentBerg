@@ -24,8 +24,8 @@ fun AssistantTheme(
     val app = context.applicationContext as? App
     val preset by remember(app) {
         app?.container?.settings?.settings?.map { it.ui.resolvedTheme }
-    }?.collectAsStateWithLifecycle(initialValue = AppThemePreset.INVOKER_OBSIDIAN)
-        ?: remember { mutableStateOf(AppThemePreset.INVOKER_OBSIDIAN) }
+    }?.collectAsStateWithLifecycle(initialValue = AppThemePreset.AETHER_OLED)
+        ?: remember { mutableStateOf(AppThemePreset.AETHER_OLED) }
 
     val colorScheme = when {
         preset == AppThemePreset.SYSTEM_DYNAMIC && DynamicColorSupport.isAvailable ->

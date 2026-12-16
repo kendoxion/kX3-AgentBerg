@@ -4,6 +4,8 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 enum class AppThemePreset {
+    AETHER_OLED,
+    AETHER_BLUE,
     INVOKER_OBSIDIAN,
     DOTA_BETA,
     MORPHLING_TIDE,
@@ -21,7 +23,7 @@ data class InterfaceSettings(
     val swipeRight: SwipeAction = SwipeAction.TRASH,
     val swipeLeft: SwipeAction = SwipeAction.ARCHIVE,
     val dynamicColors: Boolean = false,
-    val themePreset: AppThemePreset = AppThemePreset.INVOKER_OBSIDIAN,
+    val themePreset: AppThemePreset = AppThemePreset.AETHER_OLED,
     val showBackendStatus: Boolean = true,
     val showLobbyHero: Boolean = true,
     val lobbyAgentId: String = AgentProfile.MORPHLING_AGENT_ID,
@@ -31,7 +33,7 @@ data class InterfaceSettings(
     val dismissedUpdateVersion: String = "",
 ) {
     val resolvedTheme: AppThemePreset
-        get() = if (dynamicColors && themePreset == AppThemePreset.INVOKER_OBSIDIAN) {
+        get() = if (dynamicColors && (themePreset == AppThemePreset.AETHER_OLED || themePreset == AppThemePreset.INVOKER_OBSIDIAN)) {
             AppThemePreset.SYSTEM_DYNAMIC
         } else {
             themePreset

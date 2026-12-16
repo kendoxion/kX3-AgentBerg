@@ -1,6 +1,10 @@
 package com.kendoxion.kx3ag.feature.chat
 
 import com.kendoxion.kx3ag.ui.components.AnimatedIcon
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.animation.core.animateFloatAsState
@@ -55,7 +59,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.FilledIconButton
-import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -145,6 +148,7 @@ fun ChatInput(
     if (settledAt != wrappedAt) wrappedAt = settledAt
     val stacked = ComposerStacking.isStacked(settledAt, text) && !isDictating
     var sentText by remember { mutableStateOf<String?>(null) }
+    var focused by remember { mutableStateOf(false) }
     var attachOpen by remember { mutableStateOf(false) }
     var attachClosedAt by remember { mutableLongStateOf(0L) }
     val leading: (() -> Unit)? = when {
@@ -220,7 +224,7 @@ fun ChatInput(
                         sentText = QuoteMarks.plain(text).ifBlank { null }
                         onSend()
                     },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().onFocusChanged { focused = it.isFocused },
                 )
                 sentText?.let { SentTextFade(it, onFaded = { sentText = null }) }
             }
@@ -228,10 +232,17 @@ fun ChatInput(
     }
 
     var composerWidth by remember { mutableIntStateOf(0) }
+    val scheme = MaterialTheme.colorScheme
+    val composerFill = if (scheme.isDarkScheme) scheme.surfaceContainerLow else scheme.surfaceContainerHigh
+    val composerBorderColor by animateColorAsState(
+        targetValue = if (focused) scheme.primary.copy(alpha = 0.52f) else scheme.outlineVariant.copy(alpha = 0.72f),
+        label = "composer-border",
+    )
     Box(modifier.fillMaxWidth().onSizeChanged { composerWidth = it.width }) {
         Surface(
             shape = if (stacked || attachments.isNotEmpty() || isImporting || queue?.items?.isNotEmpty() == true) StackedShape else InlineShape,
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            color = composerFill,
+            border = BorderStroke(1.dp, composerBorderColor),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(COMPOSER_INSET).animateContentSize()) {
@@ -282,7 +293,7 @@ private fun BoxScope.SentTextFade(text: String, onFaded: () -> Unit) {
         Modifier
             .matchParentSize()
             .graphicsLayer { this.alpha = alpha.value }
-            .background(colors.surfaceContainerHigh),
+            .background(if (colors.isDarkScheme) colors.surfaceContainerLow else colors.surfaceContainerHigh),
         contentAlignment = Alignment.CenterStart,
     ) {
         Text(
@@ -298,7 +309,16 @@ private fun BoxScope.SentTextFade(text: String, onFaded: () -> Unit) {
 
 @Composable
 private fun StopButton(onClick: () -> Unit) {
-    FilledTonalIconButton(onClick = onClick, shape = CircleShape, modifier = Modifier.size(ACTION_SIZE)) {
+    val scheme = MaterialTheme.colorScheme
+    FilledIconButton(
+        onClick = onClick,
+        shape = CircleShape,
+        colors = IconButtonDefaults.filledIconButtonColors(
+            containerColor = scheme.error,
+            contentColor = scheme.onError,
+        ),
+        modifier = Modifier.size(ACTION_SIZE),
+    ) {
         Icon(MaterialSymbols.RoundedFilled.Stop, contentDescription = stringResource(R.string.chat_stop))
     }
 }
@@ -466,18 +486,36 @@ private enum class ComposerAction(val icon: ImageVector, @StringRes val descript
 @Composable
 private fun ActionButton(action: ComposerAction, enabled: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
-    val dimmed = scheme.isDarkScheme
+    val isStop = action == ComposerAction.STOP
+    val isPrimaryAction = action == ComposerAction.SEND || action == ComposerAction.FINISH_DICTATION
+    val container by animateColorAsState(
+        targetValue = when {
+            isStop -> scheme.error
+            isPrimaryAction && enabled -> scheme.primary
+            else -> scheme.surfaceContainerHighest
+        },
+        label = "action-container",
+    )
+    val content by animateColorAsState(
+        targetValue = when {
+            isStop -> scheme.onError
+            isPrimaryAction && enabled -> if (scheme.primary.luminance() > LIGHT_CONTAINER_LUMINANCE) ICON_ON_LIGHT else scheme.onPrimary
+            else -> scheme.onSurfaceVariant
+        },
+        label = "action-content",
+    )
+    val corner by animateDpAsState(
+        targetValue = if (isStop || (isPrimaryAction && enabled)) 24.dp else 16.dp,
+        animationSpec = spring(dampingRatio = 0.78f, stiffness = 500f),
+        label = "action-corner",
+    )
     FilledIconButton(
         onClick = onClick,
         enabled = enabled,
-        shape = CircleShape,
+        shape = RoundedCornerShape(corner.coerceAtLeast(0.dp)),
         colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = if (dimmed) scheme.primaryContainer else scheme.primary,
-            contentColor = when {
-                dimmed -> scheme.onPrimaryContainer
-                scheme.primary.luminance() > LIGHT_CONTAINER_LUMINANCE -> ICON_ON_LIGHT
-                else -> scheme.onPrimary
-            },
+            containerColor = container,
+            contentColor = content,
             disabledContainerColor = scheme.surfaceContainerHighest,
             disabledContentColor = scheme.onSurfaceVariant,
         ),

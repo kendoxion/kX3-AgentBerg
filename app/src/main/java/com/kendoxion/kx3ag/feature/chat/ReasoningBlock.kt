@@ -16,6 +16,7 @@ import com.kendoxion.kx3ag.ui.components.ExpandableBlock
 fun ReasoningBlock(reasoning: String, isStreaming: Boolean) {
     ExpandableBlock(
         title = stringResource(if (isStreaming) R.string.chat_reasoning_streaming else R.string.chat_reasoning),
+        isActive = isStreaming,
         leading = {
             Icon(
                 MaterialSymbols.Rounded.Neurology,

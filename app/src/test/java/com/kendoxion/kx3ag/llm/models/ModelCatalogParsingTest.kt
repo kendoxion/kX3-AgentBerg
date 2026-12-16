@@ -129,4 +129,14 @@ class ModelCatalogParsingTest {
         assertEquals(ReasoningEffort.MAX, ReasoningEffort.fromWire("Max"))
         assertEquals("max", ReasoningEffort.MAX.wireName)
     }
+
+    @Test
+    fun `deepseek v4 1 flash 1214 resolves canonical 1M context window`() {
+        val body = """{"object":"list","data":[{"id":"DeepSeek-V4.1-Flash-1214"}]}"""
+        val info = ModelInfoParser.parseList(Json.parseToJsonElement(body)).single()
+        assertEquals(ModelFamily.DEEPSEEK, info.family)
+        assertEquals(1_048_576, info.contextLength)
+        assertTrue(info.traits.reasoning)
+        assertTrue(info.traits.vision)
+    }
 }

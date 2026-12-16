@@ -1335,6 +1335,8 @@
     <string name="profile_tier_scale_plus_50">Платиновый рубеж (+50%% XP за уровень)</string>
     <string name="profile_tier_scale_plus_75">Мастерство до 30 тира (+75%% XP за уровень)</string>
     <string name="appearance_section_themes">Цветовая тема</string>
+    <string name="theme_aether_oled">Aether OLED</string>
+    <string name="theme_aether_blue">Aether Blue</string>
     <string name="theme_invoker_obsidian">Invoker Gold</string>
     <string name="theme_dota_beta">Dota 2 (Тест)</string>
     <string name="theme_morphling_tide">Morphling Aqua</string>

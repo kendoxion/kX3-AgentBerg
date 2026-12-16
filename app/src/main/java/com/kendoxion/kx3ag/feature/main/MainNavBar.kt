@@ -84,7 +84,7 @@ fun MainNavBar(
 ) {
     val colors = MaterialTheme.colorScheme
     val isDark = colors.surface.luminance() < 0.5f || selected == MainTab.HEROES
-    val glassFill = if (isDark) Color(0x9E0E1420) else colors.surface.copy(alpha = 0.76f)
+    val glassFill = if (isDark) Color(0xD80A0C0B) else colors.surface.copy(alpha = 0.78f)
     val glassHighlight = Brush.verticalGradient(
         colors = listOf(
             Color.White.copy(alpha = if (isDark) 0.18f else 0.58f),

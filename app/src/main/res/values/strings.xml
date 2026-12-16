@@ -1333,6 +1333,8 @@
     <string name="profile_tier_scale_plus_50">Platinum challenge (+50%% XP per level)</string>
     <string name="profile_tier_scale_plus_75">Endgame mastery (+75%% XP per level)</string>
     <string name="appearance_section_themes">Color theme</string>
+    <string name="theme_aether_oled">Aether OLED</string>
+    <string name="theme_aether_blue">Aether Blue</string>
     <string name="theme_invoker_obsidian">Invoker Gold</string>
     <string name="theme_dota_beta">Dota 2 (Test)</string>
     <string name="theme_morphling_tide">Morphling Aqua</string>
