@@ -6,6 +6,8 @@ use std::env;
 use std::fs;
 use std::io::{self, BufRead, Write};
 use std::net::{SocketAddr, TcpStream};
+#[cfg(target_os = "windows")]
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread;
@@ -405,6 +407,12 @@ fn ensure_headless_daemon() -> Option<(PathBuf, String, u16)> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
+    #[cfg(target_os = "windows")]
+    {
+        // DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
+        // Prevents child daemon from inheriting caller stdout/stderr pipes or blocking piped CLI commands!
+        cmd.creation_flags(0x0000_0008 | 0x0000_0200 | 0x0800_0000);
+    }
     if cmd.spawn().is_err() {
         return None;
     }
