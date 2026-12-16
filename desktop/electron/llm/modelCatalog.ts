@@ -1,4 +1,5 @@
 import type { ChatGptAuth, ModelDescriptor, ProviderProfile } from "../../shared/types/settings";
+import { DEEPSEEK_V4_CONTEXT_WINDOW, inferModelTraits } from "../../shared/domain/modelSpecs";
 import { inferModelPolicy, inferTaskStrengths, inferVendorKey } from "../../shared/domain/taskModelRouter";
 import { HttpPool, TIMEOUT_HEALTH_MS, TIMEOUT_STATUS_MS } from "./httpPool";
 import type { ModelQuirksStore } from "./modelQuirksStore";
@@ -11,10 +12,11 @@ const FALLBACK_MODELS: Record<string, ModelDescriptor[]> = {
     { id: "sonar-deep-research", name: "Perplexity Deep Research", providerId: "", reasoning: true, webSearch: true, tier: "research" },
   ],
   DEEPSEEK: [
-    { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", providerId: "", vision: true, reasoning: true, contextWindow: 1_000_000 },
-    { id: "deepseek-flash", name: "DeepSeek V4.1 Flash", providerId: "", vision: true, reasoning: true, contextWindow: 1_000_000 },
-    { id: "deepseek-chat", name: "DeepSeek V3 (Chat)", providerId: "", reasoning: false, contextWindow: 128_000 },
-    { id: "deepseek-reasoner", name: "DeepSeek R1 (Reasoner)", providerId: "", reasoning: true, contextWindow: 128_000 },
+    { id: "DeepSeek-V4.1-Flash-1214", name: "DeepSeek V4.1 Flash (1214)", providerId: "", vision: true, reasoning: true, contextWindow: DEEPSEEK_V4_CONTEXT_WINDOW },
+    { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", providerId: "", vision: true, reasoning: true, contextWindow: DEEPSEEK_V4_CONTEXT_WINDOW },
+    { id: "deepseek-flash", name: "DeepSeek V4.1 Flash", providerId: "", vision: true, reasoning: true, contextWindow: DEEPSEEK_V4_CONTEXT_WINDOW },
+    { id: "deepseek-chat", name: "DeepSeek V3 (Chat)", providerId: "", reasoning: false, contextWindow: 131_072 },
+    { id: "deepseek-reasoner", name: "DeepSeek R1 (Reasoner)", providerId: "", reasoning: true, contextWindow: 131_072 },
   ],
   ANTHROPIC: [
     { id: "claude-opus-5-5", name: "Claude Opus 5.5", providerId: "", vision: true, reasoning: true, contextWindow: 1_000_000 },
@@ -41,15 +43,8 @@ const FALLBACK_MODELS: Record<string, ModelDescriptor[]> = {
   ],
 };
 
-function inferTraits(id: string): Partial<ModelDescriptor> {
-  const lower = id.toLowerCase();
-  return {
-    reasoning: /\b(o1|o3|o4|reason|r1|thinking|opus|sonnet-4|sonnet-5|fable|mythos|gpt-6|astra|sol|deepseek-v4|deepseek-flash|gemini-2\.5|gemini-3|gemini-4|carbon|neon|qwq|kimi-k2)/.test(lower),
-    vision: /\b(gpt-4|gpt-5|gpt-6|o3|o4|claude-3|claude-4|claude-5|opus-5|sonnet-5|haiku-5|fable|deepseek-v4|deepseek-flash|gemini|sonar|vision|vl|pixtral)/.test(lower),
-    imageOutput: /\b(image|dall-e|imagen|flux|sdxl|gpt-image)/.test(lower),
-    videoOutput: /\b(veo|sora|kling|runway|luma|wan2|hunyuan-video)/.test(lower),
-    webSearch: /\b(sonar|search|perplexity|kx3\/auto)/.test(lower),
-  };
+function inferTraits(id: string, raw?: Record<string, unknown> | null): Partial<ModelDescriptor> {
+  return inferModelTraits(id, raw);
 }
 
 export class ModelCatalogService {
@@ -145,8 +140,7 @@ export class ModelCatalogService {
                 id,
                 name: m.displayName || id,
                 providerId: provider.id,
-                contextWindow: m.inputTokenLimit,
-                ...inferTraits(id),
+                ...inferTraits(id, { inputTokenLimit: m.inputTokenLimit }),
               },
               provider,
             );
@@ -202,22 +196,14 @@ export class ModelCatalogService {
       const data = (await res.json()) as { data?: Array<Record<string, unknown>> };
       const models: ModelDescriptor[] = (data.data ?? []).map((m) => {
         const id = String(m.id ?? "");
-        const caps = m.capabilities as Record<string, unknown> | undefined;
+        const traits = inferTraits(id, m);
         return this.enrichModel(
           {
             id,
-            name: String(m.name ?? id),
+            name: String(m.name ?? m.display_name ?? id),
             providerId: provider.id,
             ownedBy: typeof m.owned_by === "string" ? m.owned_by : undefined,
-            contextWindow: typeof m.context_length === "number" ? m.context_length : undefined,
-            ...inferTraits(id),
-            ...(caps
-              ? {
-                  vision: Boolean(caps.vision),
-                  reasoning: Boolean(caps.reasoning),
-                  webSearch: Boolean(caps.web_search),
-                }
-              : {}),
+            ...traits,
             tier: typeof m.tier === "string" ? m.tier : undefined,
           },
           provider,

@@ -22,6 +22,7 @@ import type {
 } from "@shared/types/harness";
 import type { AppSettings, EngineMode, ModelDescriptor } from "@shared/types/settings";
 import type { PermissionMode, ScheduledTask, SideChatMessage, ViewDensityMode } from "@shared/types/claudeCode";
+import type { GoalState } from "@shared/domain/goalJudge";
 
 export type MainViewId = "chat" | "heroes" | "servers" | "files" | "skills_mcp" | "memory" | "hooks" | "scheduled" | "settings";
 export type WorkbenchTabId = "lineage_overview" | "editor_diff" | "browser_artifacts" | "terminal" | "project_plan" | "media_studio" | "hero_hud";
@@ -61,6 +62,16 @@ interface WorkstationState {
   artifacts: ArtifactPayload[];
   activeArtifactId: string | null;
   subagents: SubagentRun[];
+  goalsByChat: Record<string, GoalState>;
+  queuesByChat: Record<string, Array<{ id: string; text: string }>>;
+  findInChatOpen: boolean;
+  goalModalOpen: boolean;
+  doctorReport: {
+    ok: boolean;
+    summary: string;
+    checks: Array<{ status: "ok" | "warn" | "fail"; area: string; detail: string }>;
+    markdown: string;
+  } | null;
 
   // Models & Cloud status
   modelsByProvider: Record<string, ModelDescriptor[]>;
@@ -145,6 +156,9 @@ interface WorkstationState {
   setCommandPaletteOpen: (open: boolean) => void;
   setQuickSummonOpen: (open: boolean) => void;
   setDotaProfileOpen: (open: boolean) => void;
+  setFindInChatOpen: (open: boolean) => void;
+  setGoalModalOpen: (open: boolean) => void;
+  setDoctorReport: (report: WorkstationState["doctorReport"]) => void;
   setPendingDeepLink: (link: string | null) => void;
   showToast: (msg: string) => void;
   pushUndoAction: (label: string, undo: () => Promise<void>) => void;
@@ -170,6 +184,8 @@ interface WorkstationState {
   _removeAskUser: (id: string) => void;
   _onArtifact: (artifact: ArtifactPayload) => void;
   _onSubagent: (run: SubagentRun) => void;
+  _onGoalUpdate: (chatId: string, goal: GoalState | null) => void;
+  _onQueueUpdate: (chatId: string, items: Array<{ id: string; text: string }>) => void;
 }
 
 const pendingStreamUpdates = new Map<string, StreamDraftUpdate>();
@@ -276,6 +292,11 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
   artifacts: [],
   activeArtifactId: null,
   subagents: [],
+  goalsByChat: {},
+  queuesByChat: {},
+  findInChatOpen: false,
+  goalModalOpen: false,
+  doctorReport: null,
 
   modelsByProvider: {},
   gatewayStatus: null,
@@ -588,6 +609,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setQuickSummonOpen: (quickSummonOpen) => set({ quickSummonOpen }),
   setDotaProfileOpen: (dotaProfileOpen) => set({ dotaProfileOpen }),
+  setFindInChatOpen: (findInChatOpen) => set({ findInChatOpen }),
+  setGoalModalOpen: (goalModalOpen) => set({ goalModalOpen }),
+  setDoctorReport: (doctorReport) => set({ doctorReport }),
   setPendingDeepLink: (pendingDeepLink) => set({ pendingDeepLink }),
   showToast: (msg) => {
     set({ toast: msg });
@@ -765,5 +789,19 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
     set((s) => ({
       subagents: [run, ...s.subagents.filter((r) => r.id !== run.id)].slice(0, 20),
     })),
+  _onGoalUpdate: (chatId, goal) =>
+    set((s) => {
+      const next = { ...s.goalsByChat };
+      if (goal) next[chatId] = goal;
+      else delete next[chatId];
+      return { goalsByChat: next };
+    }),
+  _onQueueUpdate: (chatId, items) =>
+    set((s) => {
+      const next = { ...s.queuesByChat };
+      if (items.length > 0) next[chatId] = items;
+      else delete next[chatId];
+      return { queuesByChat: next };
+    }),
 };
 });

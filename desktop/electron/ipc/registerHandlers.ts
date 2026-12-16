@@ -14,6 +14,7 @@ import {
   normalizedGatewayUrl,
 } from "../../shared/domain/engineModeSwitcher";
 import { DEFAULT_GATEWAY_URL, MANAGED_PROVIDER_ID } from "../../shared/types/settings";
+import { periodStartTimestamp, summarizeGlobalUsage, type UsagePeriod } from "../../shared/domain/usageStats";
 import type { ChatStore } from "../db/chatStore";
 import {
   buildMemoryZipBytes,
@@ -47,6 +48,7 @@ import {
 } from "../harness/browserDesignExtractor";
 import type { LearningEngine } from "../harness/learningEngine";
 import type { NativeCoreBridge } from "../harness/nativeCoreBridge";
+import { runEnvironmentDiagnostics } from "../harness/toolsDoctor";
 import type { ImageGenRequest, MediaGenClient, VideoGenRequest } from "../llm/mediaGenClient";
 import type { PtyManager } from "../harness/ptyManager";
 import type { SchedulerService } from "../harness/schedulerService";
@@ -412,6 +414,77 @@ export function registerIpcHandlers(svc: IpcServices): void {
   ipcMain.handle("chats:askSideQuestion", (_, chatId: string | null, question: string, incognito?: boolean) =>
     svc.runner.askSideQuestion(chatId, question, Boolean(incognito)),
   );
+  ipcMain.handle("chats:startGoal", (_, input) => svc.runner.startGoal(input));
+  ipcMain.handle("chats:stopGoal", (_, chatId: string, clear?: boolean) => svc.runner.stopGoal(chatId, Boolean(clear)));
+  ipcMain.handle("chats:getGoalState", (_, chatId: string) => svc.runner.getGoalState(chatId));
+  ipcMain.handle("chats:getQueue", (_, chatId: string) => svc.runner.getQueue(chatId));
+  ipcMain.handle("chats:removeQueued", (_, chatId: string, queueId: string) => svc.runner.removeQueuedMessage(chatId, queueId));
+  ipcMain.handle("chats:clearQueue", (_, chatId: string) => svc.runner.clearQueue(chatId));
+  ipcMain.handle("chats:runDoctor", (_, workspaceRoot?: string | null) =>
+    runEnvironmentDiagnostics({
+      settings: svc.settings.get(),
+      workspaceRoot: workspaceRoot?.trim() || svc.paths.workspace,
+      mcp: svc.mcp,
+      nativeCore: svc.nativeCore ?? null,
+      rgBinary: svc.paths.rgBinary || "rg",
+      vpnStatus: svc.vpn?.getStatus() ?? null,
+    }),
+  );
+  ipcMain.handle("chats:getUsageSummary", (_, period: UsagePeriod = "month") => {
+    const since = periodStartTimestamp(period);
+    const rows = svc.chats.listUsageRows(since);
+    return summarizeGlobalUsage(rows, period);
+  });
+  ipcMain.handle("app:checkForUpdates", async () => {
+    const currentVersion = app.getVersion();
+    try {
+      const res = await svc.http.fetchWithTimeout(
+        "https://api.github.com/repos/kendoxion/kX3-AgentBerg/releases/latest",
+        {
+          method: "GET",
+          headers: { Accept: "application/vnd.github+json", "User-Agent": `InvokerKX3-Desktop/${currentVersion}` },
+          timeoutMs: 10_000,
+        },
+      );
+      if (res.status === 404) {
+        return { status: "not_published" as const, currentVersion };
+      }
+      if (!res.ok) {
+        return { status: "unreachable" as const, currentVersion, error: `HTTP ${res.status}` };
+      }
+      const data = (await res.json()) as {
+        tag_name?: string;
+        html_url?: string;
+        assets?: Array<{ name?: string; browser_download_url?: string }>;
+      };
+      const latestTag = (data.tag_name ?? "").replace(/^v/i, "").trim();
+      const cmp = (a: string, b: string) => {
+        const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
+        const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
+        for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
+          if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
+        }
+        return 0;
+      };
+      if (!latestTag || cmp(latestTag, currentVersion) <= 0) {
+        return { status: "up_to_date" as const, currentVersion, latestVersion: latestTag || currentVersion };
+      }
+      const exeAsset = (data.assets ?? []).find((a) => /\.exe$/i.test(a.name ?? ""));
+      return {
+        status: "available" as const,
+        currentVersion,
+        latestVersion: latestTag,
+        pageUrl: data.html_url || "https://github.com/kendoxion/kX3-AgentBerg/releases/latest",
+        downloadUrl: exeAsset?.browser_download_url ?? null,
+      };
+    } catch (err) {
+      return {
+        status: "unreachable" as const,
+        currentVersion,
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
   ipcMain.handle(
     "chats:rewind",
     (

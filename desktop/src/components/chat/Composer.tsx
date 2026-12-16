@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Sparkles } from "lucide-react";
+import { CheckCircle2, Flame, Sparkles, X } from "lucide-react";
 import { PERMISSION_MODES, type PermissionMode } from "@shared/types/claudeCode";
+import type { CavemanIntensity } from "@shared/domain/cavemanPolicy";
 import type { HarnessMode, ReasoningEffort } from "@shared/types/entities";
 import type { OrchestratorModelTarget, OrchestratorStrategy } from "@shared/types/harness";
 import type { EngineMode } from "@shared/types/settings";
 import { effectiveEngineMode } from "@shared/domain/engineModeSwitcher";
+import { resolveModelContextWindow } from "@shared/domain/modelSpecs";
 import { BUILTIN_SLASH_COMMANDS, projectNameFromSlash } from "@shared/domain/slashCommands";
 import { inferVendorKey, pickBestModelForPrompt } from "@shared/domain/taskModelRouter";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
@@ -22,6 +24,8 @@ import { COMPOSER_HARNESS_MODES, ComposerToolbar } from "./ComposerToolbar";
 import { NEBULA_EFFORT_STOPS, NebulaEffortPopover } from "./NebulaEffortPopover";
 import { OrchestratorPopover } from "./OrchestratorPopover";
 import { AnchoredPortal } from "@/components/ui/AnchoredPortal";
+
+const EMPTY_QUEUE: Array<{ id: string; text: string }> = [];
 
 export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = ({ onSendOverride }) => {
   const settings = useWorkstationStore((s) => s.settings);
@@ -56,6 +60,13 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   const cancelActiveAction = useWorkstationStore((s) => s.cancelActiveAction);
   const setPermissionMode = useWorkstationStore((s) => s.setPermissionMode);
   const setUsageModalOpen = useWorkstationStore((s) => s.setUsageModalOpen);
+  const setFindInChatOpen = useWorkstationStore((s) => s.setFindInChatOpen);
+  const setGoalModalOpen = useWorkstationStore((s) => s.setGoalModalOpen);
+  const setDoctorReport = useWorkstationStore((s) => s.setDoctorReport);
+  const mcpStates = useWorkstationStore((s) => s.mcpStates);
+  const queuedMessages = useWorkstationStore((s) =>
+    s.activeChatId ? s.queuesByChat[s.activeChatId] ?? EMPTY_QUEUE : EMPTY_QUEUE,
+  );
   const composerPrefill = useWorkstationStore((s) => s.composerPrefill);
   const setComposerPrefill = useWorkstationStore((s) => s.setComposerPrefill);
   const revisions = useWorkstationStore((s) => s.revisions);
@@ -255,6 +266,43 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
       showToast(res.ok ? "Контекст сжат" : res.error ?? "Ошибка сжатия");
       return;
     }
+    if (trimmed === "/doctor") {
+      setText("");
+      const rep = await window.kx3.chats.runDoctor(activeFolder?.workspacePath ?? null);
+      setDoctorReport(rep);
+      return;
+    }
+    if (trimmed === "/goal" || trimmed.toLowerCase().startsWith("/goal ")) {
+      const goalBody = trimmed.slice(5).trim();
+      setText("");
+      if (!goalBody) {
+        setGoalModalOpen(true);
+        return;
+      }
+      let target = activeChatId;
+      if (!target) {
+        const created = await startNewChat();
+        target = created.id;
+      }
+      await window.kx3.chats.startGoal({
+        chatId: target,
+        text: goalBody,
+        incognito: chatFilter === "incognito",
+        folderId: activeFolder?.id ?? null,
+      });
+      showToast(locale === "en" ? "Autonomous Goal Loop started" : "Автономная цель (/goal) запущена");
+      return;
+    }
+    const cavemanMatch = /^\/caveman(?:\s+(off|lite|full|ultra))?$/i.exec(trimmed);
+    if (cavemanMatch && settings) {
+      setText("");
+      const order: CavemanIntensity[] = ["off", "lite", "full", "ultra"];
+      const cur = settings.chat.cavemanIntensity ?? "off";
+      const next = (cavemanMatch[1]?.toLowerCase() as CavemanIntensity | undefined) ?? order[(order.indexOf(cur) + 1) % order.length];
+      await saveSettings({ ...settings, chat: { ...settings.chat, cavemanIntensity: next } });
+      showToast(`Caveman mode: ${next.toUpperCase()}`);
+      return;
+    }
     if (trimmed === "/revert") {
       setText("");
       setWorkbenchTab("editor_diff");
@@ -287,17 +335,21 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
       return;
     }
 
-    // Immediate 0ms preemptive cancel indicator BEFORE awaiting IPC
-    markChatPending(
-      targetChatId,
-      shouldOrchestrate
-        ? locale === "en"
-          ? `Orchestrator launching ${Math.max(2, orchestratorTargets.length)} models…`
-          : `Оркестратор запускает ${Math.max(2, orchestratorTargets.length)} модели…`
-        : locale === "en"
-          ? "Connecting to model…"
-          : "Подключение к модели…",
-    );
+    // Immediate 0ms preemptive cancel indicator BEFORE awaiting IPC (skip if queuing onto active run)
+    if (!isRunning) {
+      markChatPending(
+        targetChatId,
+        shouldOrchestrate
+          ? locale === "en"
+            ? `Orchestrator launching ${Math.max(2, orchestratorTargets.length)} models…`
+            : `Оркестратор запускает ${Math.max(2, orchestratorTargets.length)} модели…`
+          : locale === "en"
+            ? "Connecting to model…"
+            : "Подключение к модели…",
+      );
+    } else {
+      showToast(locale === "en" ? "Queued for next turn" : "Добавлено в очередь сообщений");
+    }
 
     const atts = [...draftAttachments];
     setText("");
@@ -559,9 +611,73 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
         onPick={(token) => setText((prev) => prev.replace(/@[^\s@]*$/, token))}
       />
 
-      {/* Calm Obsidian Carbon Composer Card */}
+      {/* Aether-Inspired Micro-Telemetry Strip (Live Active Tool + Prompt Cache Hit Rate + Caveman Pill) */}
+      {(cacheHitPct !== null && cacheHitPct > 0 || streamingDraft?.activeToolName || (settings?.chat.cavemanIntensity && settings.chat.cavemanIntensity !== "off")) && (
+        <div className="mx-auto mb-1 flex w-full max-w-[980px] items-center justify-between gap-2 px-2 text-[11px]">
+          <div className="flex min-w-0 items-center gap-2">
+            {streamingDraft?.activeToolName && (
+              <span className="flex min-w-0 items-center gap-1.5 truncate font-mono text-[10.5px] text-zinc-400">
+                <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-emerald-400" />
+                <span className="truncate">Running {streamingDraft.activeToolName}…</span>
+              </span>
+            )}
+            {settings?.chat.cavemanIntensity && settings.chat.cavemanIntensity !== "off" && (
+              <button
+                type="button"
+                onClick={() => {
+                  const order: CavemanIntensity[] = ["off", "lite", "full", "ultra"];
+                  const cur = settings.chat.cavemanIntensity ?? "off";
+                  const next = order[(order.indexOf(cur) + 1) % order.length];
+                  void saveSettings({ ...settings, chat: { ...settings.chat, cavemanIntensity: next } });
+                  showToast(`Caveman: ${next.toUpperCase()}`);
+                }}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-400/25 bg-amber-500/10 px-2 py-0.5 font-mono text-[10px] text-amber-200 hover:bg-amber-500/20"
+              >
+                <Flame size={10} />
+                <span>Caveman · {settings.chat.cavemanIntensity}</span>
+              </button>
+            )}
+          </div>
+          {cacheHitPct !== null && cacheHitPct > 0 && (
+            <button
+              type="button"
+              onClick={() => setUsageModalOpen(true)}
+              className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10.5px] text-emerald-300/95 transition hover:bg-white/[0.06]"
+              title={locale === "en" ? "Prompt cache hit rate" : "Попадание в кэш промпта"}
+            >
+              <CheckCircle2 size={11} className="text-emerald-400" />
+              <span>Cache hit · {cacheHitPct}%</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Queued Messages Strip (Aether Queue-While-Running) */}
+      {queuedMessages.length > 0 && activeChatId && (
+        <div className="mx-auto mb-1.5 flex w-full max-w-[980px] flex-wrap items-center gap-1.5 px-1">
+          {queuedMessages.map((q, idx) => (
+            <div
+              key={q.id}
+              className="kx-glass-btn inline-flex max-w-[320px] items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] text-zinc-200"
+            >
+              <span className="font-mono text-[9.5px] text-pink-300">#{idx + 1}</span>
+              <span className="truncate">{q.text}</span>
+              <button
+                type="button"
+                onClick={() => void window.kx3.chats.removeQueued(activeChatId, q.id)}
+                className="rounded-full p-0.5 text-zinc-400 hover:bg-white/10 hover:text-white"
+                title={locale === "en" ? "Remove from queue" : "Убрать из очереди"}
+              >
+                <X size={10} />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Familiar Compact Obsidian Composer Card */}
       <div
-        className="mx-auto w-full max-w-[980px] rounded-2xl border border-white/[0.10] bg-[var(--kx-surface-2)] transition focus-within:border-white/[0.22]"
+        className="mx-auto w-full max-w-[980px] rounded-2xl border border-white/[0.11] bg-[var(--kx-surface-2)] transition focus-within:border-white/[0.24]"
         onDragOver={(e) => e.preventDefault()}
         onDrop={async (e) => {
           e.preventDefault();
@@ -599,7 +715,15 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           }}
           onKeyDown={handleKeyDown}
           rows={2}
-          placeholder={locale === "en" ? "Ask, edit, or type / for commands, @ for files…" : "Спросите, измените код, / команды, @ файлы…"}
+          placeholder={
+            isRunning
+              ? locale === "en"
+                ? "Queue follow-up message (Enter queues for next turn)…"
+                : "Очередь сообщений… (Enter добавит в очередь на следующий ход)"
+              : locale === "en"
+                ? "Ask, edit, or type / for commands (/goal, /doctor), @ for files…"
+                : "Спросите, измените код, / команды (/goal, /doctor), @ файлы…"
+          }
           className="max-h-48 w-full resize-none bg-transparent px-4 py-2.5 text-[14.5px] leading-relaxed text-[var(--kx-text)] outline-none placeholder:text-[var(--kx-text-muted)]/45"
         />
         {autoRoutePreview?.pick && (
@@ -635,6 +759,14 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           orchestratorCount={orchestratorTargets.length}
           totalTokens={totalTokens}
           cacheHitPct={cacheHitPct}
+          messages={messages}
+          modelContextLimit={resolveModelContextWindow({
+            modelId: activeSelection?.modelId,
+            apiContextWindow: modelsByProvider[activeSelection?.providerId ?? ""]?.find((m) => m.id === activeSelection?.modelId)?.contextWindow,
+            userOverrides: settings?.chat.contextWindows,
+          })}
+          mcpToolCount={mcpStates.reduce((acc, st) => acc + (st.status === "connected" ? st.toolCount : 0), 0)}
+          cavemanIntensity={settings?.chat.cavemanIntensity ?? "off"}
           recording={recording}
           isRunning={isRunning}
           canSend={Boolean(text.trim() || draftAttachments.length > 0)}
@@ -679,6 +811,25 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
             setThinkingPickerOpen(false);
             setFolderPickerOpen(false);
             setOrchestratorOpen((v) => !v);
+          }}
+          onOpenGoalModal={() => setGoalModalOpen(true)}
+          onOpenFindInChat={() => setFindInChatOpen(true)}
+          onRunDoctor={() => {
+            void window.kx3.chats.runDoctor(activeFolder?.workspacePath ?? null).then(setDoctorReport);
+          }}
+          onCycleCaveman={() => {
+            if (!settings) return;
+            const order: CavemanIntensity[] = ["off", "lite", "full", "ultra"];
+            const cur = settings.chat.cavemanIntensity ?? "off";
+            const next = order[(order.indexOf(cur) + 1) % order.length];
+            void saveSettings({ ...settings, chat: { ...settings.chat, cavemanIntensity: next } });
+            showToast(`Caveman mode: ${next.toUpperCase()}`);
+          }}
+          onCompactChat={() => {
+            if (!activeChatId) return;
+            void window.kx3.chats.compactChat(activeChatId, chatFilter === "incognito").then((res) => {
+              showToast(res.ok ? (locale === "en" ? "History compacted" : "Контекст сжат") : res.error ?? "Compact failed");
+            });
           }}
           onAttachFiles={() => void handleAttachFiles()}
           onScreenshot={() => void handleScreenshot()}

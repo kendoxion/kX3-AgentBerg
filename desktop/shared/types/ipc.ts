@@ -62,6 +62,14 @@ export interface Kx3DesktopApi {
     captureScreen: () => Promise<{ dataUrl: string; localPath: string; name: string } | null>;
     onQuickSummon: (cb: () => void) => () => void;
     onDeepLink: (cb: (rawUrl: string) => void) => () => void;
+    checkForUpdates: () => Promise<{
+      status: "up_to_date" | "available" | "not_published" | "unreachable";
+      currentVersion: string;
+      latestVersion?: string;
+      pageUrl?: string;
+      downloadUrl?: string | null;
+      error?: string;
+    }>;
   };
   settings: {
     get: () => Promise<AppSettings>;
@@ -129,6 +137,29 @@ export interface Kx3DesktopApi {
     stopSubagent: (runId: string) => Promise<boolean>;
     sendSubagentFollowUp: (runId: string, instruction: string) => Promise<SubagentRun | null>;
     askSideQuestion: (chatId: string | null, question: string, incognito?: boolean) => Promise<{ ok: boolean; answer?: string; error?: string }>;
+    startGoal: (input: {
+      chatId: string;
+      text: string;
+      turnLimit?: number;
+      checkCommand?: string | null;
+      keepImproving?: boolean;
+      incognito?: boolean;
+      folderId?: string | null;
+    }) => Promise<import("../domain/goalJudge").GoalState>;
+    stopGoal: (chatId: string, clear?: boolean) => Promise<import("../domain/goalJudge").GoalState | null>;
+    getGoalState: (chatId: string) => Promise<import("../domain/goalJudge").GoalState | null>;
+    onGoalUpdate: (cb: (payload: { chatId: string; goal: import("../domain/goalJudge").GoalState | null }) => void) => () => void;
+    getQueue: (chatId: string) => Promise<Array<{ id: string; text: string }>>;
+    removeQueued: (chatId: string, queueId: string) => Promise<Array<{ id: string; text: string }>>;
+    clearQueue: (chatId: string) => Promise<void>;
+    onQueueUpdate: (cb: (payload: { chatId: string; items: Array<{ id: string; text: string }> }) => void) => () => void;
+    runDoctor: (workspaceRoot?: string | null) => Promise<{
+      ok: boolean;
+      summary: string;
+      checks: Array<{ status: "ok" | "warn" | "fail"; area: string; detail: string }>;
+      markdown: string;
+    }>;
+    getUsageSummary: (period?: import("../domain/usageStats").UsagePeriod) => Promise<import("../domain/usageStats").GlobalUsageSummary>;
     rewindChat: (input: {
       chatId: string;
       messageId: string;

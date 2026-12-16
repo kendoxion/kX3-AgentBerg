@@ -5,23 +5,30 @@ import {
   Camera,
   ChevronDown,
   Cpu,
+  Flame,
   FolderGit2,
   Layers,
+  ListPlus,
   Mic,
   MicOff,
   Paperclip,
   Plus,
+  Search,
   ShieldAlert,
   ShieldCheck,
   Star,
+  Stethoscope,
+  Target,
   Zap,
 } from "lucide-react";
 import type { PermissionMode } from "@shared/types/claudeCode";
-import type { FolderEntity, HarnessMode } from "@shared/types/entities";
+import type { FolderEntity, HarnessMode, MessageEntity } from "@shared/types/entities";
+import type { CavemanIntensity } from "@shared/domain/cavemanPolicy";
 import type { AppLocale, AppSettings, EngineMode, ModelSelection } from "@shared/types/settings";
 import { HERO_VISUALS } from "@shared/domain/dotaHeroStats";
 import { specialKindOf } from "@shared/types/agents";
 import { AnchoredPortal } from "@/components/ui/AnchoredPortal";
+import { ContextRingButton } from "./ContextRingButton";
 import { t } from "@/i18n/dict";
 
 export const COMPOSER_HARNESS_MODES: Array<{ id: HarnessMode; label: string; hintEn: string; hintRu: string }> = [
@@ -55,6 +62,10 @@ interface Props {
   orchestratorCount: number;
   totalTokens: number;
   cacheHitPct: number | null;
+  messages: MessageEntity[];
+  modelContextLimit: number;
+  mcpToolCount: number;
+  cavemanIntensity: CavemanIntensity;
   recording: boolean;
   isRunning: boolean;
   canSend: boolean;
@@ -69,6 +80,11 @@ interface Props {
   onOpenModelPicker: () => void;
   onOpenEffortPicker: () => void;
   onOpenOrchestrator: () => void;
+  onOpenGoalModal: () => void;
+  onOpenFindInChat: () => void;
+  onRunDoctor: () => void;
+  onCycleCaveman: () => void;
+  onCompactChat: () => void;
   onAttachFiles: () => void;
   onScreenshot: () => void;
   onOpenUsage: () => void;
@@ -98,6 +114,10 @@ export const ComposerToolbar: React.FC<Props> = ({
   orchestratorCount,
   totalTokens,
   cacheHitPct,
+  messages,
+  modelContextLimit,
+  mcpToolCount,
+  cavemanIntensity,
   recording,
   isRunning,
   canSend,
@@ -112,6 +132,11 @@ export const ComposerToolbar: React.FC<Props> = ({
   onOpenModelPicker,
   onOpenEffortPicker,
   onOpenOrchestrator,
+  onOpenGoalModal,
+  onOpenFindInChat,
+  onRunDoctor,
+  onCycleCaveman,
+  onCompactChat,
   onAttachFiles,
   onScreenshot,
   onOpenUsage,
@@ -143,11 +168,21 @@ export const ComposerToolbar: React.FC<Props> = ({
             setModeMenuOpen(false);
             setExtrasOpen((v) => !v);
           }}
-          className={`kx-btn-icon h-[26px] w-[26px] ${extrasOpen ? "border-white/25 bg-white/[0.1] text-white" : ""}`}
-          title={locale === "en" ? "Attach, folder, permissions, orchestrator" : "Файлы, папка, права, оркестратор"}
+          className={`kx-btn-icon h-[26px] w-[26px] ${extrasOpen ? "border-pink-300/45 text-white" : ""}`}
+          title={locale === "en" ? "Tools, /goal, /doctor, Caveman, attachments" : "Файлы, /goal, /doctor, Caveman, права"}
         >
           <Plus size={13} />
         </button>
+
+        {/* Aether-Inspired Radial Context Window Ring & Cache Breakdown */}
+        <ContextRingButton
+          messages={messages}
+          modelContextLimit={modelContextLimit}
+          mcpToolCount={mcpToolCount}
+          locale={locale}
+          canCompact={!isRunning && messages.length > 0}
+          onCompact={onCompactChat}
+        />
 
         {/* Compact Mode Dropdown Pill (Shift+Tab cycles modes) */}
         <button
@@ -282,15 +317,28 @@ export const ComposerToolbar: React.FC<Props> = ({
         </button>
 
         {isRunning ? (
-          <button
-            type="button"
-            onClick={onCancel}
-            className="kx-btn-danger flex h-[26px] items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium"
-            title="Esc"
-          >
-            <Ban size={11} />
-            <span>{locale === "en" ? "Stop" : "Стоп"}</span>
-          </button>
+          <div className="flex items-center gap-1">
+            {canSend && (
+              <button
+                type="button"
+                onClick={onSend}
+                className="kx-btn-active flex h-[26px] items-center gap-1 rounded-lg px-2 text-[11px] font-medium"
+                title={locale === "en" ? "Queue message for next turn" : "Добавить сообщение в очередь"}
+              >
+                <ListPlus size={11} />
+                <span>{locale === "en" ? "Queue" : "В очередь"}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onCancel}
+              className="kx-btn-danger flex h-[26px] items-center gap-1 rounded-lg px-2.5 text-[11px] font-medium"
+              title="Esc"
+            >
+              <Ban size={11} />
+              <span>{locale === "en" ? "Stop" : "Стоп"}</span>
+            </button>
+          </div>
         ) : (
           <button
             type="button"
@@ -408,6 +456,65 @@ export const ComposerToolbar: React.FC<Props> = ({
             <span className="font-mono text-[10px] text-zinc-400">
               {showOrchChip ? `×${orchestratorCount}` : "Off"}
             </span>
+          </button>
+
+          <div className="my-1 border-t border-white/[0.07]" />
+
+          <button
+            type="button"
+            onClick={() => {
+              setExtrasOpen(false);
+              onOpenGoalModal();
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-zinc-200 transition hover:bg-white/[0.06]"
+          >
+            <span className="flex items-center gap-2">
+              <Target size={12} className="text-emerald-300" />
+              <span>{locale === "en" ? "Autonomous Goal (/goal)" : "Автономная цель (/goal)"}</span>
+            </span>
+            <span className="font-mono text-[10px] text-emerald-300/80">Loop</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onCycleCaveman()}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-zinc-200 transition hover:bg-white/[0.06]"
+          >
+            <span className="flex items-center gap-2">
+              <Flame size={12} className={cavemanIntensity !== "off" ? "text-amber-300" : "text-zinc-400"} />
+              <span>{locale === "en" ? "Caveman Terse Mode" : "Режим Caveman (сжато)"}</span>
+            </span>
+            <span className="font-mono text-[10px] uppercase text-pink-300">{cavemanIntensity}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setExtrasOpen(false);
+              onOpenFindInChat();
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-zinc-200 transition hover:bg-white/[0.06]"
+          >
+            <span className="flex items-center gap-2">
+              <Search size={12} className="text-zinc-400" />
+              <span>{locale === "en" ? "Find in chat" : "Поиск в чате"}</span>
+            </span>
+            <kbd className="font-mono text-[9.5px] text-zinc-400">Ctrl+F</kbd>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setExtrasOpen(false);
+              onRunDoctor();
+            }}
+            className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-zinc-200 transition hover:bg-white/[0.06]"
+          >
+            <span className="flex items-center gap-2">
+              <Stethoscope size={12} className="text-pink-300" />
+              <span>{locale === "en" ? "Environment Doctor" : "Диагностика (/doctor)"}</span>
+            </span>
+            <span className="font-mono text-[10px] text-zinc-400">Check</span>
           </button>
 
           <div className="my-1 border-t border-white/[0.07]" />

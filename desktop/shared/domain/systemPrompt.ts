@@ -2,6 +2,7 @@ import type { AgentProfile } from "../types/agents";
 import type { HarnessMode, MemoryEntity } from "../types/entities";
 import type { SkillEntry } from "../types/harness";
 import { activeTalentDirectives } from "./agentTalents";
+import { buildCavemanPromptBlock, type CavemanIntensity } from "./cavemanPolicy";
 
 export interface PromptRenderInput {
   agent: AgentProfile;
@@ -19,6 +20,7 @@ export interface PromptRenderInput {
   accessNotes?: string[];
   runtimeContextNotes?: string[];
   promptProfile?: "standard" | "direct_unrestricted" | "raw";
+  cavemanIntensity?: CavemanIntensity | null;
   now?: Date;
 }
 
@@ -98,6 +100,9 @@ export function renderSystemPromptParts(input: PromptRenderInput): RenderedSyste
 
   const harnessNote = HARNESS_NOTES[input.harnessMode ?? "chat"];
   if (harnessNote) stableParts.push(harnessNote);
+
+  const cavemanBlock = buildCavemanPromptBlock(input.cavemanIntensity);
+  if (cavemanBlock) stableParts.push(cavemanBlock);
 
   if (input.promptProfile !== "raw") {
     const talents = activeTalentDirectives(input.agent, input.profileLevel);

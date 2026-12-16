@@ -1,25 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Ban, CheckCircle2, FileDiff, Layers, Loader2, RotateCcw, Sparkles, Wrench } from "lucide-react";
+import { CheckCircle2, FileDiff, Layers, Loader2, RotateCcw, Target } from "lucide-react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import type { MessageEntity } from "@shared/types/entities";
 import { inferVendorKey } from "@shared/domain/taskModelRouter";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
+import { FloatingTaskPill, LiveExecutionCard } from "./AetherLiveWidgets";
 import { ChatLanding } from "./ChatLanding";
 import { Composer } from "./Composer";
+import { FindInChatBar } from "./FindInChatBar";
+import { DoctorModal, GoalModal } from "./GoalModal";
 import { MessageItem } from "./MessageItem";
 import type { ToolCallMeta } from "./ToolCallCard";
 import { ApprovalBanner, AskUserCard } from "./RichOutputs";
 import { WorkSummaryCard } from "./WorkSummaryCard";
-
-const ElapsedTimer = React.memo(({ startedAt }: { startedAt: number }) => {
-  const [now, setNow] = useState(Date.now());
-  useEffect(() => {
-    setNow(Date.now());
-    const id = setInterval(() => setNow(Date.now()), 500);
-    return () => clearInterval(id);
-  }, [startedAt]);
-  return <>{(Math.max(100, now - startedAt) / 1000).toFixed(1)}s</>;
-});
 
 export const ChatView: React.FC = () => {
   const settings = useWorkstationStore((s) => s.settings);
@@ -33,12 +26,45 @@ export const ChatView: React.FC = () => {
   const allApprovals = useWorkstationStore((s) => s.pendingApprovals);
   const allAsks = useWorkstationStore((s) => s.pendingAsks);
   const subagents = useWorkstationStore((s) => s.subagents);
+  const activeGoal = useWorkstationStore((s) => (s.activeChatId ? s.goalsByChat[s.activeChatId] ?? null : null));
+  const findInChatOpen = useWorkstationStore((s) => s.findInChatOpen);
+  const setFindInChatOpen = useWorkstationStore((s) => s.setFindInChatOpen);
+  const goalModalOpen = useWorkstationStore((s) => s.goalModalOpen);
+  const setGoalModalOpen = useWorkstationStore((s) => s.setGoalModalOpen);
+  const doctorReport = useWorkstationStore((s) => s.doctorReport);
+  const setDoctorReport = useWorkstationStore((s) => s.setDoctorReport);
+  const activeFolderId = useWorkstationStore((s) => s.activeFolderId);
   const startNewChat = useWorkstationStore((s) => s.startNewChat);
   const setWorkbenchTab = useWorkstationStore((s) => s.setWorkbenchTab);
   const markChatPending = useWorkstationStore((s) => s.markChatPending);
   const clearChatPending = useWorkstationStore((s) => s.clearChatPending);
   const cancelActiveAction = useWorkstationStore((s) => s.cancelActiveAction);
   const runUndoAction = useWorkstationStore((s) => s.runUndoAction);
+  const showToast = useWorkstationStore((s) => s.showToast);
+
+  const [findQuery, setFindQuery] = useState("");
+  const [findIndex, setFindIndex] = useState(0);
+
+  const matchedMessageIds = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return [] as string[];
+    return messages
+      .filter((m) => `${m.content} ${m.reasoning ?? ""}`.toLowerCase().includes(q))
+      .map((m) => m.id);
+  }, [messages, findQuery]);
+
+  const activeMatchMessageId =
+    matchedMessageIds.length > 0 ? matchedMessageIds[findIndex % matchedMessageIds.length] : null;
+
+  useEffect(() => {
+    setFindIndex(0);
+  }, [findQuery, activeChatId]);
+
+  useEffect(() => {
+    if (!activeMatchMessageId) return;
+    const el = scrollContainerRef.current?.querySelector<HTMLElement>(`[data-msg-id="${activeMatchMessageId}"]`);
+    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+  }, [activeMatchMessageId, findIndex]);
 
   const activeSubagents = useMemo(
     () => subagents.filter((r) => !activeChatId || r.parentChatId === activeChatId),
@@ -189,48 +215,61 @@ export const ChatView: React.FC = () => {
 
   return (
     <section
-      className="flex h-full min-w-0 flex-1 flex-col overflow-hidden"
+      className="relative flex h-full min-w-0 flex-1 flex-col overflow-hidden"
       style={{ background: "var(--kx-canvas)" }}
     >
-      {/* Live Execution / Preemptive Cancel Ribbon */}
+      {/* Floating Ctrl+F In-Chat Search (Aether-inspired Liquid Glass) */}
+      {findInChatOpen && (
+        <FindInChatBar
+          query={findQuery}
+          matchCount={matchedMessageIds.length}
+          activeMatchIndex={matchedMessageIds.length > 0 ? findIndex % matchedMessageIds.length : 0}
+          locale={locale}
+          onChangeQuery={setFindQuery}
+          onNext={() => setFindIndex((i) => (i + 1) % Math.max(1, matchedMessageIds.length))}
+          onPrev={() =>
+            setFindIndex((i) => (i - 1 + Math.max(1, matchedMessageIds.length)) % Math.max(1, matchedMessageIds.length))
+          }
+          onClose={() => {
+            setFindInChatOpen(false);
+            setFindQuery("");
+          }}
+        />
+      )}
+
+      {/* Aether-Inspired Expressive Wavy Live Execution Card */}
       {isBusy && (
-        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[var(--kx-surface-1)] px-5 py-1.5 text-xs">
-          <div className="flex items-center gap-2 text-[var(--kx-text)]">
-            {streamingDraft?.activeToolName ? (
-              <>
-                <Wrench size={13} className="animate-spin text-[var(--kx-tertiary)]" />
-                <span>
-                  {locale === "en" ? "Running:" : "Выполняется:"}{" "}
-                  <strong className="font-mono text-[var(--kx-tertiary)]">{streamingDraft.activeToolName}</strong>
-                </span>
-              </>
-            ) : pendingChat && !streamingDraft ? (
-              <>
-                <Loader2 size={13} className="animate-spin text-[var(--kx-primary)]" />
-                <span>{pendingChat.label}</span>
-              </>
-            ) : streamingDraft?.reasoning && !streamingDraft.content ? (
-              <>
-                <Sparkles size={13} className="animate-pulse text-[var(--kx-secondary)]" />
-                <span>{locale === "en" ? "Model is thinking…" : "Модель размышляет…"}</span>
-              </>
-            ) : (
-              <>
-                <span className="h-2 w-2 animate-pulse rounded-full bg-[var(--kx-primary)]" />
-                <span>{locale === "en" ? "Streaming response…" : "Генерация ответа…"}</span>
-              </>
-            )}
-            <span className="rounded bg-white/[0.06] px-1.5 py-0.2 font-mono text-[10.5px] text-[var(--kx-text-muted)]">
-              <ElapsedTimer startedAt={busyStartedAt ?? pendingChat?.startedAt ?? Date.now()} />
-            </span>
-          </div>
+        <LiveExecutionCard
+          streamingDraft={streamingDraft}
+          pendingLabel={pendingChat?.label}
+          startedAt={busyStartedAt ?? pendingChat?.startedAt ?? Date.now()}
+          goal={activeGoal}
+          locale={locale}
+          onOpenGoal={() => setGoalModalOpen(true)}
+          onCancel={() => void cancelActiveAction()}
+        />
+      )}
+
+      {/* Goal Status Ribbon when Goal exists and turn is paused/met/blocked */}
+      {!isBusy && activeGoal && (
+        <div className="mx-5 mt-2 flex items-center justify-between rounded-xl border border-emerald-400/25 bg-emerald-500/[0.07] px-3.5 py-1.5 text-xs">
           <button
-            onClick={() => void cancelActiveAction()}
-            className="kx-btn-danger flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[11px] font-medium"
-            title="Esc"
+            type="button"
+            onClick={() => setGoalModalOpen(true)}
+            className="flex min-w-0 items-center gap-2 text-left"
           >
-            <Ban size={12} />
-            <span>{locale === "en" ? "Stop (Esc)" : "Отменить (Esc)"}</span>
+            <Target size={13} className="shrink-0 text-emerald-300" />
+            <span className="font-mono text-[11px] font-semibold uppercase text-emerald-300">
+              Goal {activeGoal.status} ({activeGoal.turns}/{activeGoal.turnLimit})
+            </span>
+            <span className="truncate text-[11.5px] text-zinc-200">{activeGoal.lastReason || activeGoal.text}</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setGoalModalOpen(true)}
+            className="kx-glass-btn shrink-0 rounded-lg px-2 py-0.5 text-[10.5px] text-zinc-100"
+          >
+            {locale === "en" ? "Details" : "Открыть"}
           </button>
         </div>
       )}
@@ -384,19 +423,25 @@ export const ChatView: React.FC = () => {
             ) : (
               messages.map((m) => {
                 const isLive = streamingDraft?.messageId === m.id;
+                const isFound = activeMatchMessageId === m.id;
                 return (
-                  <MessageItem
+                  <div
                     key={m.id}
-                    message={m}
-                    toolMeta={m.toolCallId ? toolCallMetaById.get(m.toolCallId) : undefined}
-                    isStreaming={isLive}
-                    streamContent={isLive ? streamingDraft.content : undefined}
-                    streamReasoning={isLive ? streamingDraft.reasoning : undefined}
-                    streamReasoningDurationMs={isLive ? streamingDraft.reasoningDurationMs : undefined}
-                    streamToolCalls={isLive ? streamingDraft.toolCalls : undefined}
-                    activeToolName={isLive ? streamingDraft.activeToolName : undefined}
-                    onQuickSend={(txt) => void sendQuick(txt)}
-                  />
+                    data-msg-id={m.id}
+                    className={isFound ? "rounded-2xl ring-1 ring-pink-400/70 bg-pink-500/[0.05] px-1.5 transition" : ""}
+                  >
+                    <MessageItem
+                      message={m}
+                      toolMeta={m.toolCallId ? toolCallMetaById.get(m.toolCallId) : undefined}
+                      isStreaming={isLive}
+                      streamContent={isLive ? streamingDraft.content : undefined}
+                      streamReasoning={isLive ? streamingDraft.reasoning : undefined}
+                      streamReasoningDurationMs={isLive ? streamingDraft.reasoningDurationMs : undefined}
+                      streamToolCalls={isLive ? streamingDraft.toolCalls : undefined}
+                      activeToolName={isLive ? streamingDraft.activeToolName : undefined}
+                      onQuickSend={(txt) => void sendQuick(txt)}
+                    />
+                  </div>
                 );
               })
             )}
@@ -434,8 +479,47 @@ export const ChatView: React.FC = () => {
         )}
       </div>
 
+      {/* Floating Collapsible Task Pill (todo_write / Goal parts) */}
+      <FloatingTaskPill
+        messages={messages}
+        goal={activeGoal}
+        locale={locale}
+        onOpenGoal={() => setGoalModalOpen(true)}
+      />
+
       {/* Bottom Floating Composer */}
       <Composer />
+
+      {/* Autonomous Goal Loop Modal (/goal) */}
+      <GoalModal
+        open={goalModalOpen}
+        goal={activeGoal}
+        locale={locale}
+        onStart={async (inp) => {
+          let target = activeChatId;
+          if (!target) {
+            const c = await startNewChat();
+            target = c.id;
+          }
+          await window.kx3.chats.startGoal({
+            chatId: target,
+            text: inp.text,
+            turnLimit: inp.turnLimit,
+            checkCommand: inp.checkCommand || null,
+            keepImproving: inp.keepImproving,
+            incognito: chatFilter === "incognito",
+            folderId: activeFolderId,
+          });
+          showToast(locale === "en" ? "Goal Loop started" : "Автономная цель запущена");
+        }}
+        onStop={(clear) => {
+          if (activeChatId) void window.kx3.chats.stopGoal(activeChatId, clear);
+        }}
+        onClose={() => setGoalModalOpen(false)}
+      />
+
+      {/* InvokerKX3 Doctor Diagnostics Modal (/doctor) */}
+      <DoctorModal report={doctorReport} locale={locale} onClose={() => setDoctorReport(null)} />
     </section>
   );
 };

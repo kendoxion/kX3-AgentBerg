@@ -4,7 +4,7 @@ import { resolvePalette } from "@shared/domain/themes";
 import type { UiFontPreset } from "@shared/types/settings";
 import { ChatView } from "./components/chat/ChatView";
 import { SideChatDrawer } from "./components/chat/SideChatDrawer";
-import { HeroesView } from "./components/heroes/HeroesView";
+const HeroesView = React.lazy(() => import("./components/heroes/HeroesView").then((m) => ({ default: m.HeroesView })));
 import { CommandPalette, QuickSummonOverlay } from "./components/layout/CommandPalette";
 import { ShortcutsModal, UsageModal } from "./components/layout/ShortcutsAndUsageModals";
 import { Sidebar } from "./components/layout/Sidebar";
@@ -61,6 +61,8 @@ export const App: React.FC = () => {
       window.kx3.chats.onAskUser((req) => useWorkstationStore.getState()._onAskUser(req)),
       window.kx3.chats.onArtifact(({ artifact }) => useWorkstationStore.getState()._onArtifact(artifact)),
       window.kx3.chats.onSubagentUpdate((run) => useWorkstationStore.getState()._onSubagent(run)),
+      window.kx3.chats.onGoalUpdate(({ chatId, goal }) => useWorkstationStore.getState()._onGoalUpdate(chatId, goal)),
+      window.kx3.chats.onQueueUpdate(({ chatId, items }) => useWorkstationStore.getState()._onQueueUpdate(chatId, items)),
       window.kx3.mcp.onStatesChanged((states) => useWorkstationStore.setState({ mcpStates: states })),
       window.kx3.window.onQuickSummon(() => useWorkstationStore.getState().setQuickSummonOpen(true)),
       window.kx3.window.onDeepLink((url) => useWorkstationStore.getState().setPendingDeepLink(url)),
@@ -158,6 +160,9 @@ export const App: React.FC = () => {
       } else if ((e.ctrlKey || e.metaKey) && e.key === "0") {
         e.preventDefault();
         void s.setUiScale(1.0);
+      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && s.activeView === "chat") {
+        e.preventDefault();
+        s.setFindInChatOpen(!s.findInChatOpen);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !inEditable) {
         if (s.lastUndoAction || s.revisions.some((r) => !r.rolledBack)) {
           e.preventDefault();
@@ -226,7 +231,11 @@ export const App: React.FC = () => {
           {activeView === "chat" && <ChatView />}
           {activeView === "scheduled" && <ScheduledTasksView />}
           {activeView === "hooks" && <HooksView />}
-          {activeView === "heroes" && <HeroesView />}
+          {activeView === "heroes" && (
+          <React.Suspense fallback={<div className="flex flex-1 items-center justify-center font-mono text-xs opacity-60">Loading Heroes…</div>}>
+            <HeroesView />
+          </React.Suspense>
+        )}
           {activeView === "servers" && <ServersView />}
           {activeView === "files" && <FilesView />}
           {activeView === "skills_mcp" && <SkillsMcpView />}

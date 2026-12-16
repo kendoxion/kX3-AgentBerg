@@ -5,6 +5,7 @@ import type { HarnessMode } from "../../shared/types/entities";
 import type { ToolOutcome, ToolSpec } from "../../shared/types/harness";
 import type { AppSettings, ToolPermission } from "../../shared/types/settings";
 import type { McpManager } from "../mcp/mcpManager";
+import { redactSecrets } from "../../shared/domain/secretRedactor";
 
 export interface ToolExecContext {
   chatId: string;
@@ -161,6 +162,10 @@ export class ToolRegistry {
       }
     } catch (err) {
       return { output: `Tool "${toolName}" failed: ${err instanceof Error ? err.message : String(err)}`, isError: true };
+    }
+
+    if (ctx.settings.chat.redactSecrets !== false && outcome.output) {
+      outcome = { ...outcome, output: redactSecrets(outcome.output) };
     }
 
     return this.boundOverflow(toolName, outcome);

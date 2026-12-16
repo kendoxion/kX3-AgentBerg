@@ -545,4 +545,30 @@ export class ChatStore {
     }
     return lines.join("\n");
   }
+
+  listUsageRows(sinceMs = 0): Array<{
+    modelId: string | null;
+    promptTokens: number;
+    completionTokens: number;
+    cachedTokens: number;
+    costUsd: number | null;
+    createdAt: number;
+  }> {
+    const rows = this.db
+      .prepare(
+        `SELECT modelId, promptTokens, completionTokens, cachedTokens, costUsd, createdAt
+         FROM messages
+         WHERE role = 'ASSISTANT' AND createdAt >= ? AND (COALESCE(promptTokens, 0) > 0 OR COALESCE(completionTokens, 0) > 0)
+         ORDER BY createdAt ASC`,
+      )
+      .all(sinceMs) as Record<string, unknown>[];
+    return rows.map((r) => ({
+      modelId: r.modelId ? String(r.modelId) : null,
+      promptTokens: Number(r.promptTokens ?? 0),
+      completionTokens: Number(r.completionTokens ?? 0),
+      cachedTokens: Number(r.cachedTokens ?? 0),
+      costUsd: r.costUsd === null || r.costUsd === undefined ? null : Number(r.costUsd),
+      createdAt: Number(r.createdAt ?? 0),
+    }));
+  }
 }

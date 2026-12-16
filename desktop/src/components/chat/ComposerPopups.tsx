@@ -3,6 +3,7 @@ import { Brain, Check, Clapperboard, ExternalLink, FolderGit2, FolderOpen, Folde
 import { PERMISSION_MODES, type PermissionMode } from "@shared/types/claudeCode";
 import type { FolderEntity, ReasoningEffort } from "@shared/types/entities";
 import type { AppSettings, ModelDescriptor, ModelPolicyKind, ModelSelection, ModelTaskStrength } from "@shared/types/settings";
+import { formatContextWindowLabel, resolveModelContextWindow } from "@shared/domain/modelSpecs";
 import { inferModelPolicy, inferTaskStrengths, inferVendorKey } from "@shared/domain/taskModelRouter";
 import { GlassSwitch } from "@/components/ui/GlassSwitch";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
@@ -799,7 +800,14 @@ export const ModelPickerPopover: React.FC<{
                             {pol === "local" && (
                               <span className="rounded bg-emerald-500/15 px-1 text-emerald-300">LOCAL</span>
                             )}
-                            {m.contextWindow ? <span>{Math.round(m.contextWindow / 1000)}K</span> : null}
+                            {(() => {
+                              const ctx = resolveModelContextWindow({
+                                modelId: m.id,
+                                apiContextWindow: m.contextWindow,
+                                userOverrides: settings.chat.contextWindows,
+                              });
+                              return ctx ? <span title={`${ctx.toLocaleString()} tokens`}>{formatContextWindowLabel(ctx)}</span> : null;
+                            })()}
                             {m.ttftMs ? <span>{m.ttftMs}ms</span> : null}
                           </span>
                         </button>

@@ -7,6 +7,7 @@ import {
   nativeImage,
   Notification,
   safeStorage,
+  screen,
   Tray,
 } from "electron";
 import fs from "node:fs";
@@ -28,6 +29,7 @@ import { PtyManager } from "./harness/ptyManager";
 import { SchedulerService } from "./harness/schedulerService";
 import { ToolRegistry } from "./harness/toolRegistry";
 import { createFileTools } from "./harness/toolsFiles";
+import { createDoctorTools } from "./harness/toolsDoctor";
 import { createHarnessTools } from "./harness/toolsHarness";
 import { createInteractiveTools } from "./harness/toolsInteractive";
 import { createLspTools } from "./harness/toolsLsp";
@@ -105,13 +107,29 @@ function resolveModelsDir(): string {
   return path.resolve(__dirname, "..", "..", "resources", "models");
 }
 
+// Universal PC GPU compatibility & lean RAM footprint across Windows 10/11, Intel/AMD/NVIDIA & VMs
+if (process.env.KX3_SAFE_GPU === "1" || process.argv.includes("--safe-gpu")) {
+  app.disableHardwareAcceleration();
+}
+app.commandLine.appendSwitch(
+  "disable-features",
+  "DirectCompositionVideoOverlays,HardwareMediaKeyHandling,CalculateNativeWinOcclusion",
+);
+app.commandLine.appendSwitch("disk-cache-size", "67108864"); // 64 MB disk cache cap
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=1024");
+
 function createWindow(): BrowserWindow {
   const iconPath = resolveAppIcon();
+  const workArea = screen.getPrimaryDisplay().workAreaSize;
+  const winWidth = Math.min(1440, Math.max(960, workArea.width - 48));
+  const winHeight = Math.min(900, Math.max(620, workArea.height - 48));
+
   const win = new BrowserWindow({
-    width: 1460,
-    height: 920,
-    minWidth: 1020,
-    minHeight: 680,
+    width: winWidth,
+    height: winHeight,
+    minWidth: 860,
+    minHeight: 560,
+    center: true,
     frame: false,
     titleBarStyle: "hidden",
     backgroundColor: "#050507",
@@ -122,6 +140,8 @@ function createWindow(): BrowserWindow {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: false,
+      backgroundThrottling: true,
+      spellcheck: false,
       webviewTag: true, // Enables Antigravity-style Live Browser <webview> in Right Workbench
     },
   });
@@ -135,7 +155,25 @@ function createWindow(): BrowserWindow {
   }
 
   win.once("ready-to-show", () => {
-    win.show();
+    // Smooth, flicker-free window fade-in (120ms ease-out)
+    try {
+      win.setOpacity(0);
+      win.show();
+      const started = Date.now();
+      const durationMs = 120;
+      const timer = setInterval(() => {
+        if (win.isDestroyed()) {
+          clearInterval(timer);
+          return;
+        }
+        const t = Math.min(1, (Date.now() - started) / durationMs);
+        const eased = 1 - (1 - t) * (1 - t);
+        win.setOpacity(eased);
+        if (t >= 1) clearInterval(timer);
+      }, 16);
+    } catch {
+      win.show();
+    }
     // Forward any kx3://setup deep link passed via CLI argv
     const link = process.argv.find((a) => looksLikeSetupLink(a));
     if (link) sendToRenderer("app:deepLink", link);
@@ -275,6 +313,12 @@ if (!gotLock) {
           onVideoProgress: (p) => sendToRenderer("media:videoProgress", p),
         }),
         ...createHarnessTools(skills, rgBinary, nativeCore),
+        ...createDoctorTools({
+          mcp: mcpManager,
+          nativeCore,
+          rgBinary,
+          getVpnStatus: () => vpnManager?.getStatus() ?? null,
+        }),
         ...createWebTools(http, gateway),
         ...createSystemTools({
           captureScreen: captureScreenFn,
@@ -322,6 +366,8 @@ if (!gotLock) {
         },
         onArtifact: (chatId, artifact) => sendToRenderer("chat:artifact", { chatId, artifact }),
         onSubagentUpdate: (run) => sendToRenderer("chat:subagentUpdate", run),
+        onGoalUpdate: (chatId, goal) => sendToRenderer("chat:goalUpdate", { chatId, goal }),
+        onQueueUpdate: (chatId, items) => sendToRenderer("chat:queueUpdate", { chatId, items }),
       },
       hookEngine,
       subagentStore,

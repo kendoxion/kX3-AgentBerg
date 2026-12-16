@@ -5,6 +5,7 @@ import {
   filterMcpCatalog,
   type McpPluginCategory,
 } from "@shared/domain/mcpCatalog";
+import { CURATED_SKILL_PACKS, parseQuickMcpInput } from "@shared/domain/mcpQuickInstall";
 import { groupSkillsByPack } from "@shared/domain/skillGrouping";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
@@ -67,9 +68,12 @@ export const SkillsMcpView: React.FC = () => {
   const [srvArgs, setSrvArgs] = useState("");
   const [srvKey, setSrvKey] = useState("");
 
-  // GitHub skill importer
+  // GitHub skill importer + Quick MCP paste installer
   const [ghUrl, setGhUrl] = useState("");
   const [importingGh, setImportingGh] = useState(false);
+  const [installingPackId, setInstallingPackId] = useState<string | null>(null);
+  const [quickMcpInput, setQuickMcpInput] = useState("");
+  const [installingQuickMcp, setInstallingQuickMcp] = useState(false);
 
   const loadIntegrationStatuses = (forceHfModels = false) => {
     void window.kx3.mcp.getFirecrawlStatus().then(setFcStatus);
@@ -219,16 +223,54 @@ export const SkillsMcpView: React.FC = () => {
     );
   };
 
-  const importGithubSkill = async () => {
-    if (!ghUrl.trim()) return;
+  const importGithubSkill = async (overrideRepo?: string, packId?: string) => {
+    const target = (overrideRepo ?? ghUrl).trim();
+    if (!target) return;
     setImportingGh(true);
+    if (packId) setInstallingPackId(packId);
     try {
-      const res = await window.kx3.skills.importGithub(ghUrl.trim());
+      const res = await window.kx3.skills.importGithub(target);
       await refreshSkillsMcp();
+      loadIntegrationStatuses();
       showToast(res.ok ? `Установлено скиллов: ${res.count}` : res.error ?? "Ошибка импорта с GitHub");
-      if (res.ok) setGhUrl("");
+      if (res.ok && !overrideRepo) setGhUrl("");
     } finally {
       setImportingGh(false);
+      setInstallingPackId(null);
+    }
+  };
+
+  const quickInstallMcp = async () => {
+    const parsed = parseQuickMcpInput(quickMcpInput);
+    if (!parsed.ok) {
+      showToast(parsed.error ?? "Не удалось распознать MCP-конфиг");
+      return;
+    }
+    setInstallingQuickMcp(true);
+    try {
+      const existingByKey = new Set(
+        settings.tools.mcpServers.map((s) =>
+          s.transport === "streamable_http" ? `url:${s.url.toLowerCase()}` : `cmd:${s.command}:${(s.args ?? []).join(" ")}`,
+        ),
+      );
+      const fresh = parsed.servers.filter((s) => {
+        const key =
+          s.transport === "streamable_http" ? `url:${s.url.toLowerCase()}` : `cmd:${s.command}:${(s.args ?? []).join(" ")}`;
+        return !existingByKey.has(key);
+      });
+      if (fresh.length === 0) {
+        showToast(isRu ? "Эти MCP-серверы уже добавлены" : "These MCP servers are already configured");
+        return;
+      }
+      await syncMcp([...settings.tools.mcpServers, ...fresh]);
+      setQuickMcpInput("");
+      showToast(
+        isRu
+          ? `Установлено и подключено MCP: ${fresh.map((s) => s.name).join(", ")}`
+          : `Installed & connected MCP: ${fresh.map((s) => s.name).join(", ")}`,
+      );
+    } finally {
+      setInstallingQuickMcp(false);
     }
   };
 
@@ -432,6 +474,39 @@ export const SkillsMcpView: React.FC = () => {
       <div className="flex-1 overflow-y-auto">
         {tab === "mcp" && (
           <div className="max-w-[1040px] space-y-4">
+            {/* 1-Click Universal MCP Quick-Installer (URL / npx / uvx / claude mcp add / JSON) */}
+            <div className="kx-surface-card rounded-xl p-4 text-xs">
+              <div className="mb-1.5 flex items-center justify-between gap-2">
+                <span className="font-semibold text-[var(--kx-text)]">
+                  {isRu ? "Быстрая установка MCP в 1 клик" : "1-Click Universal MCP Installer"}
+                </span>
+                <span className="font-mono text-[10px] text-[var(--kx-text-muted)]">
+                  URL · npx · uvx · claude mcp add · JSON
+                </span>
+              </div>
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <textarea
+                  rows={2}
+                  value={quickMcpInput}
+                  onChange={(e) => setQuickMcpInput(e.target.value)}
+                  placeholder={
+                    isRu
+                      ? 'Вставьте команду (npx -y @modelcontextprotocol/server-github), URL (https://.../mcp), claude mcp add или JSON { "mcpServers": ... }'
+                      : 'Paste npx/uvx command, https://.../mcp URL, claude mcp add, or { "mcpServers": ... } JSON'
+                  }
+                  className="flex-1 resize-none rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-3 py-2 font-mono text-[11px] outline-none focus:border-pink-400/50"
+                />
+                <button
+                  type="button"
+                  onClick={() => void quickInstallMcp()}
+                  disabled={installingQuickMcp || !quickMcpInput.trim()}
+                  className="kx-btn-primary shrink-0 rounded-lg px-4 py-2 font-semibold disabled:opacity-40"
+                >
+                  {installingQuickMcp ? "…" : isRu ? "Установить MCP" : "Install MCP"}
+                </button>
+              </div>
+            </div>
+
             <div className="rounded-xl border border-[var(--kx-hairline)] bg-white/[0.02] p-4 text-xs">
               <div className="mb-2.5 flex items-center justify-between">
                 <span className="font-semibold text-[var(--kx-text)]">Добавить MCP-сервер (stdio или Streamable HTTP)</span>
@@ -692,6 +767,40 @@ export const SkillsMcpView: React.FC = () => {
               <button onClick={() => void refreshSkillsMcp()} className="rounded p-1.5 hover:bg-white/10" title="Пересканировать скиллы">
                 <RefreshCw size={13} />
               </button>
+            </div>
+
+            {/* 1-Click Curated Skill & Plugin Packs */}
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              {CURATED_SKILL_PACKS.map((pack) => {
+                const busy = installingPackId === pack.id;
+                return (
+                  <div
+                    key={pack.id}
+                    className="kx-surface-card flex flex-col justify-between gap-2 rounded-xl p-3 text-xs"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1">
+                        <span className="font-semibold text-[var(--kx-text)]">{pack.name}</span>
+                        <span className="rounded bg-white/[0.07] px-1.5 py-0.2 font-mono text-[9.5px] text-pink-300">
+                          {pack.badge}
+                        </span>
+                      </div>
+                      <div className="mt-1 text-[11px] leading-snug text-[var(--kx-text-muted)]">
+                        {isRu ? pack.descRu : pack.descEn}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={importingGh}
+                      onClick={() => void importGithubSkill(pack.repo, pack.id)}
+                      className="kx-btn flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-medium text-zinc-100 disabled:opacity-45"
+                    >
+                      <Download size={11} />
+                      <span>{busy ? (isRu ? "Установка…" : "Installing…") : isRu ? "Установить в 1 клик" : "1-Click Install"}</span>
+                    </button>
+                  </div>
+                );
+              })}
             </div>
 
             {/* Search + Filter + Bulk Toggle */}

@@ -50,13 +50,6 @@ jobs:
         shell: pwsh
         run: npm ci
 
-      - name: Typecheck & unit tests (53 tests)
-        working-directory: desktop
-        shell: pwsh
-        run: |
-          npm run typecheck
-          npm test
-
       - name: Build native Rust accelerator (kx3-core.exe)
         working-directory: desktop
         shell: pwsh
@@ -64,6 +57,13 @@ jobs:
           cargo --version
           npm run build:rust
           Get-Item resources/bin/kx3-core.exe | Select-Object Name, Length
+
+      - name: Typecheck & unit tests
+        working-directory: desktop
+        shell: pwsh
+        run: |
+          npm run typecheck
+          npm test
 
       - name: Build & package Windows x64 Desktop (.exe Setup + Portable)
         working-directory: desktop

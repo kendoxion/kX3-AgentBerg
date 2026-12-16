@@ -181,6 +181,8 @@ export interface ChatSettings {
   compactSuggestAt: number;
   autoCompact?: boolean;
   promptProfile?: PromptProfileMode;
+  cavemanIntensity?: import("../domain/cavemanPolicy").CavemanIntensity;
+  redactSecrets?: boolean;
   autoTaskRouting?: boolean;
   sampling?: SamplingSettings;
   modelPolicyOverrides?: Record<string, ModelPolicyKind>;

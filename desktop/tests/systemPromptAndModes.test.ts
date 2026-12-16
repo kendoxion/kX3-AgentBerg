@@ -119,8 +119,9 @@ describe("Engine Mode Switcher & System Prompt Renderer", () => {
     expect(out).toContain("code-review: Reviews git diffs thoroughly");
   });
 
-  it("exposes all 12 built-in slash commands, expands /plan & /harness, and parses /project", () => {
-    expect(BUILTIN_SLASH_COMMANDS.length).toBe(12);
+  it("exposes all 15 built-in slash commands (including /goal, /doctor, /caveman), expands /plan & /harness, and parses /project", () => {
+    expect(BUILTIN_SLASH_COMMANDS.length).toBe(15);
+    expect(BUILTIN_SLASH_COMMANDS.map((c) => c.name)).toEqual(expect.arrayContaining(["goal", "doctor", "caveman"]));
     expect(expandSlashPrompt("/plan audit auth flow")).toContain("Enter Plan Mode");
     expect(expandSlashPrompt("/harness fix build")).toContain("Autonomous Agent Harness Mode");
     expect(projectNameFromSlash("/project my-demo-app")).toBe("my-demo-app");

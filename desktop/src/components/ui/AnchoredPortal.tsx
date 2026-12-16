@@ -115,7 +115,10 @@ export const AnchoredPortal: React.FC<AnchoredPortalProps> = ({
         zIndex: 9999,
         maxHeight: "calc(100vh - 84px)",
         opacity: coords.ready ? 1 : 0,
-        transition: "opacity 110ms ease",
+        transform: coords.ready ? "translateY(0) scale(1)" : "translateY(6px) scale(0.975)",
+        transformOrigin: "bottom center",
+        transition: "opacity 130ms cubic-bezier(0.22, 1, 0.36, 1), transform 145ms cubic-bezier(0.22, 1, 0.36, 1)",
+        willChange: "transform, opacity",
       }}
     >
       {children}

@@ -2,7 +2,7 @@ export interface SlashCommandDef {
   name: string;
   descEn: string;
   descRu: string;
-  builtinAction?: "compact" | "revert" | "project";
+  builtinAction?: "compact" | "revert" | "project" | "goal" | "doctor" | "caveman";
 }
 
 export const BUILTIN_SLASH_COMMANDS: SlashCommandDef[] = [
@@ -16,6 +16,9 @@ export const BUILTIN_SLASH_COMMANDS: SlashCommandDef[] = [
   { name: "code", descEn: "Production-ready code with edge-case handling", descRu: "Чистый продакшн-код с обработкой краевых случаев" },
   { name: "summary", descEn: "Concise bullet summary & key action items", descRu: "Краткое резюме и ключевые действия" },
   { name: "translate", descEn: "Natural translation preserving tone & terminology", descRu: "Естественный перевод с сохранением стиля и терминов" },
+  { name: "goal", descEn: "Autonomous Goal Loop with GoalJudge verification", descRu: "Автономный цикл цели (/goal) с проверкой результата", builtinAction: "goal" },
+  { name: "doctor", descEn: "Run full environment, Git, MCP & Higgsfield diagnostics", descRu: "Диагностика среды, Git, MCP, Higgsfield и тулчейна", builtinAction: "doctor" },
+  { name: "caveman", descEn: "Toggle Caveman terse replies (off / lite / full / ultra)", descRu: "Сжатые ответы Caveman (off / lite / full / ultra)", builtinAction: "caveman" },
   { name: "compact", descEn: "Compact chat context into a handoff summary", descRu: "Сжать контекст чата в компактное резюме", builtinAction: "compact" },
   { name: "revert", descEn: "Review & rollback agent file changes", descRu: "Просмотр и откат изменений файлов агентом", builtinAction: "revert" },
 ];

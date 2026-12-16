@@ -21,6 +21,15 @@ import type { AppSettings, ProviderProfile } from "../../shared/types/settings";
 import { resolveHybridFallback } from "../../shared/domain/engineModeSwitcher";
 import { evaluateProfile } from "../../shared/domain/profileProgress";
 import { expandSlashPrompt } from "../../shared/domain/slashCommands";
+import {
+  buildGoalContinuationPrompt,
+  buildGoalJudgePrompt,
+  buildGoalKickoffPrompt,
+  createInitialGoalState,
+  foldGoalVerdict,
+  type GoalState,
+  parseGoalVerdict,
+} from "../../shared/domain/goalJudge";
 import { renderSystemPromptParts } from "../../shared/domain/systemPrompt";
 import { classifyTaskPrompt } from "../../shared/domain/taskModelRouter";
 import { evaluatePermissionRules } from "../../shared/domain/permissionRules";
@@ -73,6 +82,8 @@ export interface RunnerCallbacks {
   onAskUser: (req: AskUserRequest) => void;
   onArtifact: (chatId: string, artifact: ArtifactPayload) => void;
   onSubagentUpdate: (run: SubagentRun) => void;
+  onGoalUpdate?: (chatId: string, goal: GoalState | null) => void;
+  onQueueUpdate?: (chatId: string, items: Array<{ id: string; text: string }>) => void;
 }
 
 interface PendingApproval {
@@ -89,7 +100,9 @@ export class ConversationRunner {
   private readonly activeControllers = new Map<string, AbortController>();
   private readonly startingChats = new Set<string>();
   private readonly canceledBeforeStart = new Set<string>();
-  private readonly queues = new Map<string, Array<{ text: string; attachments: Attachment[]; harnessMode?: HarnessMode }>>();
+  private readonly queues = new Map<string, Array<{ id: string; text: string; attachments: Attachment[]; harnessMode?: HarnessMode }>>();
+  private readonly goals = new Map<string, GoalState>();
+  private readonly goalJudgeFailCounts = new Map<string, number>();
   private readonly pendingApprovals = new Map<string, PendingApproval>();
   private readonly pendingAsks = new Map<string, PendingAsk>();
   private readonly gitBranchCache = new Map<string, { branch: string | null; at: number }>();
@@ -141,6 +154,152 @@ export class ConversationRunner {
 
   getHookLogs() {
     return this.hooks.getRecentLogs();
+  }
+
+  getQueue(chatId: string): Array<{ id: string; text: string }> {
+    return (this.queues.get(chatId) ?? []).map((q) => ({ id: q.id, text: q.text }));
+  }
+
+  removeQueuedMessage(chatId: string, queueId: string): Array<{ id: string; text: string }> {
+    const cur = this.queues.get(chatId);
+    if (!cur) return [];
+    const next = cur.filter((q) => q.id !== queueId);
+    if (next.length > 0) this.queues.set(chatId, next);
+    else this.queues.delete(chatId);
+    const view = next.map((q) => ({ id: q.id, text: q.text }));
+    this.callbacks.onQueueUpdate?.(chatId, view);
+    return view;
+  }
+
+  clearQueue(chatId: string): void {
+    this.queues.delete(chatId);
+    this.callbacks.onQueueUpdate?.(chatId, []);
+  }
+
+  getGoalState(chatId: string): GoalState | null {
+    return this.goals.get(chatId) ?? null;
+  }
+
+  async startGoal(input: {
+    chatId: string;
+    text: string;
+    turnLimit?: number;
+    checkCommand?: string | null;
+    keepImproving?: boolean;
+    incognito?: boolean;
+    folderId?: string | null;
+  }): Promise<GoalState> {
+    const state = createInitialGoalState({
+      chatId: input.chatId,
+      text: input.text,
+      turnLimit: input.turnLimit,
+      checkCommand: input.checkCommand,
+      keepImproving: input.keepImproving,
+    });
+    this.goals.set(input.chatId, state);
+    this.goalJudgeFailCounts.delete(input.chatId);
+    this.callbacks.onGoalUpdate?.(input.chatId, state);
+
+    const kickoff = buildGoalKickoffPrompt(state.text, state.checkCommand);
+    void this.send({
+      chatId: input.chatId,
+      text: kickoff,
+      attachments: [],
+      incognito: input.incognito,
+      harnessMode: "build",
+      folderId: input.folderId,
+    });
+    return state;
+  }
+
+  stopGoal(chatId: string, clear = false): GoalState | null {
+    const cur = this.goals.get(chatId);
+    if (clear || !cur) {
+      this.goals.delete(chatId);
+      this.goalJudgeFailCounts.delete(chatId);
+      this.callbacks.onGoalUpdate?.(chatId, null);
+      this.cancel(chatId);
+      return null;
+    }
+    const paused: GoalState = { ...cur, status: "paused", updatedAt: Date.now() };
+    this.goals.set(chatId, paused);
+    this.callbacks.onGoalUpdate?.(chatId, paused);
+    this.cancel(chatId);
+    return paused;
+  }
+
+  private async evaluateActiveGoal(
+    chatId: string,
+    store: ChatStore,
+    resolved: { provider: ProviderProfile; modelId: string },
+    harnessMode: HarnessMode,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const currentGoal = this.goals.get(chatId);
+    if (signal.aborted || !currentGoal || currentGoal.status !== "active") return;
+    const judgePrompt = buildGoalJudgePrompt(currentGoal);
+    const judgeHistory = this.effectiveHistory(store.getActiveBranch(chatId));
+    let judgeRaw = "";
+    try {
+      for await (const ev of this.completions.stream(
+        resolved.provider,
+        {
+          model: resolved.modelId,
+          turns: [...this.messagesToTurns(judgeHistory), { role: "user", content: judgePrompt }],
+          tools: [],
+          reasoningEffort: null,
+        },
+        signal,
+      )) {
+        if (ev.type === "content") judgeRaw += ev.text;
+      }
+    } catch {
+      judgeRaw = "";
+    }
+    const verdict = parseGoalVerdict(judgeRaw);
+    if (!verdict) {
+      const fails = (this.goalJudgeFailCounts.get(chatId) ?? 0) + 1;
+      this.goalJudgeFailCounts.set(chatId, fails);
+      if (fails >= 2) {
+        const blockedGoal: GoalState = {
+          ...currentGoal,
+          status: "blocked",
+          lastReason: "Goal judge returned unreadable output twice — paused for review.",
+          updatedAt: Date.now(),
+        };
+        this.goals.set(chatId, blockedGoal);
+        this.callbacks.onGoalUpdate?.(chatId, blockedGoal);
+      } else {
+        const q = this.queues.get(chatId) ?? [];
+        q.unshift({
+          id: `goal_${crypto.randomUUID().slice(0, 8)}`,
+          text: `Continue toward the goal and show concrete command/test verification output:\n\n${currentGoal.text}`,
+          attachments: [],
+          harnessMode,
+        });
+        this.queues.set(chatId, q);
+      }
+      return;
+    }
+    this.goalJudgeFailCounts.delete(chatId);
+    const nextGoal = foldGoalVerdict(currentGoal, verdict);
+    this.goals.set(chatId, nextGoal);
+    this.callbacks.onGoalUpdate?.(chatId, nextGoal);
+    if (nextGoal.status === "active") {
+      const contText = buildGoalContinuationPrompt(nextGoal, verdict);
+      const q = this.queues.get(chatId) ?? [];
+      q.unshift({
+        id: `goal_${crypto.randomUUID().slice(0, 8)}`,
+        text: contText,
+        attachments: [],
+        harnessMode,
+      });
+      this.queues.set(chatId, q);
+      this.callbacks.onQueueUpdate?.(
+        chatId,
+        q.map((item) => ({ id: item.id, text: item.text })),
+      );
+    }
   }
 
   async askSideQuestion(chatId: string | null, question: string, incognito = false): Promise<{ ok: boolean; answer?: string; error?: string }> {
@@ -216,6 +375,13 @@ export class ConversationRunner {
 
   cancel(chatId: string): void {
     this.queues.delete(chatId);
+    this.callbacks.onQueueUpdate?.(chatId, []);
+    const activeGoal = this.goals.get(chatId);
+    if (activeGoal && activeGoal.status === "active") {
+      const paused: GoalState = { ...activeGoal, status: "paused", updatedAt: Date.now() };
+      this.goals.set(chatId, paused);
+      this.callbacks.onGoalUpdate?.(chatId, paused);
+    }
     if (this.startingChats.has(chatId) && !this.activeControllers.has(chatId)) {
       this.canceledBeforeStart.add(chatId);
     }
@@ -276,8 +442,17 @@ export class ConversationRunner {
 
     if (this.activeControllers.has(input.chatId)) {
       const q = this.queues.get(input.chatId) ?? [];
-      q.push({ text: input.text, attachments: input.attachments, harnessMode: input.harnessMode });
+      q.push({
+        id: `q_${crypto.randomUUID().slice(0, 8)}`,
+        text: input.text,
+        attachments: input.attachments,
+        harnessMode: input.harnessMode,
+      });
       this.queues.set(input.chatId, q);
+      this.callbacks.onQueueUpdate?.(
+        input.chatId,
+        q.map((item) => ({ id: item.id, text: item.text })),
+      );
       return;
     }
 
@@ -1262,6 +1437,7 @@ export class ConversationRunner {
           ],
           runtimeContextNotes: runtimeNotes.length > 0 ? runtimeNotes : undefined,
           promptProfile: freshSettings.chat.promptProfile ?? "standard",
+          cavemanIntensity: freshSettings.chat.cavemanIntensity ?? "off",
         });
 
         const history = this.effectiveHistory(store.getActiveBranch(chatId));
@@ -1516,6 +1692,7 @@ export class ConversationRunner {
             });
           }
           emitDraft("done", undefined, true);
+          await this.evaluateActiveGoal(chatId, store, resolved, harnessMode, controller.signal);
           break;
         }
 
@@ -1663,6 +1840,7 @@ export class ConversationRunner {
 
         if (endedTurn || round === MAX_TOOL_ROUNDS - 1) {
           emitDraft("done", undefined, true);
+          await this.evaluateActiveGoal(chatId, store, resolved, harnessMode, controller.signal);
           break;
         }
       }
@@ -1670,9 +1848,13 @@ export class ConversationRunner {
       this.activeControllers.delete(chatId);
       const queued = this.queues.get(chatId);
       if (queued && queued.length > 0) {
-        this.queues.delete(chatId);
         const next = queued.shift()!;
         if (queued.length > 0) this.queues.set(chatId, queued);
+        else this.queues.delete(chatId);
+        this.callbacks.onQueueUpdate?.(
+          chatId,
+          queued.map((item) => ({ id: item.id, text: item.text })),
+        );
         void this.send({ chatId, text: next.text, attachments: next.attachments, incognito, harnessMode: next.harnessMode });
       }
     }
