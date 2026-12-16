@@ -113,7 +113,7 @@ export const TopBar: React.FC = () => {
         <button
           onClick={() => void navigate("chat", null)}
           className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md hover:bg-white/[0.06]"
-          title="InvokerKX3 v4"
+          title="InvokerKX3 v7"
         >
           <img src="./assets/invoker-icon.png" alt="KX3" className="h-4 w-4 rounded-sm object-contain" />
         </button>

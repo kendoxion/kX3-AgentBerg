@@ -608,7 +608,7 @@ export class McpManager {
     this.states.set(srv.id, { serverId: srv.id, status: "connecting", toolCount: 0, tools: [] });
     try {
       const { Client } = await import("@modelcontextprotocol/sdk/client/index.js");
-      const client = new Client({ name: "InvokerKX3-Desktop", version: "2.1.0" }, { capabilities: {} });
+      const client = new Client({ name: "InvokerKX3-Desktop", version: "7.0.0" }, { capabilities: {} });
 
       if (srv.transport === "stdio") {
         if (!srv.command?.trim()) throw new Error("stdio MCP server requires a command");

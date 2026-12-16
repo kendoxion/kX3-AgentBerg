@@ -1,7 +1,7 @@
 {
   "name": "invokerkx3-desktop",
-  "version": "4.0.0",
-  "description": "InvokerKX3 Desktop Workstation v4.0 — AI Agent Harness, T3 Obsidian UI, Persistent PTY/kx3 TUI, SSH/SFTP, Built-in VPN, Dev Browser Design Cloner & Media/3D Studio",
+  "version": "7.0.0",
+  "description": "InvokerKX3 Desktop Workstation v7.0 — AI Agent Harness, Higgsfield MCP, Aether Engines, Persistent PTY/kx3 TUI, SSH/SFTP, Built-in VPN, Dev Browser Design Cloner & Media/3D Studio",
   "license": "GPL-3.0",
   "private": true,
   "engines": {

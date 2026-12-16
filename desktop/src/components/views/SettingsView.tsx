@@ -482,7 +482,7 @@ export const SettingsView: React.FC = () => {
             <div className="flex items-center gap-3">
               <img src="./assets/invoker-icon.png" alt="KX3" className="h-12 w-12" />
               <div>
-                <h2 className="text-base font-bold">InvokerKX3 Desktop Workstation v2.1.0</h2>
+                <h2 className="text-base font-bold">InvokerKX3 Desktop Workstation v7.0.0</h2>
                 <p className="text-[var(--kx-text-muted)]">Open-source GPL v3 · Electron + Chromium + Monaco + ConPTY + SQLite WAL + Dota 2 HUD</p>
               </div>
             </div>
