@@ -149,7 +149,7 @@ export class NativeCoreBridge {
 
     const text = await fs.promises.readFile(filePath, "utf8");
     const lines = text.split("\n").map((line, idx) => {
-      const clean = line.replace(/\r$/, "");
+      const clean = line.replace(/\r+$/, "");
       return { line: idx + 1, hash: computeLineHash(clean), text: clean };
     });
     return { engine: "ts-fallback", lines };

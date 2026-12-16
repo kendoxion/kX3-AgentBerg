@@ -1,6 +1,4 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { marked } from "marked";
-import katex from "katex";
 import {
   Ban,
   Brain,
@@ -15,33 +13,9 @@ import {
 } from "lucide-react";
 import type { Attachment, MessageEntity, ToolCall } from "@shared/types/entities";
 import { t } from "@/i18n/dict";
+import { parseFileLinkTarget, renderMarkdownWithKatex } from "@/utils/markdownRenderer";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 import { ChartCard, DiagramCard, QuickReplyBar } from "./RichOutputs";
-
-function renderMarkdownWithKatex(md: string): string {
-  let processed = md;
-  if (processed.includes("$")) {
-    processed = processed.replace(/\$\$([\s\S]+?)\$\$/g, (_, expr: string) => {
-      try {
-        return `<div class="my-2 overflow-x-auto">${katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false })}</div>`;
-      } catch {
-        return `$$${expr}$$`;
-      }
-    });
-    processed = processed.replace(/(^|[^\\$])\$([^\n$]+?)\$/g, (m, pre: string, expr: string) => {
-      if (/^\d/.test(expr.trim()) && expr.trim().length < 5) return m;
-      try {
-        return `${pre}${katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false })}`;
-      } catch {
-        return m;
-      }
-    });
-  }
-  if (processed.includes("==")) {
-    processed = processed.replace(/==([^=\n]+)==/g, "<mark>$1</mark>");
-  }
-  return marked.parse(processed, { gfm: true, breaks: true }) as string;
-}
 
 interface Props {
   message: MessageEntity;
@@ -123,6 +97,15 @@ export const MessageItem: React.FC<Props> = React.memo(
     const html = useMemo(() => (renderSource ? renderMarkdownWithKatex(renderSource) : ""), [renderSource]);
 
     const handleContentClick = (e: React.MouseEvent<HTMLDivElement>) => {
+      const copyButton = (e.target as HTMLElement).closest<HTMLButtonElement>("button[data-kx-copy-code]");
+      if (copyButton) {
+        const code = copyButton.closest(".kx-code-block")?.querySelector("pre code")?.textContent ?? "";
+        void navigator.clipboard.writeText(code).then(
+          () => showToast("Код скопирован"),
+          () => showToast("Не удалось скопировать код"),
+        );
+        return;
+      }
       const target = (e.target as HTMLElement).closest("a");
       if (!target) return;
       const href = target.getAttribute("href") ?? "";
@@ -131,8 +114,8 @@ export const MessageItem: React.FC<Props> = React.memo(
       if (href.startsWith("chat://")) {
         void navigate("chat", href.slice("chat://".length));
       } else if (href.startsWith("file:///")) {
-        const localPath = decodeURIComponent(href.slice("file:///".length)).replace(/\//g, "\\");
-        openFileInWorkbench(localPath);
+        const fileTarget = parseFileLinkTarget(href);
+        if (fileTarget) openFileInWorkbench(fileTarget.localPath, fileTarget.line ?? undefined);
       } else if (href.startsWith("http://") || href.startsWith("https://")) {
         void window.kx3.window.openExternal(href);
       }

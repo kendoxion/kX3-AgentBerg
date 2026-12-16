@@ -2,6 +2,7 @@ use ignore::WalkBuilder;
 use rayon::prelude::*;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::env;
 use std::fs;
 use std::io::{self, BufRead, Write};
@@ -79,10 +80,10 @@ struct RpcLauncherFile {
     cli_js: Option<String>,
 }
 
-fn line_blake3_short(line_text: &str) -> String {
+fn line_sha256_short(line_text: &str) -> String {
     let trimmed = line_text.trim_end_matches('\r');
-    let hash = blake3::hash(trimmed.as_bytes()).to_hex();
-    hash.as_str()[..4].to_string()
+    let hash = Sha256::digest(trimmed.as_bytes());
+    format!("{:02x}{:02x}", hash[0], hash[1])
 }
 
 fn cmd_index(root: &Path, max_files: usize) -> Result<Vec<IndexedFile>, String> {
@@ -139,7 +140,7 @@ fn cmd_hash_file(file: &Path) -> Result<Vec<HashedLine>, String> {
         .enumerate()
         .map(|(idx, line)| HashedLine {
             line: idx + 1,
-            hash: line_blake3_short(line),
+            hash: line_sha256_short(line),
             text: line.trim_end_matches('\r').to_string(),
         })
         .collect();

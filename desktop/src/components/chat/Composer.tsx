@@ -91,7 +91,28 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   const orchBtnRef = useRef<HTMLButtonElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const mediaRecRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
   const chunksRef = useRef<Blob[]>([]);
+  const mountedRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const recorder = mediaRecRef.current;
+      mediaRecRef.current = null;
+      if (recorder) {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        if (recorder.state !== "inactive") {
+          try { recorder.stop(); } catch { /* ignore shutdown races */ }
+        }
+      }
+      const stream = mediaStreamRef.current;
+      mediaStreamRef.current = null;
+      stream?.getTracks().forEach((track) => track.stop());
+    };
+  }, []);
 
   useEffect(() => {
     if (!composerPrefill) return;
@@ -380,25 +401,48 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
       setRecording(false);
       return;
     }
+    let stream: MediaStream | null = null;
+    let recorder: MediaRecorder | null = null;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream);
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!mountedRef.current) {
+        stream.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      mediaStreamRef.current = stream;
+      recorder = new MediaRecorder(stream);
       chunksRef.current = [];
-      rec.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
-      rec.onstop = async () => {
-        stream.getTracks().forEach((tr) => tr.stop());
+      recorder.ondataavailable = (e) => { if (e.data.size > 0) chunksRef.current.push(e.data); };
+      recorder.onstop = async () => {
+        stream?.getTracks().forEach((track) => track.stop());
+        if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+        if (mediaRecRef.current === recorder) mediaRecRef.current = null;
+        if (mountedRef.current) setRecording(false);
+        if (!mountedRef.current) return;
         const blob = new Blob(chunksRef.current, { type: "audio/webm" });
         const buf = await blob.arrayBuffer();
         const b64 = btoa(String.fromCharCode(...new Uint8Array(buf)));
         const res = await window.kx3.voice.transcribe(b64);
+        if (!mountedRef.current) return;
         if (res.ok && res.text) setText((prev) => (prev ? `${prev} ${res.text}` : res.text!));
         else if (res.error) showToast(res.error);
       };
-      rec.start();
-      mediaRecRef.current = rec;
+      mediaRecRef.current = recorder;
+      recorder.start();
       setRecording(true);
     } catch {
-      showToast("Нет доступа к микрофону");
+      if (recorder && recorder.state !== "inactive") {
+        recorder.ondataavailable = null;
+        recorder.onstop = null;
+        try { recorder.stop(); } catch { /* ignore recorder startup failures */ }
+      }
+      if (mediaRecRef.current === recorder) mediaRecRef.current = null;
+      stream?.getTracks().forEach((track) => track.stop());
+      if (mediaStreamRef.current === stream) mediaStreamRef.current = null;
+      if (mountedRef.current) {
+        setRecording(false);
+        showToast("Нет доступа к микрофону");
+      }
     }
   };
 

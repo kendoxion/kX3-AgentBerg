@@ -10,6 +10,16 @@ import { MessageItem } from "./MessageItem";
 import { ApprovalBanner, AskUserCard } from "./RichOutputs";
 import { WorkSummaryCard } from "./WorkSummaryCard";
 
+const ElapsedTimer = React.memo(({ startedAt }: { startedAt: number }) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    setNow(Date.now());
+    const id = setInterval(() => setNow(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [startedAt]);
+  return <>{(Math.max(100, now - startedAt) / 1000).toFixed(1)}s</>;
+});
+
 export const ChatView: React.FC = () => {
   const settings = useWorkstationStore((s) => s.settings);
   const activeChatId = useWorkstationStore((s) => s.activeChatId);
@@ -129,21 +139,14 @@ export const ChatView: React.FC = () => {
     pendingAsks.length > 0;
 
   const [busyStartedAt, setBusyStartedAt] = useState<number | null>(null);
-  const [busyElapsedMs, setBusyElapsedMs] = useState(0);
 
   useEffect(() => {
     if (!isBusy) {
       setBusyStartedAt(null);
-      setBusyElapsedMs(0);
       return;
     }
-    const start = pendingChat?.startedAt ?? Date.now();
-    setBusyStartedAt((prev) => prev ?? start);
-    const id = setInterval(() => {
-      setBusyElapsedMs(Date.now() - (busyStartedAt ?? start));
-    }, 200);
-    return () => clearInterval(id);
-  }, [isBusy, pendingChat?.startedAt, busyStartedAt]);
+    setBusyStartedAt(pendingChat?.startedAt ?? Date.now());
+  }, [isBusy, pendingChat?.startedAt]);
 
   // Global Esc shortcut for instant preemptive cancellation
   useEffect(() => {
@@ -200,7 +203,7 @@ export const ChatView: React.FC = () => {
               </>
             )}
             <span className="rounded bg-white/[0.06] px-1.5 py-0.2 font-mono text-[10.5px] text-[var(--kx-text-muted)]">
-              {(Math.max(100, busyElapsedMs) / 1000).toFixed(1)}s
+              <ElapsedTimer startedAt={busyStartedAt ?? pendingChat?.startedAt ?? Date.now()} />
             </span>
           </div>
           <button

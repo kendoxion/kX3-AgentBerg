@@ -274,10 +274,18 @@ export class LocalRpcServer {
       }
     }
     this.sseClients.clear();
-    if (!this.server) return;
-    const srv = this.server;
-    this.server = null;
-    await new Promise<void>((resolve) => srv.close(() => resolve()));
+    if (this.server) {
+      const srv = this.server;
+      this.server = null;
+      await new Promise<void>((resolve) => srv.close(() => resolve()));
+    }
+    try {
+      const endpointPath = path.join(this.deps.userDataDir, "rpc-endpoint.json");
+      const endpoint = JSON.parse(fs.readFileSync(endpointPath, "utf8")) as { pid?: unknown };
+      if (endpoint.pid === process.pid) fs.unlinkSync(endpointPath);
+    } catch {
+      // The endpoint is a best-effort discovery file and may already be absent or replaced.
+    }
   }
 
   private verifyAuth(req: http.IncomingMessage): boolean {

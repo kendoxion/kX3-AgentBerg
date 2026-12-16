@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from "react";
-import Editor, { DiffEditor } from "@monaco-editor/react";
+import React, { useEffect, useRef, useState } from "react";
+import Editor, { DiffEditor, type OnMount } from "@monaco-editor/react";
 import { Columns2, FileCode2, MessageSquarePlus, Redo2, Rows2, Save, Undo2 } from "lucide-react";
 import type { RevisionDiffPayload } from "@shared/types/harness";
 import { ensureLocalMonaco } from "@/lib/monacoSetup";
@@ -21,6 +21,7 @@ function guessLanguage(filePath: string): string {
 export const EditorDiffTab: React.FC = () => {
   const revisions = useWorkstationStore((s) => s.revisions);
   const openEditorFilePath = useWorkstationStore((s) => s.openEditorFilePath);
+  const openEditorLine = useWorkstationStore((s) => s.openEditorLine);
   const openRevisionId = useWorkstationStore((s) => s.openRevisionId);
   const openRevisionInWorkbench = useWorkstationStore((s) => s.openRevisionInWorkbench);
   const activeChatId = useWorkstationStore((s) => s.activeChatId);
@@ -34,6 +35,11 @@ export const EditorDiffTab: React.FC = () => {
   const [dirty, setDirty] = useState(false);
   const [splitDiff, setSplitDiff] = useState(true);
   const [reviewComment, setReviewComment] = useState("");
+  const [loadedFilePath, setLoadedFilePath] = useState<string | null>(null);
+  const [editorReadyVersion, setEditorReadyVersion] = useState(0);
+  const editorRef = useRef<Parameters<OnMount>[0] | null>(null);
+  const anchorDecorationIds = useRef<string[]>([]);
+  const appliedAnchor = useRef<string | null>(null);
 
   const effectiveRevId = openRevisionId ?? (!openEditorFilePath ? revisions[revisions.length - 1]?.id ?? null : null);
 
@@ -47,11 +53,46 @@ export const EditorDiffTab: React.FC = () => {
 
   useEffect(() => {
     if (!openEditorFilePath || effectiveRevId) return;
+    let active = true;
+    setLoadedFilePath(null);
     void window.kx3.workspace.readFile(openEditorFilePath).then((res) => {
+      if (!active) return;
       setFileContent(res.content);
       setDirty(false);
+      setLoadedFilePath(openEditorFilePath);
     });
+    return () => { active = false; };
   }, [openEditorFilePath, effectiveRevId]);
+
+  useEffect(() => {
+    const editor = editorRef.current;
+    if (!editor || !openEditorFilePath || loadedFilePath !== openEditorFilePath || effectiveRevId) return;
+    if (!openEditorLine || openEditorLine < 1) {
+      anchorDecorationIds.current = editor.deltaDecorations(anchorDecorationIds.current, []);
+      appliedAnchor.current = null;
+      return;
+    }
+    const key = `${openEditorFilePath}:${openEditorLine}`;
+    if (appliedAnchor.current === key) return;
+    const frame = requestAnimationFrame(() => {
+      const activeEditor = editorRef.current;
+      if (!activeEditor || appliedAnchor.current === key) return;
+      const lineCount = activeEditor.getModel()?.getLineCount() ?? 0;
+      if (openEditorLine > lineCount) return;
+      activeEditor.revealLineInCenter(openEditorLine);
+      anchorDecorationIds.current = activeEditor.deltaDecorations(anchorDecorationIds.current, [{
+        range: {
+          startLineNumber: openEditorLine,
+          startColumn: 1,
+          endLineNumber: openEditorLine,
+          endColumn: 1,
+        },
+        options: { isWholeLine: true, className: "kx-editor-line-anchor", linesDecorationsClassName: "kx-editor-line-anchor-gutter" },
+      }]);
+      appliedAnchor.current = key;
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [editorReadyVersion, effectiveRevId, loadedFilePath, openEditorFilePath, openEditorLine]);
 
   const handleSave = async () => {
     if (!openEditorFilePath) return;
@@ -212,6 +253,12 @@ export const EditorDiffTab: React.FC = () => {
               }}
               language={guessLanguage(openEditorFilePath)}
               theme="vs-dark"
+              onMount={(editor) => {
+                editorRef.current = editor;
+                appliedAnchor.current = null;
+                anchorDecorationIds.current = [];
+                setEditorReadyVersion((version) => version + 1);
+              }}
               options={{
                 minimap: { enabled: false },
                 fontSize: 12.5,

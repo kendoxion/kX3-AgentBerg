@@ -642,6 +642,62 @@ pre,
   max-width: none;
 }
 
+.kx-prose .kx-code-block {
+  overflow: hidden;
+  margin: 0.75em 0;
+  border: 1px solid var(--kx-hairline);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.kx-prose .kx-code-header {
+  display: flex;
+  min-height: 30px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--kx-hairline);
+  background: rgba(255, 255, 255, 0.035);
+  padding: 0 10px;
+  color: var(--kx-text-muted);
+  font: 11px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.kx-prose .kx-code-copy {
+  border: 1px solid var(--kx-hairline);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 3px 7px;
+  color: var(--kx-text-muted);
+  cursor: pointer;
+  font: inherit;
+}
+
+.kx-prose .kx-code-copy:hover {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--kx-text);
+}
+
+.kx-prose .kx-code-block pre {
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+}
+
+.kx-prose .kx-math-display {
+  display: block;
+  overflow-x: auto;
+  margin: 0.5em 0;
+}
+
+.monaco-editor .kx-editor-line-anchor {
+  background: rgba(217, 119, 87, 0.16);
+}
+
+.monaco-editor .kx-editor-line-anchor-gutter {
+  border-left: 2px solid var(--kx-primary);
+  margin-left: 3px;
+}
+
 .kx-prose :not(pre) > code {
   background: color-mix(in srgb, var(--kx-text) 9%, transparent);
   border: 1px solid var(--kx-hairline);

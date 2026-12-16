@@ -3,10 +3,10 @@ name = "kx3-core"
 version = "0.1.0"
 edition = "2021"
 license = "GPL-3.0"
-description = "InvokerKX3 Desktop native Rust accelerator for workspace indexing, blake3 line hashing, fast regex search, and lightweight symbol outlines"
+description = "InvokerKX3 Desktop native Rust accelerator for workspace indexing, SHA-256 line hashing, fast regex search, and lightweight symbol outlines"
 
 [dependencies]
-blake3 = "1.5"
+sha2 = "0.10"
 ignore = "0.4"
 rayon = "1.10"
 regex = "1.11"

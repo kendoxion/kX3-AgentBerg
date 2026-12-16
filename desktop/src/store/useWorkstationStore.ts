@@ -83,6 +83,7 @@ interface WorkstationState {
   workbenchWidth: number;
   workbenchTab: WorkbenchTabId;
   openEditorFilePath: string | null;
+  openEditorLine: number | null;
   openRevisionId: string | null;
   browserUrl: string;
   navHistory: NavEntry[];
@@ -133,7 +134,7 @@ interface WorkstationState {
   setWorkbenchOpen: (open: boolean, tab?: WorkbenchTabId) => void;
   setWorkbenchWidth: (w: number) => void;
   setWorkbenchTab: (tab: WorkbenchTabId) => void;
-  openFileInWorkbench: (filePath: string) => void;
+  openFileInWorkbench: (filePath: string, line?: number) => void;
   openRevisionInWorkbench: (revisionId: string) => void;
   setBrowserUrl: (url: string) => void;
   setCommandPaletteOpen: (open: boolean) => void;
@@ -207,6 +208,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   workbenchWidth: 460,
   workbenchTab: "lineage_overview",
   openEditorFilePath: null,
+  openEditorLine: null,
   openRevisionId: null,
   browserUrl: "https://github.com/kendoxion/kX3-AgentBerg",
   navHistory: [{ view: "chat", chatId: null }],
@@ -485,8 +487,8 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => ({
   setWorkbenchOpen: (open, tab) => set((s) => ({ workbenchOpen: open, workbenchTab: tab ?? s.workbenchTab })),
   setWorkbenchWidth: (w) => set({ workbenchWidth: Math.max(360, Math.min(820, w)) }),
   setWorkbenchTab: (workbenchTab) => set({ workbenchTab, workbenchOpen: true }),
-  openFileInWorkbench: (filePath) =>
-    set({ openEditorFilePath: filePath, openRevisionId: null, workbenchTab: "editor_diff", workbenchOpen: true }),
+  openFileInWorkbench: (filePath, line) =>
+    set({ openEditorFilePath: filePath, openEditorLine: line ?? null, openRevisionId: null, workbenchTab: "editor_diff", workbenchOpen: true }),
   openRevisionInWorkbench: (revisionId) =>
     set({ openRevisionId: revisionId, workbenchTab: "editor_diff", workbenchOpen: true }),
   setBrowserUrl: (browserUrl) => set({ browserUrl }),

@@ -32,8 +32,8 @@ function joinRemotePath(root: string, relOrAbs?: string): string {
  * Normalized against trailing CR so Windows CRLF and Unix LF match identically.
  */
 export function computeLineHash(line: string): string {
-  const normalized = line.replace(/\r$/, "");
-  return crypto.createHash("sha1").update(normalized, "utf8").digest("hex").slice(0, 4);
+  const normalized = line.replace(/\r+$/, "");
+  return crypto.createHash("sha256").update(normalized, "utf8").digest("hex").slice(0, 4);
 }
 
 export interface HashPatchOperation {

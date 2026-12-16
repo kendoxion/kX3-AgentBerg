@@ -79,10 +79,10 @@ export function createDefaultSettings(): AppSettings {
     activeSelection: null,
     rememberedModels: {},
     favoriteModels: [
-      { providerId: "deepseek-default", modelId: "deepseek-reasoner" },
-      { providerId: "anthropic-default", modelId: "claude-sonnet-4-5" },
-      { providerId: "openai-default", modelId: "gpt-4.1" },
-      { providerId: "gemini-default", modelId: "gemini-2.5-pro" },
+      { providerId: "deepseek-default", modelId: "deepseek-v4-pro" },
+      { providerId: "anthropic-default", modelId: "claude-opus-5-5" },
+      { providerId: "openai-default", modelId: "gpt-6-astra" },
+      { providerId: "gemini-default", modelId: "gemini-4-neon" },
     ],
     agents: {
       agents: createBuiltInAgents(),
