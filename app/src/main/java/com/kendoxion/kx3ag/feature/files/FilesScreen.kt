@@ -42,7 +42,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -323,7 +322,6 @@ private fun StudioSegmentedSwitcher(
     onSelect: (StudioTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -339,12 +337,6 @@ private fun StudioSegmentedSwitcher(
                     StudioTab.entries.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
-                colors = ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = scheme.surfaceContainerLow,
-                    contentColor = scheme.onSurfaceVariant,
-                    checkedContainerColor = scheme.primaryContainer,
-                    checkedContentColor = scheme.onPrimaryContainer,
-                ),
                 contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp),
             ) {
                 Text(
@@ -514,7 +506,7 @@ private fun StudioWorkspaceTab(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (file.isDirectory) stringResource(R.string.studio_dir_label) else ByteSize.format(file.length()),
+                                text = if (file.isDirectory) stringResource(R.string.studio_dir_label) else ByteSize.describe(file.length()),
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = TacticalMonoFont),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

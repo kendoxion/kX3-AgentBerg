@@ -29,7 +29,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.ToggleButton
-import androidx.compose.material3.ToggleButtonDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -516,7 +515,6 @@ private fun <T> ConnectedOptionsRow(
     selected: (T) -> Boolean,
     onSelect: (T) -> Unit,
 ) {
-    val scheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
@@ -532,12 +530,6 @@ private fun <T> ConnectedOptionsRow(
                     options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                     else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
                 },
-                colors = ToggleButtonDefaults.toggleButtonColors(
-                    containerColor = scheme.surfaceContainerHigh,
-                    contentColor = scheme.onSurfaceVariant,
-                    checkedContainerColor = scheme.primaryContainer,
-                    checkedContentColor = scheme.onPrimaryContainer,
-                ),
                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 9.dp),
             ) {
                 Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge)

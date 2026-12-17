@@ -542,8 +542,9 @@ class ConversationRunner(
         val activeGoal = store.get(chatId)?.takeIf { it.status == GoalStatus.RUNNING } ?: return false
         var verifyCode: Int? = null
         var verifyOutput = ""
-        if (activeGoal.verifyCommand.isNotBlank() && verifyRunner != null) {
-            val result = runCatching { verifyRunner.invoke(activeGoal.verifyCommand) }.getOrNull()
+        val verify = verifyRunner
+        if (activeGoal.verifyCommand.isNotBlank() && verify != null) {
+            val result = runCatching { verify(activeGoal.verifyCommand) }.getOrNull()
             if (result != null) {
                 verifyCode = result.first
                 val redact = settings.current().network.secretRedactionEnabled

@@ -127,8 +127,8 @@ data class McpServer(
 
     fun withoutTokenValues(): McpServer = copy(oauth = oauth?.copy(accessToken = "", refreshToken = null, expiresAt = null))
 
-    private companion object {
-        const val AUTHORIZATION = "Authorization"
+    companion object {
+        private const val AUTHORIZATION = "Authorization"
     }
 }
 
