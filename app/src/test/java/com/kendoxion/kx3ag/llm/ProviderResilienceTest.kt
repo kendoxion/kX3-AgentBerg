@@ -177,7 +177,12 @@ class ProviderResilienceTest {
                 HeaderEntry("X-Client", "InvokerKX3"),
             ),
             customHeaders = mapOf("X-Api-Key" to "secret-value", "X-Env" to "prod"),
-            chatGptAuth = ChatGptAuth("acc-1", "access-tok", "refresh-tok", 999999L),
+            chatGptAuth = ChatGptAuth(
+                accessToken = "access-tok",
+                refreshToken = "refresh-tok",
+                expiresAtMillis = 999999L,
+                accountId = "acc-1",
+            ),
         )
         val cleanProvider = BackupSanitizer.stripProviderSecrets(provider)
         assertEquals("", cleanProvider.apiKey)

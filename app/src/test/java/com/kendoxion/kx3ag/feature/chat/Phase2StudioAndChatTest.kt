@@ -3,6 +3,7 @@ package com.kendoxion.kx3ag.feature.chat
 import androidx.compose.ui.graphics.Color
 import com.kendoxion.kx3ag.data.settings.CavemanLevel
 import com.kendoxion.kx3ag.data.settings.ChatExecutionMode
+import com.kendoxion.kx3ag.data.settings.ChatHeaderStyle
 import com.kendoxion.kx3ag.data.settings.ChatSettings
 import com.kendoxion.kx3ag.feature.files.CodeSyntaxHighlighter
 import com.kendoxion.kx3ag.feature.files.CodeTokenColors
@@ -35,9 +36,9 @@ class Phase2StudioAndChatTest {
             {
               "autoTitle": true,
               "autoRetry": true,
-              "showTokenCount": true,
-              "showContextMeter": true,
-              "compactHeader": true
+              "showTokenUsage": true,
+              "showContext": true,
+              "header": "COMPACT"
             }
         """.trimIndent()
 
@@ -46,7 +47,8 @@ class Phase2StudioAndChatTest {
         assertEquals(ChatExecutionMode.CHAT, decoded.executionMode)
         assertEquals(CavemanLevel.OFF, decoded.cavemanLevel)
         assertFalse(decoded.autoContinue)
-        assertTrue(decoded.compactHeader)
+        assertTrue(decoded.showTokenUsage)
+        assertEquals(ChatHeaderStyle.COMPACT, decoded.header)
     }
 
     @Test

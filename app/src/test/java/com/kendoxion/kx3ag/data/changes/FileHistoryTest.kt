@@ -28,6 +28,9 @@ class FileHistoryTest {
 
         override fun observe(chatId: String): Flow<List<RevisionEntity>> = flowOf(rows.filter { it.chatId == chatId })
 
+        override fun observeRecent(limit: Int): Flow<List<RevisionEntity>> =
+            flowOf(rows.sortedByDescending { it.createdAt }.take(limit))
+
         override suspend fun byIds(ids: List<String>) = rows.filter { it.id in ids }
 
         override suspend fun idsOf(chatId: String) = rows.filter { it.chatId == chatId }.map { it.id }
