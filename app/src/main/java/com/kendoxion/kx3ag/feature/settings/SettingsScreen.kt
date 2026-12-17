@@ -56,7 +56,9 @@ import com.composables.icons.materialsymbols.rounded.Error
 import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
 import com.composables.icons.materialsymbols.rounded.Monitoring
+import com.composables.icons.materialsymbols.rounded.Neurology
 import com.composables.icons.materialsymbols.rounded.Palette
+import com.composables.icons.materialsymbols.rounded.Rocket_launch
 import com.composables.icons.materialsymbols.rounded.Terminal
 import com.composables.icons.materialsymbols.rounded.Verified_user
 import com.composables.icons.materialsymbols.rounded.Warning
@@ -100,6 +102,8 @@ import kotlinx.coroutines.launch
 @Immutable
 data class SettingsDestinations(
     val models: () -> Unit,
+    val localModels: () -> Unit = {},
+    val setupWizard: () -> Unit = {},
     val appearance: () -> Unit,
     val chat: () -> Unit,
     val about: () -> Unit,
@@ -204,6 +208,76 @@ fun SettingsScreen(destinations: SettingsDestinations) {
                         },
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
+                }
+                item(key = "local-ai-hub-banner") {
+                    val localCount by container.localModels.models.collectAsStateWithLifecycle()
+                    Kx3GlassSurface(
+                        onClick = destinations.localModels,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                MaterialSymbols.Rounded.Neurology,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    stringResource(R.string.local_models_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    if (localCount.isEmpty()) stringResource(R.string.local_settings_banner_empty)
+                                    else stringResource(R.string.local_settings_banner_count, localCount.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                item(key = "v9-setup-wizard-banner") {
+                    Kx3GlassSurface(
+                        onClick = destinations.setupWizard,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                MaterialSymbols.Rounded.Rocket_launch,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    stringResource(R.string.setup_v9_settings_row_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    stringResource(R.string.setup_v9_settings_row_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
             }
             item(key = "settings-search") {

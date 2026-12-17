@@ -90,7 +90,7 @@ jobs:
           if (gh release view "$env:GITHUB_REF_NAME" 2>$null) {
             gh release upload "$env:GITHUB_REF_NAME" desktop/release/*.exe --clobber
           } else {
-            gh release create "$env:GITHUB_REF_NAME" desktop/release/*.exe --title "InvokerKX3 $env:GITHUB_REF_NAME — Radical Aether-Fused Obsidian Tactical Studio Edition" --notes "InvokerKX3 Android APK v8.0.0 + Windows x64 Desktop Workstation" --verify-tag
+            gh release create "$env:GITHUB_REF_NAME" desktop/release/*.exe --title "InvokerKX3 $env:GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" --notes "InvokerKX3 Android APK v9.0.0 + Windows x64 Desktop Workstation" --verify-tag
             if ($LASTEXITCODE -ne 0) {
               gh release upload "$env:GITHUB_REF_NAME" desktop/release/*.exe --clobber
             }
@@ -98,7 +98,7 @@ jobs:
 
   android-build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -119,13 +119,16 @@ jobs:
       - name: Make gradlew executable
         run: chmod +x gradlew
 
-      - name: Ensure Android SDK 37 preview platform and licenses
+      - name: Ensure Android SDK 37, NDK 27.2, CMake 3.22, and Vulkan glslc
         run: |
           SDKMGR="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ -x "$SDKMGR" ]; then
             yes | "$SDKMGR" --licenses >/dev/null 2>&1 || true
             yes | "$SDKMGR" --channel=3 "platforms;android-37.0" "build-tools;37.0.0" || true
+            yes | "$SDKMGR" --install "ndk;27.2.12479018" "cmake;3.22.1"
           fi
+          command -v glslc >/dev/null || (sudo apt-get update && sudo apt-get install -y glslc)
+          glslc --version || true
 
       - name: Read app version
         run: |
@@ -233,20 +236,24 @@ jobs:
             digest=$("$apksigner" verify --print-certs dist/InvokerKX3.apk | awk '/certificate SHA-256 digest:/ && !found {found = $NF} END {print found}' || true)
           fi
           cat > release-notes.md <<EOF
-          ## InvokerKX3 $GITHUB_REF_NAME — Radical Aether-Fused Obsidian Tactical Studio Edition
+          ## InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Full System Bootstrap Edition
 
           ### Downloads
-          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`, Android **v${APP_VERSION}**, \`versionCode = 13\`) — Full Android APK with Obsidian OLED Frosted/Liquid Glass Engine, Ambient AGSL Canvas, Code & Workspace Studio, Aether Agent Engines (\`SecretRedactor\`, \`/doctor\`, \`/goal\`, \`/caveman\`, \`PLAN\` mode & Dual-Model Planning, \`FuzzyEdit\`), Multi-Key Rotation & Fallback Chains, On-Device ML Kit OCR fallback, Interactive Memory Map, 1-File Streaming Backup, 37+ tools, Python 3.13, Accessibility phone control, Dota 2 Hero HUD, Lv. 30 Talent Tree, and 3-mode Cloudflare engine.
-          - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`, Android **v${APP_VERSION}**) — Play Protect friendly Android APK without \`AccessibilityService\`.
-          - **Windows x64 Desktop (\`InvokerKX3-Desktop-Setup-7.0.0.exe\` & Portable \`.exe\`)** — Electron + React 19 + native Rust \`kx3-core.exe\` workstation (Desktop v7.0.0 bundled alongside APK v${APP_VERSION}).
-          - **\`source.code.zip\`** — Complete source snapshot (Android + Desktop + Cloudflare Workers gateway).
+          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`, Android **v${APP_VERSION}**, \`versionCode = 14\`, \`arm64-v8a\`) — Full Global Edition APK with bundled native **\`llama.cpp\` (ARM64 KleidiAI CPU + Vulkan GPU \`libggml-vulkan.so\`)**, built-in **Hugging Face GGUF Browser & Resumable Downloader**, local \`.gguf\` import, **First-Launch v9 Global Setup Wizard** (All Files, Root \`su\`, Shizuku, Notifications, Unrestricted Battery, Microphone, Accessibility, embedded Alpine Linux \`proot\` + Core Dev Libraries bootstrap), Obsidian Glass UI, Code & Workspace Studio, Aether Agent Engines, 37+ tools, Python 3.13, Dota 2 Hero HUD, and 3-mode Cloudflare engine.
+          - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`, Android **v${APP_VERSION}**) — Play Protect friendly Global Edition APK with full Local AI (\`llama.cpp\` Vulkan/CPU + Hugging Face), Linux bootstrap, and v9 Setup Wizard without \`AccessibilityService\`.
+          - **Windows x64 Desktop (\`InvokerKX3.Setup.7.0.0.exe\` & Portable \`InvokerKX3.7.0.0.exe\`)** — Electron + React 19 + native Rust \`kx3-core.exe\` workstation (Desktop v7.0.0 bundled alongside APK v${APP_VERSION}).
+          - **\`source.code.zip\`** — Complete source snapshot (Android + C++/NDK \`llama.cpp\` bridge + Desktop + Cloudflare Workers gateway).
 
-          ### What's New in InvokerKX3 v8.0.0 (Android APK)
-          - **Phase 1 — Obsidian Glass & Visual Architecture:** True-OLED \`#000000\` surfaces with \`Kx3GlassSurface\` (\`Off\` / \`Frosted\` / \`Liquid\` + transparency slider + automatic Android 10–11 & low-RAM matte fallback), \`Kx3AmbientCanvas\` shader backdrop, Custom Seed dynamic Material 3 palette + True AMOLED override, Expressive Segmented Settings with spring corner morphing, Quick Controls Bento Row + \`/doctor\` sheet, floating pill \`MainNavBar\` with \`Studio\` tab, and Tactical Home Header (\`Chat\` | \`Code\` switcher).
-          - **Phase 2 — Radical Chat, Composer, Code Studio & Model Picker:** Floating glass \`CompactChatHeader\` + per-chat \`ChatOptionsSheet\` (Mode, Reasoning Effort, Caveman, \`/goal\`, \`/doctor\`, Workspace, Incognito, Auto-Continue, Export/Fork), rebuilt \`WorkBlock\` with Myers diff preview cards, \`EXIT 0/N\` command receipts & verification badges, capsule composer with streaming \`Stop\` + \`Queue\`, **Code & Workspace Studio** (\`Workspace\` | \`Diffs\` | \`Terminal\` | \`Media\`) with syntax-colored multi-tab editor & Shell/Python 3.13 REPL, and redesigned \`ModelPickerSheet\` with All-Providers filter, \`1M Context\` chip, and pricing badges.
-          - **Phase 3 — Aether Agent Superpowers:** Automatic \`SecretRedactor\` security shield across shell, Python, HTTP, AutoDebug, terminal, and chat exports; 7-probe parallel \`/doctor\` diagnostics tool; persisted autonomous \`/goal\` loop with verification gate, milestones, Pause/Resume & floating \`GoalProgressPill\`; cache-prefix-safe \`/caveman\` + \`PLAN\` read-only tool gate + Dual-Model \`Execute Plan\` card; and 4-tier whitespace/indentation-tolerant \`FuzzyEdit\` upgrade for \`edit_file\`.
-          - **Phase 4 — Provider Resilience, OCR, Memory Map & Streaming Backup:** Multi-key rotation (up to 10 keys/provider with cooldown tracking) + ordered \`fallbackChain\` failover on HTTP 401/403/429/503 + \`Test Key\` probe; on-device ML Kit OCR fallback for image attachments on non-vision models; colored memory folders, context-saving trigger keywords, and pinch-zoom/pan Compose \`Canvas\` **Memory Map**; plus single-file streaming \`.kx3backup.zip\` Backup & Restore via Android SAF with default-ON secret stripping.
-          - **Full EN / RU / UK Localization & Automated Unit Tests:** 190+ new UI strings synchronized across English, Russian, and Ukrainian, backed by new JUnit 4 suites (\`Kx3ThemeAndSettingsTest\`, \`Phase2StudioAndChatTest\`, \`AetherEnginesTest\`, \`ProviderResilienceTest\`).
+          ### What's New in InvokerKX3 v9.0.0 (Android APK)
+          - **Bundled Native \`llama.cpp\` Engine (KleidiAI ARM64 CPU + Vulkan GPU):** Compiled with NDK 27.2.12479018 & CMake (\`libkx3_local.so\`, \`libggml-cpu.so\`, \`libggml-vulkan.so\`, 16 KB page-size aligned). Supports automatic Vulkan GPU offload with seamless fallback to ARM64 KleidiAI CPU, KV-cache prefix reuse across turns, \`<think>\` reasoning stream parsing, and native tool-calling grammar.
+          - **Hugging Face GGUF Hub & Local \`.gguf\` Import (\`LocalModelsScreen\`):** Search live Hugging Face GGUF repositories or paste any HF URL, inspect all \`.gguf\` quantizations with RAM-fit telemetry, download with HTTP Range resume & live MB/s progress, pick from 8 curated mobile starter models (Llama 3.2 1B/3B, Qwen 2.5 1.5B/3B/Coder 3B, DeepSeek-R1 1.5B, Gemma 3 4B, SmolLM2 1.7B), or import any local \`.gguf\` file via Android SAF. Seamless offline routing via built-in \`Local AI (GGUF)\` provider (also usable inside \`fallbackChain\`).
+          - **First-Launch v9 Global Setup Wizard (\`GlobalSetupWizardScreen\`):** Immediately on fresh install (and re-runnable anytime from Settings), guides you through:
+            1. **Welcome & Hardware Probe** (Language EN/RU/UK, RAM/Vulkan GPU detection, \`.kx3backup.zip\` restore).
+            2. **Upfront System Access & Permissions** (All Files \`MANAGE_EXTERNAL_STORAGE\`, Root \`su\` probe + 1-tap Root Mode, Shizuku, Notifications, Unrestricted Battery, Microphone, Accessibility).
+            3. **Embedded Linux Environment & Libraries Bootstrap** (live progress Alpine 3.25 \`proot\` installer + selectable \`apk\` library packs: Base CLI & Git, Python 3 + pip, Node.js + npm, C/C++ Build Tools & OpenSSH).
+            4. **AI Brain Setup** (Download/import offline Hugging Face GGUF right inside onboarding or connect Cloud API keys).
+            5. **Tactical Readiness Checklist & Studio Launch.**
+          - **Complete EN / RU / UK Localization & Automated Tests:** 99 new localized strings across English, Russian, and Ukrainian plus \`LocalLlmAndSetupV9Test\` covering GGUF binary header parsing, Hugging Face API parsing & quantization ranking, local chat/tool payload formatting, and Linux package bootstrap logic.
 
           **APK Signing Certificate SHA-256:** \`${digest:-verified}\` (\`${SIGNING_MODE:-unknown}\`)
           EOF
@@ -254,14 +261,14 @@ jobs:
             printf '\n> **Warning:** Built without `KEYSTORE_BASE64` GitHub Secret (ephemeral signing key). Add the 4 secrets from `keystore/github-secrets.local.txt` in GitHub Settings → Secrets → Actions so future releases update smoothly without package conflicts.\n' >> release-notes.md
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Radical Aether-Fused Obsidian Tactical Studio Edition" --notes-file release-notes.md
+            gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" --notes-file release-notes.md
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
             if ! gh release create "$GITHUB_REF_NAME" dist/* \
-              --title "InvokerKX3 $GITHUB_REF_NAME — Radical Aether-Fused Obsidian Tactical Studio Edition" \
+              --title "InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" \
               --notes-file release-notes.md \
               --verify-tag; then
-              gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Radical Aether-Fused Obsidian Tactical Studio Edition" --notes-file release-notes.md
+              gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" --notes-file release-notes.md
               gh release upload "$GITHUB_REF_NAME" dist/* --clobber
             fi
           fi

@@ -16,15 +16,30 @@ val signingProperties = Properties().apply {
 android {
     namespace = "com.kendoxion.kx3ag"
     compileSdk = 37
+    ndkVersion = "27.2.12479018"
 
     defaultConfig {
         applicationId = "com.kendoxion.kx3ag"
         minSdk = 29
         targetSdk = 36
-        versionCode = 13
-        versionName = "8.0.0"
+        versionCode = 14
+        versionName = "9.0.0"
 
         ndk { abiFilters += "arm64-v8a" }
+
+        externalNativeBuild {
+            cmake {
+                cppFlags += listOf("-std=c++17", "-O3")
+                arguments += listOf("-DANDROID_STL=c++_shared")
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     flavorDimensions += "edition"
@@ -70,7 +85,12 @@ android {
         buildConfig = true
     }
 
-    packaging { jniLibs { useLegacyPackaging = true } }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            pickFirsts += "lib/**/libc++_shared.so"
+        }
+    }
 
     testOptions { unitTests.isReturnDefaultValues = true }
 }

@@ -42,6 +42,7 @@ import com.composables.icons.materialsymbols.rounded.Autorenew
 import com.composables.icons.materialsymbols.rounded.Close
 import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
+import com.composables.icons.materialsymbols.rounded.Neurology
 import com.composables.icons.materialsymbols.roundedfilled.Check_circle
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
@@ -58,7 +59,11 @@ import com.kendoxion.kx3ag.ui.theme.TacticalMonoFont
 import kotlinx.coroutines.launch
 
 @Composable
-fun ModelsScreen(onBack: () -> Unit, onEditProvider: (providerId: String?) -> Unit) {
+fun ModelsScreen(
+    onBack: () -> Unit,
+    onEditProvider: (providerId: String?) -> Unit,
+    onOpenLocalModels: (() -> Unit)? = null,
+) {
     val viewModel = appViewModel { SettingsViewModel(it.settings) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -94,6 +99,37 @@ fun ModelsScreen(onBack: () -> Unit, onEditProvider: (providerId: String?) -> Un
         ) {
             item(key = "models-guide-banner") {
                 ModelsQuickGuideCard()
+            }
+            if (onOpenLocalModels != null) {
+                item(key = "models-local-ai-card") {
+                    val localCount by container.localModels.models.collectAsStateWithLifecycle()
+                    Surface(
+                        onClick = onOpenLocalModels,
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(MaterialSymbols.Rounded.Neurology, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(stringResource(R.string.local_models_title), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (localCount.isEmpty()) stringResource(R.string.local_settings_banner_empty)
+                                    else stringResource(R.string.local_settings_banner_count, localCount.size),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
             }
             item { SectionHeader(stringResource(R.string.settings_section_providers)) }
             providerItems(current, onEditProvider)

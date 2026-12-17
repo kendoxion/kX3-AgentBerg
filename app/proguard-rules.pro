@@ -25,3 +25,10 @@
 
 # Keep MaterialKolor dynamic scheme builders under R8 full mode
 -keep class com.materialkolor.DynamicColorSchemeKt { *; }
+
+# Keep JNI bridge & native stream callback for embedded llama.cpp (libkx3_local.so)
+-keep class com.kendoxion.kx3ag.local.LocalLlamaNative { *; }
+-keep interface com.kendoxion.kx3ag.local.LocalStreamCallback { *; }
+-keep class * implements com.kendoxion.kx3ag.local.LocalStreamCallback {
+    public boolean onEvent(byte[]);
+}

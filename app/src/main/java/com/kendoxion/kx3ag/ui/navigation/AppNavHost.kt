@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kendoxion.kx3ag.App
+import com.kendoxion.kx3ag.feature.onboarding.GlobalSetupWizardScreen
 import com.kendoxion.kx3ag.feature.onboarding.OnboardingScreen
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -63,6 +64,7 @@ import com.kendoxion.kx3ag.ui.haptics.clickHaptics
 import androidx.compose.ui.Modifier
 import com.kendoxion.kx3ag.feature.home.ChatFilter
 import com.kendoxion.kx3ag.feature.home.HomeScreen
+import com.kendoxion.kx3ag.feature.local.LocalModelsScreen
 import com.kendoxion.kx3ag.feature.chat.lightbox.LocalShowInChat
 import androidx.compose.runtime.CompositionLocalProvider
 
@@ -71,7 +73,7 @@ fun AppNavHost(chatToOpen: String?, onChatOpened: () -> Unit, target: LaunchTarg
     val container = (LocalContext.current.applicationContext as App).container
     val onboarded by remember(container) { container.settings.settings.map { it.mode.onboarded }.distinctUntilChanged() }
         .collectAsStateWithLifecycle(initialValue = null)
-    val start = remember(onboarded != null) { onboarded?.let { if (it) HomeRoute else OnboardingRoute() } }
+    val start = remember(onboarded != null) { onboarded?.let { if (it) HomeRoute else GlobalSetupRoute() } }
     if (start == null) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface))
         return
@@ -127,6 +129,8 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
                 },
                 settingsDestinations = SettingsDestinations(
                     models = { navController.navigate(ModelsRoute) },
+                    localModels = { navController.navigate(LocalModelsRoute) },
+                    setupWizard = { navController.navigate(GlobalSetupRoute(replay = true)) },
                     appearance = { navController.navigate(AppearanceRoute) },
                     chat = { navController.navigate(ChatSettingsRoute) },
                     about = { navController.navigate(AboutRoute) },
@@ -198,7 +202,27 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
             ModeScreen(
                 onBack = navController::popBackStack,
                 onRetakeSurvey = { navController.navigate(OnboardingRoute(retake = true)) },
-                onRetakeOnboarding = { navController.navigate(OnboardingRoute(replay = true)) },
+                onRetakeOnboarding = { navController.navigate(GlobalSetupRoute(replay = true)) },
+            )
+        }
+        screen<GlobalSetupRoute>(backMotion) { entry ->
+            val route = entry.toRoute<GlobalSetupRoute>()
+            GlobalSetupWizardScreen(
+                replay = route.replay,
+                onOpenLocalModels = { navController.navigate(LocalModelsRoute) },
+                onCustomProvider = { navController.navigate(ProviderEditorRoute()) },
+                onFinished = { openChat ->
+                    if (route.replay) {
+                        navController.popBackStack()
+                    } else {
+                        navController.navigate(HomeRoute) { popUpTo<GlobalSetupRoute> { inclusive = true } }
+                        if (openChat) scope.launch {
+                            if (container.settings.current().providers.isNotEmpty() || container.localModels.models.value.isNotEmpty()) {
+                                navController.navigate(ChatRoute())
+                            }
+                        }
+                    }
+                },
             )
         }
         screen<OnboardingRoute>(backMotion) { entry ->
@@ -248,6 +272,12 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
                 onDone = { navController.popBackStack<PhoneUseRoute>(inclusive = true) },
             )
         }
+        screen<LocalModelsRoute>(backMotion) {
+            LocalModelsScreen(
+                onBack = navController::popBackStack,
+                onOpenChat = { navController.navigate(ChatRoute()) },
+            )
+        }
         screen<AppearanceRoute>(backMotion) { AppearanceScreen(onBack = navController::popBackStack) }
         screen<ChatSettingsRoute>(backMotion) { ChatSettingsScreen(onBack = navController::popBackStack) }
         screen<AboutRoute>(backMotion) {
@@ -270,6 +300,7 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
             ModelsScreen(
                 onBack = navController::popBackStack,
                 onEditProvider = { navController.navigate(ProviderEditorRoute(it)) },
+                onOpenLocalModels = { navController.navigate(LocalModelsRoute) },
             )
         }
         screen<VoiceSettingsRoute>(backMotion) {

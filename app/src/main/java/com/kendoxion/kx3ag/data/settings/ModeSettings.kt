@@ -11,6 +11,7 @@ data class ModeSettings(
     val shellAndFiles: Boolean = true,
     val mcp: Boolean = true,
     val multipleAgents: Boolean = true,
+    val setupV9Completed: Boolean = false,
 ) {
     val preset: ModePreset?
         get() = when {

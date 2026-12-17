@@ -28,6 +28,9 @@ data object ModeRoute
 data class OnboardingRoute(val retake: Boolean = false, val replay: Boolean = false)
 
 @Serializable
+data class GlobalSetupRoute(val replay: Boolean = false)
+
+@Serializable
 data object MemorySettingsRoute
 
 @Serializable
@@ -50,6 +53,9 @@ data object ChatSettingsRoute
 
 @Serializable
 data object ModelsRoute
+
+@Serializable
+data object LocalModelsRoute
 
 @Serializable
 data object AboutRoute

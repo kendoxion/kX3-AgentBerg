@@ -7,6 +7,7 @@ import com.kendoxion.kx3ag.llm.wire.ChatStream
 import com.kendoxion.kx3ag.llm.wire.ChatWire
 import com.kendoxion.kx3ag.llm.wire.OpenAiImagesWire
 import com.kendoxion.kx3ag.llm.wire.wireJson
+import com.kendoxion.kx3ag.local.LocalLlamaEngine
 import com.kendoxion.kx3ag.net.HttpClientProvider
 import com.kendoxion.kx3ag.net.executeCancellable
 import kotlinx.coroutines.CancellationException
@@ -28,6 +29,7 @@ class ChatCompletionClient(
     private val httpClients: HttpClientProvider,
     private val diagnostics: StreamDiagnostics = NoStreamDiagnostics,
     private val authorizer: ProviderAuthorizer = ProviderAuthorizer.None,
+    private val localEngine: LocalLlamaEngine? = null,
 ) {
     fun stream(
         provider: ProviderProfile,
@@ -36,6 +38,11 @@ class ChatCompletionClient(
         tools: List<ToolSpec> = emptyList(),
         options: CompletionOptions = CompletionOptions(),
     ): Flow<CompletionEvent> = flow {
+        if (provider.isLocalGguf) {
+            val engine = localEngine ?: throw ProviderException.MalformedResponse("On-device local LLM engine is unavailable.")
+            engine.stream(model, turns, tools, options).collect { emit(it) }
+            return@flow
+        }
         val wire = ChatWire.of(provider.format)
         val endpoint = ProviderEndpoint(authorizer.authorize(provider))
         val chat = ChatRequest(model, turns, tools, options)

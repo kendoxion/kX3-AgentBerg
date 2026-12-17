@@ -56,6 +56,11 @@ import com.kendoxion.kx3ag.mcp.auth.McpOAuth
 import com.kendoxion.kx3ag.mcp.auth.McpSignIn
 import com.kendoxion.kx3ag.data.settings.McpOAuthSession
 import com.kendoxion.kx3ag.llm.ModelCatalogClient
+import com.kendoxion.kx3ag.local.HuggingFaceClient
+import com.kendoxion.kx3ag.local.LocalLlamaEngine
+import com.kendoxion.kx3ag.local.LocalModelStore
+import com.kendoxion.kx3ag.data.settings.ModelSelection
+import com.kendoxion.kx3ag.data.settings.ProviderProfile
 import com.kendoxion.kx3ag.llm.auth.ChatGptAuthClient
 import com.kendoxion.kx3ag.llm.auth.ChatGptTokenAuthorizer
 import com.kendoxion.kx3ag.llm.TranscriptionClient
@@ -179,8 +184,24 @@ class AppContainer(context: Context) {
     val skills = SkillStore(File(appContext.filesDir, SKILLS_DIR))
     val skillInstaller = SkillInstaller(httpClients, skills)
     val skillSearch by lazy { SkillSearchClient(httpClients) }
-    val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer)
-    val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer)
+    val hfClient = HuggingFaceClient(httpClients)
+    val localModels = LocalModelStore(
+        context = appContext,
+        httpClients = httpClients,
+        scope = applicationScope,
+        onModelReady = { installed ->
+            val current = settings.current()
+            if (current.provider(ProviderProfile.LOCAL_PROVIDER_ID) == null) {
+                settings.upsertProvider(ProviderProfile.localDefault())
+            }
+            if (current.activeSelection == null) {
+                settings.setActiveSelection(ModelSelection(ProviderProfile.LOCAL_PROVIDER_ID, installed.id))
+            }
+        },
+    )
+    val localEngine = LocalLlamaEngine(appContext, localModels)
+    val completions = ChatCompletionClient(httpClients, health.streamDiagnostics(), chatGptAuthorizer, localEngine)
+    val modelCatalogClient = ModelCatalogClient(httpClients, chatGptAuthorizer, localModels)
     val voiceList = VoiceListClient(httpClients)
     val modelCatalog = ModelCatalog(modelCatalogClient, File(appContext.filesDir, MODEL_CATALOG_DIR))
     val transcriptions = TranscriptionClient(httpClients)

@@ -32,8 +32,21 @@ data class ProviderProfile(
         return fromList + fromMap
     }
 
+    val isLocalGguf: Boolean
+        get() = id == LOCAL_PROVIDER_ID || baseUrl.startsWith("local://", ignoreCase = true)
+
     companion object {
         const val MAX_API_KEYS = 10
+        const val LOCAL_PROVIDER_ID = "kx3-local-gguf"
+        const val LOCAL_BASE_URL = "local://gguf"
+
+        fun localDefault(name: String = "Local AI (GGUF)"): ProviderProfile = ProviderProfile(
+            id = LOCAL_PROVIDER_ID,
+            name = name,
+            baseUrl = LOCAL_BASE_URL,
+            apiKey = "",
+            format = ApiFormat.OPENAI,
+        )
     }
 }
 

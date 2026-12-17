@@ -5,6 +5,7 @@ import com.kendoxion.kx3ag.data.settings.ProviderProfile
 import com.kendoxion.kx3ag.llm.auth.ProviderAuthorizer
 import com.kendoxion.kx3ag.llm.models.ModelInfo
 import com.kendoxion.kx3ag.llm.models.ModelInfoParser
+import com.kendoxion.kx3ag.local.LocalModelStore
 import com.kendoxion.kx3ag.net.HttpClientProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,12 +16,14 @@ import java.io.IOException
 class ModelCatalogClient(
     private val httpClients: HttpClientProvider,
     private val authorizer: ProviderAuthorizer = ProviderAuthorizer.None,
+    private val localModels: LocalModelStore? = null,
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
     suspend fun listModels(provider: ProviderProfile): List<String> = listModelInfo(provider).map { it.id }
 
     suspend fun listModelInfo(provider: ProviderProfile, withDetails: Boolean = false): List<ModelInfo> = withContext(Dispatchers.IO) {
+        if (provider.isLocalGguf) return@withContext localModels?.installedModelInfo().orEmpty()
         if (provider.format == ApiFormat.PERPLEXITY) return@withContext PERPLEXITY_MODELS
         val authorized = authorizer.authorize(provider)
         val endpoint = ProviderEndpoint(authorized)
