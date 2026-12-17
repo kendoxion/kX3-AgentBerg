@@ -9,6 +9,8 @@ import {
 } from "../../shared/types/agents";
 import {
   type AppSettings,
+  createDefaultLocalEngineSettings,
+  createDefaultTelegramConfig,
   DEFAULT_GATEWAY_URL,
   type ProviderProfile,
 } from "../../shared/types/settings";
@@ -164,6 +166,9 @@ export function createDefaultSettings(): AppSettings {
     ui: {
       themePreset: "T3_OBSIDIAN",
       darkTheme: true,
+      trueAmoledOverride: false,
+      glassMode: "LIQUID",
+      progressBarStyle: "WAVY",
       locale: "ru",
       uiScale: 1.0,
       fontFamily: "onest",
@@ -199,6 +204,10 @@ export function createDefaultSettings(): AppSettings {
       lastGrandMasterProviderId: null,
       lastSyncAt: 0,
     },
+    localLlm: createDefaultLocalEngineSettings(),
+    telegram: createDefaultTelegramConfig(),
+    multitool: { githubToken: "" },
+    setupV10Completed: false,
     profile: {
       totalRequests: 0,
       totalXp: 0,
@@ -343,6 +352,24 @@ export class SettingsStore {
         privateKeyPem: srv.privateKeyPem ? fn(srv.privateKeyPem) : srv.privateKeyPem,
       }));
     }
+    if (clone.localLlm) {
+      clone.localLlm = {
+        ...clone.localLlm,
+        hfToken: clone.localLlm.hfToken ? fn(clone.localLlm.hfToken) : "",
+      };
+    }
+    if (clone.telegram) {
+      clone.telegram = {
+        ...clone.telegram,
+        botToken: clone.telegram.botToken ? fn(clone.telegram.botToken) : "",
+      };
+    }
+    if (clone.multitool) {
+      clone.multitool = {
+        ...clone.multitool,
+        githubToken: clone.multitool.githubToken ? fn(clone.multitool.githubToken) : "",
+      };
+    }
     return clone;
   }
 
@@ -375,6 +402,10 @@ export class SettingsStore {
               : raw.ui?.landing3dPreset ?? defaults.ui.landing3dPreset,
         },
         cloud: { ...defaults.cloud, ...(raw.cloud ?? {}) },
+        localLlm: { ...createDefaultLocalEngineSettings(), ...(raw.localLlm ?? {}) },
+        telegram: { ...createDefaultTelegramConfig(), ...(raw.telegram ?? {}) },
+        multitool: { githubToken: "", ...(raw.multitool ?? {}) },
+        setupV10Completed: Boolean(raw.setupV10Completed ?? false),
         profile: { ...defaults.profile, ...(raw.profile ?? {}) },
       };
       return ensureBuiltInHeroes(this.transformSecrets(merged, "decrypt"));

@@ -1,4 +1,5 @@
 import { app, BrowserWindow, desktopCapturer, dialog, ipcMain, shell, webContents } from "electron";
+import { execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -13,7 +14,15 @@ import {
   isCloudConnected,
   normalizedGatewayUrl,
 } from "../../shared/domain/engineModeSwitcher";
-import { DEFAULT_GATEWAY_URL, MANAGED_PROVIDER_ID } from "../../shared/types/settings";
+import {
+  DEFAULT_GATEWAY_URL,
+  LOCAL_PROVIDER_ID,
+  type LinuxPackagePackId,
+  type LocalEngineSettings,
+  type LocalGpuBackend,
+  MANAGED_PROVIDER_ID,
+  type TelegramBridgeConfig,
+} from "../../shared/types/settings";
 import { periodStartTimestamp, summarizeGlobalUsage, type UsagePeriod } from "../../shared/domain/usageStats";
 import type { ChatStore } from "../db/chatStore";
 import {
@@ -69,6 +78,20 @@ import type { SkillManager } from "../mcp/skillManager";
 import { parseVpnBatch, type VpnManager } from "../network/vpnManager";
 import type { SshManager } from "../ssh/sshManager";
 import { parseSetupDeepLink } from "../security/setupDeepLink";
+import { CURATED_DESKTOP_GGUF_MODELS, type HuggingFaceClient } from "../local/huggingFaceClient";
+import type { LocalLlamaEngine } from "../local/localLlamaEngine";
+import type { LocalModelStore, StartGgufDownloadInput } from "../local/localModelStore";
+import type { LinuxEnvManager } from "../linux/linuxEnvManager";
+import type { TelegramBridgeManager } from "../telegram/telegramBridge";
+import {
+  deleteWorkspaceCheckpoint,
+  formatEnvStatusMarkdown,
+  listWorkspaceCheckpoints,
+  readWindowsSystemLogs,
+  restoreWorkspaceCheckpoint,
+  runNetDiag,
+  saveWorkspaceCheckpoint,
+} from "../harness/toolsMultitool";
 
 export interface IpcServices {
   getMainWindow: () => BrowserWindow | null;
@@ -92,6 +115,11 @@ export interface IpcServices {
   learning: LearningEngine;
   browserBridge: BrowserBridgeState;
   media: MediaGenClient;
+  localModels: LocalModelStore;
+  localEngine: LocalLlamaEngine;
+  hfClient: HuggingFaceClient;
+  linuxEnv: LinuxEnvManager;
+  telegram: TelegramBridgeManager;
   nativeCore?: NativeCoreBridge;
   emitMediaProgress: (p: { jobId: string; status: string; progressPct: number; message: string; error?: string }) => void;
   paths: { userData: string; uploads: string; workspace: string; rgBinary: string | null };
@@ -255,6 +283,88 @@ export function registerIpcHandlers(svc: IpcServices): void {
       userDataDir: svc.paths.userData,
       osLabel: `${os.platform()} ${os.release()} (${os.arch()})`,
     };
+  });
+  ipcMain.handle("settings:probeSystemToolchains", async () => {
+    const probeCmd = (cmd: string, args: string[]): Promise<string | null> =>
+      new Promise((resolve) => {
+        execFile(cmd, args, { timeout: 2500, windowsHide: true }, (err, stdout, stderr) => {
+          if (err) return resolve(null);
+          const line = String(stdout || stderr || "").trim().split(/\r?\n/)[0]?.trim();
+          resolve(line || "ok");
+        });
+      });
+
+    const checkAdmin = async (): Promise<boolean> => {
+      if (process.platform !== "win32") return typeof process.getuid === "function" && process.getuid() === 0;
+      return (await probeCmd("net.exe", ["session"])) !== null;
+    };
+
+    const bundledPy = [
+      path.join(process.resourcesPath ?? "", "resources", "python", "python.exe"),
+      path.resolve(__dirname, "..", "..", "..", "resources", "python", "python.exe"),
+    ].find((c) => fs.existsSync(c));
+
+    const rgCmd = svc.paths.rgBinary || "rg";
+    const [isAdmin, git, node, pyPath, ripgrep, linuxState] = await Promise.all([
+      checkAdmin(),
+      probeCmd("git", ["--version"]),
+      probeCmd("node", ["-v"]),
+      bundledPy ? Promise.resolve("Embedded Python") : probeCmd("python", ["--version"]),
+      probeCmd(rgCmd, ["--version"]),
+      svc.linuxEnv.probeCapabilities().catch(() => svc.linuxEnv.getState()),
+    ]);
+
+    let kx3ProtocolRegistered = false;
+    try {
+      kx3ProtocolRegistered = app.isDefaultProtocolClient("kx3");
+    } catch {
+      kx3ProtocolRegistered = false;
+    }
+
+    return {
+      isAdmin,
+      kx3ProtocolRegistered,
+      git,
+      node: node ?? `Electron ${process.version}`,
+      python: pyPath,
+      ripgrep,
+      rustCoreReady: Boolean(svc.nativeCore?.isNativeAvailable()),
+      rustCorePath: svc.nativeCore?.getBinaryPath() ?? null,
+      wsl2Enabled: linuxState.capabilities.wsl2Enabled,
+      alpineReady: linuxState.capabilities.alpineDistroInstalled,
+      osLabel: `${os.platform()} ${os.release()} (${os.arch()})`,
+    };
+  });
+  ipcMain.handle("settings:relaunchAsAdmin", () => {
+    if (process.platform !== "win32") {
+      return { ok: false, error: "Administrator elevation relaunch is Windows-specific." };
+    }
+    try {
+      const exe = process.execPath.replace(/'/g, "''");
+      const extraArgs = process.defaultApp && process.argv[1] ? ` -ArgumentList '${path.resolve(process.argv[1]).replace(/'/g, "''")}'` : "";
+      const psScript = `Start-Process -FilePath '${exe}'${extraArgs} -Verb RunAs`;
+      const encoded = Buffer.from(psScript, "utf16le").toString("base64");
+      const child = spawn(
+        "powershell.exe",
+        ["-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded],
+        { detached: true, stdio: "ignore", windowsHide: true },
+      );
+      child.unref();
+      setTimeout(() => app.quit(), 400);
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("settings:registerKx3Protocol", () => {
+    try {
+      const ok = process.defaultApp && process.argv.length >= 2
+        ? app.setAsDefaultProtocolClient("kx3", process.execPath, [path.resolve(process.argv[1])])
+        : app.setAsDefaultProtocolClient("kx3");
+      return { ok, registered: app.isDefaultProtocolClient("kx3") };
+    } catch {
+      return { ok: false, registered: false };
+    }
   });
   ipcMain.handle("settings:importCustomFont", async (_, kind: "ui" | "mono") => {
     const res = await dialog.showOpenDialog({
@@ -634,6 +744,16 @@ export function registerIpcHandlers(svc: IpcServices): void {
   ipcMain.handle("pty:handBackToAgent", (_, id: string) => svc.pty.handBackToAgent(id));
   ipcMain.handle("pty:openExternalTerminal", (_, cwd: string, shellName?: string) => svc.pty.openExternalTerminal(cwd, shellName));
   ipcMain.handle("pty:openStandaloneCli", (_, cwd: string) => svc.pty.openStandaloneCli(cwd));
+  ipcMain.handle(
+    "pty:bgStart",
+    (_, input: { command: string; cwd?: string; useLinux?: boolean; mode?: "linux" | "wsl" | "bash" | "pwsh" | "cmd" }) =>
+      svc.pty.startBgJob(input),
+  );
+  ipcMain.handle("pty:bgPoll", (_, jobId: string, tailChars?: number, redact?: boolean) =>
+    svc.pty.pollBgJob(jobId, tailChars, redact),
+  );
+  ipcMain.handle("pty:bgStop", (_, jobId: string) => svc.pty.stopBgJob(jobId));
+  ipcMain.handle("pty:bgList", (_, redact?: boolean) => svc.pty.listBgJobs(redact));
 
   // ---- Remote SSH / SFTP ----
   ipcMain.handle("ssh:importLocalConfig", () => {
@@ -1365,6 +1485,265 @@ export function registerIpcHandlers(svc: IpcServices): void {
       /* ignore */
     }
     return { ok: true };
+  });
+
+  // ---- Local Offline AI (llama.cpp + Hugging Face GGUF Hub) ----
+  ipcMain.handle("local:getState", async () => {
+    const status = await svc.localEngine.probeHardware(false);
+    return {
+      status,
+      models: svc.localModels.listModels(),
+      downloads: svc.localModels.listDownloads(),
+      settings: svc.localModels.getEngineSettings(),
+      curated: CURATED_DESKTOP_GGUF_MODELS,
+      resolvedModelsDir: svc.localModels.getModelsDir(),
+    };
+  });
+  ipcMain.handle("local:probeHardware", () => svc.localEngine.probeHardware(true));
+  ipcMain.handle("local:updateSettings", (_, patch: Partial<LocalEngineSettings>) =>
+    svc.localModels.updateEngineSettings(patch),
+  );
+  ipcMain.handle("local:installRuntime", async (_, backend?: LocalGpuBackend) => {
+    try {
+      const status = await svc.localEngine.installRuntime(backend);
+      return { ok: true, status };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("local:searchHf", async (_, query: string, limit?: number) => {
+    try {
+      const token = svc.localModels.getEngineSettings().hfToken;
+      const repos = await svc.hfClient.searchGgufRepos(query, limit ?? 25, token);
+      return { ok: true, repos };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("local:listHfFiles", async (_, repoId: string) => {
+    try {
+      const token = svc.localModels.getEngineSettings().hfToken;
+      const files = await svc.hfClient.listGgufFiles(repoId, token);
+      return { ok: true, files };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("local:startDownload", (_, input: StartGgufDownloadInput) => {
+    try {
+      const { key } = svc.localModels.startDownload(input);
+      return { ok: true, key };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("local:cancelDownload", (_, key: string) => {
+    svc.localModels.cancelDownload(key);
+  });
+  ipcMain.handle("local:dismissDownload", (_, key: string) => {
+    svc.localModels.dismissDownload(key);
+  });
+  ipcMain.handle("local:importGgufDialog", async () => {
+    const res = await dialog.showOpenDialog({
+      title: "Import Local GGUF Model(s)",
+      properties: ["openFile", "multiSelections"],
+      filters: [{ name: "GGUF Models (*.gguf)", extensions: ["gguf"] }],
+    });
+    if (res.canceled || res.filePaths.length === 0) return { ok: false };
+    const imported = [];
+    const errors: string[] = [];
+    for (const fp of res.filePaths) {
+      try {
+        imported.push(svc.localModels.importFromFilePath(fp, false));
+      } catch (err) {
+        errors.push(`${path.basename(fp)}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return { ok: imported.length > 0, models: imported, errors };
+  });
+  ipcMain.handle("local:importGgufPaths", (_, filePaths: string[]) => {
+    const imported = [];
+    const errors: string[] = [];
+    for (const fp of filePaths) {
+      try {
+        imported.push(svc.localModels.importFromFilePath(fp, false));
+      } catch (err) {
+        errors.push(`${path.basename(fp)}: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+    return { ok: imported.length > 0, models: imported, errors };
+  });
+  ipcMain.handle("local:deleteModel", async (_, modelId: string) => {
+    const status = svc.localEngine.getStatusSnapshot();
+    if (status.loadedModelId === modelId) {
+      await svc.localEngine.unloadModel();
+    }
+    const models = svc.localModels.deleteModel(modelId);
+    return { ok: true, models };
+  });
+  ipcMain.handle("local:loadModel", async (_, modelId: string) => {
+    try {
+      const status = await svc.localEngine.loadModel(modelId);
+      return { ok: true, status };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  });
+  ipcMain.handle("local:unloadModel", async () => {
+    const status = await svc.localEngine.unloadModel();
+    return { ok: true, status };
+  });
+  ipcMain.handle("local:activateModel", (_, modelId: string) => {
+    const model = svc.localModels.findById(modelId);
+    if (!model) return { ok: false, error: `Model not found: ${modelId}` };
+    svc.localModels.ensureLocalProviderRegistered();
+    const updated = svc.settings.update((s) => ({
+      ...s,
+      activeSelection: {
+        providerId: LOCAL_PROVIDER_ID,
+        modelId: model.id,
+        reasoningEffort: model.thinkingCapable ? "medium" : null,
+      },
+      rememberedModels: {
+        ...s.rememberedModels,
+        [LOCAL_PROVIDER_ID]: {
+          modelId: model.id,
+          reasoningEffort: model.thinkingCapable ? "medium" : null,
+        },
+      },
+    }));
+    return { ok: true, settings: updated };
+  });
+  ipcMain.handle("local:openModelsDir", () => {
+    void shell.openPath(svc.localModels.getModelsDir());
+  });
+
+  // ---- Embedded Linux Environment (WSL2 Alpine v3.22 + Multi-Mirror + Packs) ----
+  ipcMain.handle("linux:getState", () => svc.linuxEnv.getState());
+  ipcMain.handle("linux:probe", () => svc.linuxEnv.probeCapabilities());
+  ipcMain.handle("linux:install", async (_, packs?: LinuxPackagePackId[]) => {
+    try {
+      const state = await svc.linuxEnv.install(packs ?? ["BASE_CLI"]);
+      return { ok: true, state };
+    } catch (err) {
+      return {
+        ok: false,
+        state: svc.linuxEnv.getState(),
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
+  ipcMain.handle("linux:installPacks", async (_, packs: LinuxPackagePackId[]) => {
+    try {
+      const state = await svc.linuxEnv.installPacks(packs);
+      return { ok: true, state };
+    } catch (err) {
+      return {
+        ok: false,
+        state: svc.linuxEnv.getState(),
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
+  ipcMain.handle("linux:installRawPackages", (_, packages: string[]) => svc.linuxEnv.installRawPackages(packages));
+  ipcMain.handle("linux:runCommand", async (_, command: string, timeoutMs?: number) => {
+    const res = await svc.linuxEnv.runInAlpine(command, timeoutMs);
+    return { ok: res.exitCode === 0, ...res };
+  });
+  ipcMain.handle("linux:remove", async () => {
+    try {
+      const state = await svc.linuxEnv.remove();
+      return { ok: true, state };
+    } catch (err) {
+      return {
+        ok: false,
+        state: svc.linuxEnv.getState(),
+        error: err instanceof Error ? err.message : String(err),
+      };
+    }
+  });
+  ipcMain.handle("linux:launchWslEnableElevated", () => svc.linuxEnv.launchWslEnableElevated());
+
+  // ---- Telegram Remote Bot Bridge (v10 Parity) ----
+  ipcMain.handle("telegram:getState", () => ({
+    config: svc.telegram.getConfig(),
+    status: svc.telegram.getStatus(),
+  }));
+  ipcMain.handle("telegram:saveConfig", (_, patch: Partial<TelegramBridgeConfig>) => svc.telegram.saveConfig(patch));
+  ipcMain.handle("telegram:testConnection", (_, botToken?: string) => svc.telegram.testConnection(botToken));
+  ipcMain.handle("telegram:start", () => svc.telegram.start());
+  ipcMain.handle("telegram:stop", () => ({ ok: true, status: svc.telegram.stop() }));
+  ipcMain.handle("telegram:clearLog", () => svc.telegram.clearLog());
+
+  // ---- Multitool Command Center IPC (v10 Parity) ----
+  const checkpointsDir = path.join(svc.paths.userData, "checkpoints");
+  const maskSecret = (raw: string): string => {
+    const trimmed = raw.trim();
+    if (!trimmed) return "";
+    if (trimmed.length <= 8) return "••••••••";
+    return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+  };
+  ipcMain.handle("multitool:getEnvStatus", (_, workspaceRoot?: string | null) =>
+    formatEnvStatusMarkdown(
+      {
+        userDataDir: svc.paths.userData,
+        settings: svc.settings,
+        http: svc.http,
+        pty: svc.pty,
+        linuxEnv: svc.linuxEnv,
+        localEngine: svc.localEngine,
+        localModels: svc.localModels,
+        telegram: svc.telegram,
+        browserBridge: svc.browserBridge,
+        getVpnStatus: () => svc.vpn.getStatus(),
+      },
+      workspaceRoot && fs.existsSync(workspaceRoot) ? workspaceRoot : svc.paths.workspace,
+    ).then((markdown) => ({ markdown })),
+  );
+  ipcMain.handle(
+    "multitool:runNetDiag",
+    (_, input: { action: "dns" | "tcp_port" | "tls_cert" | "lan_info"; host?: string; port?: number }) =>
+      runNetDiag(input),
+  );
+  ipcMain.handle(
+    "multitool:readSystemLogs",
+    (
+      _,
+      input?: {
+        source?: "events" | "app" | "both";
+        channel?: "Application" | "System";
+        lines?: number;
+        level?: string;
+        query?: string;
+      },
+    ) => readWindowsSystemLogs({ ...(input ?? {}), userDataDir: svc.paths.userData }),
+  );
+  ipcMain.handle("multitool:listCheckpoints", () => listWorkspaceCheckpoints(checkpointsDir));
+  ipcMain.handle("multitool:saveCheckpoint", (_, workspaceRoot: string, name?: string) => {
+    const targetWs = workspaceRoot && fs.existsSync(workspaceRoot) ? workspaceRoot : svc.paths.workspace;
+    const res = saveWorkspaceCheckpoint(targetWs, checkpointsDir, name);
+    return { ok: res.ok, message: res.message, checkpoints: listWorkspaceCheckpoints(checkpointsDir) };
+  });
+  ipcMain.handle("multitool:restoreCheckpoint", (_, workspaceRoot: string, name: string) => {
+    const targetWs = workspaceRoot && fs.existsSync(workspaceRoot) ? workspaceRoot : svc.paths.workspace;
+    const res = restoreWorkspaceCheckpoint(targetWs, checkpointsDir, name);
+    return { ok: res.ok, message: res.message };
+  });
+  ipcMain.handle("multitool:deleteCheckpoint", (_, name: string) => {
+    const ok = deleteWorkspaceCheckpoint(checkpointsDir, name);
+    return { ok, checkpoints: listWorkspaceCheckpoints(checkpointsDir) };
+  });
+  ipcMain.handle("multitool:saveGithubToken", (_, token: string) => {
+    const cleaned = token.trim();
+    svc.settings.update((s) => ({
+      ...s,
+      multitool: { ...(s.multitool ?? { githubToken: "" }), githubToken: cleaned },
+    }));
+    return { ok: true, configured: cleaned.length > 0, masked: maskSecret(cleaned) };
+  });
+  ipcMain.handle("multitool:getGithubStatus", () => {
+    const token = svc.settings.get().multitool?.githubToken ?? "";
+    return { configured: token.trim().length > 0, masked: maskSecret(token) };
   });
 
   // Expose app path helper cleanly

@@ -728,3 +728,69 @@ button, [role="button"], a, select, input, textarea, summary { -webkit-app-regio
 button:not(:disabled), [role="button"], summary { cursor: pointer; touch-action: manipulation; }
 button:disabled { cursor: not-allowed; }
 button:focus-visible, [role="button"]:focus-visible, a:focus-visible { outline: 2px solid var(--kx-primary); outline-offset: 2px; }
+
+/* ============================================================================
+   v10.0 Aether-Fused Obsidian Glass Modes (LIQUID / FROSTED / OFF) & True AMOLED
+   ============================================================================ */
+html[data-kx-glass="liquid"] .kx-glass-surface,
+html[data-kx-glass="liquid"] .kx-surface-pop {
+  backdrop-filter: blur(18px) saturate(165%);
+  -webkit-backdrop-filter: blur(18px) saturate(165%);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow:
+    inset 0 1px 0.5px rgba(255, 255, 255, 0.25),
+    0 18px 46px rgba(0, 0, 0, 0.68);
+}
+
+html[data-kx-glass="frosted"] .kx-glass-surface,
+html[data-kx-glass="frosted"] .kx-surface-pop,
+html[data-kx-glass="frosted"] .kx-surface-card {
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  background: color-mix(in srgb, var(--kx-surface) 88%, transparent);
+  border-color: var(--kx-hairline);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.44);
+}
+
+html[data-kx-glass="off"] .kx-glass-surface,
+html[data-kx-glass="off"] .kx-surface-pop,
+html[data-kx-glass="off"] .kx-surface-card {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  background: var(--kx-surface) !important;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.32);
+}
+
+html[data-kx-amoled="true"] .kx-surface-card {
+  background: linear-gradient(180deg, #0b0b0f 0%, #050507 100%);
+  border-color: rgba(255, 255, 255, 0.09);
+}
+
+@keyframes kx-wave-flow {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-48px);
+  }
+}
+
+@keyframes kx-pill-sweep {
+  0% {
+    transform: translateX(-65%);
+  }
+  50% {
+    transform: translateX(135%);
+  }
+  100% {
+    transform: translateX(260%);
+  }
+}
+
+.kx-aether-wave-track {
+  animation: kx-wave-flow 1.35s linear infinite;
+}
+
+.kx-aether-pill-sweep {
+  animation: kx-pill-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}

@@ -350,7 +350,7 @@ export class LocalRpcServer {
         this.sendJson(res, 200, {
           ok: true,
           service: "invokerkx3-desktop-rpc",
-          version: "7.0.0",
+          version: "10.0.0",
           port: this.actualPort,
           activeSelection: s.activeSelection,
           providersCount: s.providers.length,

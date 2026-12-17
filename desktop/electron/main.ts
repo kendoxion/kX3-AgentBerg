@@ -34,6 +34,7 @@ import { createHarnessTools } from "./harness/toolsHarness";
 import { createInteractiveTools } from "./harness/toolsInteractive";
 import { createLspTools } from "./harness/toolsLsp";
 import { createMediaTools } from "./harness/toolsMedia";
+import { createMultitoolTools } from "./harness/toolsMultitool";
 import { createSystemTools } from "./harness/toolsSystem";
 import { createWebTools } from "./harness/toolsWeb";
 import { registerIpcHandlers } from "./ipc/registerHandlers";
@@ -56,6 +57,11 @@ import { VpnManager } from "./network/vpnManager";
 import { SshManager } from "./ssh/sshManager";
 import { createSecretVaultAsync } from "./security/secretVault";
 import { looksLikeSetupLink } from "./security/setupDeepLink";
+import { HuggingFaceClient } from "./local/huggingFaceClient";
+import { LocalLlamaEngine } from "./local/localLlamaEngine";
+import { LocalModelStore } from "./local/localModelStore";
+import { LinuxEnvManager } from "./linux/linuxEnvManager";
+import { TelegramBridgeManager } from "./telegram/telegramBridge";
 
 let mainWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -67,6 +73,8 @@ let nativeCore: NativeCoreBridge | null = null;
 let rpcServer: LocalRpcServer | null = null;
 let vpnManager: VpnManager | null = null;
 let sshManager: SshManager | null = null;
+let localEngine: LocalLlamaEngine | null = null;
+let telegramBridge: TelegramBridgeManager | null = null;
 let reminderInterval: ReturnType<typeof setInterval> | null = null;
 
 function resolveRgBinary(): string | null {
@@ -251,9 +259,25 @@ if (!gotLock) {
       sendToRenderer("vpn:statusChanged", vpnManager?.getStatus());
     });
 
+    const hfClient = new HuggingFaceClient(http);
+    const localModels = new LocalModelStore({
+      defaultModelsDir: path.join(userData, "local_models"),
+      http,
+      settings,
+      onModelsChanged: (models) => sendToRenderer("local:modelsChanged", models),
+      onDownloadsChanged: (downloads) => sendToRenderer("local:downloadUpdate", downloads),
+    });
+    localEngine = new LocalLlamaEngine({
+      userDataDir: userData,
+      http,
+      store: localModels,
+      onStatusChanged: (status) => sendToRenderer("local:runtimeStatus", status),
+      onInstallProgress: (progress) => sendToRenderer("local:runtimeInstallProgress", progress),
+    });
+
     const gateway = new Kx3GatewayClient(http);
-    const completions = new CompletionClient(http, quirksStore);
-    const catalog = new ModelCatalogService(http, quirksStore);
+    const completions = new CompletionClient(http, quirksStore, localEngine);
+    const catalog = new ModelCatalogService(http, quirksStore, localModels);
     const voice = new VoiceService(http);
     const mediaClient = new MediaGenClient(http, path.join(userData, "media"));
     const browserBridge = new BrowserBridgeState();
@@ -263,6 +287,20 @@ if (!gotLock) {
     nativeCore = new NativeCoreBridge();
     const rgBinary = resolveRgBinary();
 
+    const linuxEnv = new LinuxEnvManager({
+      userDataDir: userData,
+      http,
+      onStateChanged: (state) => sendToRenderer("linux:stateChanged", state),
+    });
+
+    telegramBridge = new TelegramBridgeManager({
+      settings,
+      http,
+      completions,
+      localModels,
+      onStatusChanged: (status) => sendToRenderer("telegram:statusChanged", status),
+    });
+
     ptyManager = new PtyManager(
       (id, data) => sendToRenderer("pty:data", { id, data }),
       (id, exitCode) => sendToRenderer("pty:exit", { id, exitCode }),
@@ -270,6 +308,7 @@ if (!gotLock) {
       userData,
       workspace,
     );
+    ptyManager.setLinuxEnv(linuxEnv);
     ptyManager.ensureCliShim(userData);
 
     sshManager = new SshManager(
@@ -331,6 +370,18 @@ if (!gotLock) {
           chats,
           memories,
           askUser: (req) => runnerRef!.requestAskUser(req),
+        }),
+        ...createMultitoolTools({
+          userDataDir: userData,
+          settings,
+          http,
+          pty: ptyRef,
+          linuxEnv,
+          localEngine,
+          localModels,
+          telegram: telegramBridge,
+          browserBridge,
+          getVpnStatus: () => vpnManager?.getStatus() ?? null,
         }),
       ],
       mcpManager,
@@ -430,6 +481,11 @@ if (!gotLock) {
       learning: learningEngine,
       browserBridge,
       media: mediaClient,
+      localModels,
+      localEngine,
+      hfClient,
+      linuxEnv,
+      telegram: telegramBridge,
       nativeCore,
       emitMediaProgress: (p) => sendToRenderer("media:videoProgress", p),
       paths: { userData, uploads, workspace, rgBinary },
@@ -480,10 +536,14 @@ if (!gotLock) {
       setImmediate(() => {
         skills.seedBuiltinSkills();
         void rpcServer?.start().catch(() => undefined);
+        void linuxEnv.probeCapabilities().catch(() => undefined);
 
         const initSettings = settings.get();
         if (initSettings.network.vpn?.enabled) {
           void vpnManager?.connect(initSettings.network.vpn);
+        }
+        if (initSettings.telegram?.enabled && initSettings.telegram.botToken.trim()) {
+          void telegramBridge?.start().catch(() => undefined);
         }
         const activeProv = initSettings.providers.find((p) => p.id === initSettings.activeSelection?.providerId);
         if (activeProv?.baseUrl) {
@@ -602,6 +662,8 @@ if (!gotLock) {
       sshManager?.disconnectAll();
       lspManager?.shutdownAll();
       nativeCore?.dispose();
+      localEngine?.dispose();
+      telegramBridge?.dispose();
       vpnManager?.disconnect();
       void rpcServer?.stop();
       void mcpManager?.closeAll();

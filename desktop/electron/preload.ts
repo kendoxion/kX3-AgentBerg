@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer, webFrame } from "electron";
+import { contextBridge, ipcRenderer, webFrame, webUtils } from "electron";
 import type { Kx3DesktopApi } from "../shared/types/ipc";
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -36,6 +36,9 @@ const api: Kx3DesktopApi = {
     exportEncryptedKeys: (pass) => ipcRenderer.invoke("settings:exportEncryptedKeys", pass),
     importEncryptedKeys: (pass) => ipcRenderer.invoke("settings:importEncryptedKeys", pass),
     getRuntimeInfo: () => ipcRenderer.invoke("settings:getRuntimeInfo"),
+    probeSystemToolchains: () => ipcRenderer.invoke("settings:probeSystemToolchains"),
+    relaunchAsAdmin: () => ipcRenderer.invoke("settings:relaunchAsAdmin"),
+    registerKx3Protocol: () => ipcRenderer.invoke("settings:registerKx3Protocol"),
     importCustomFont: (kind) => ipcRenderer.invoke("settings:importCustomFont", kind),
   },
   gateway: {
@@ -137,6 +140,10 @@ const api: Kx3DesktopApi = {
     onData: (cb) => subscribe("pty:data", cb),
     onExit: (cb) => subscribe("pty:exit", cb),
     onHandover: (cb) => subscribe("pty:handover", cb),
+    bgStart: (input) => ipcRenderer.invoke("pty:bgStart", input),
+    bgPoll: (jobId, tailChars, redact) => ipcRenderer.invoke("pty:bgPoll", jobId, tailChars, redact),
+    bgStop: (jobId) => ipcRenderer.invoke("pty:bgStop", jobId),
+    bgList: (redact) => ipcRenderer.invoke("pty:bgList", redact),
   },
   ssh: {
     importLocalConfig: () => ipcRenderer.invoke("ssh:importLocalConfig"),
@@ -237,6 +244,66 @@ const api: Kx3DesktopApi = {
     get: () => ipcRenderer.invoke("ascii:get"),
     save: (art) => ipcRenderer.invoke("ascii:save", art),
     clear: () => ipcRenderer.invoke("ascii:clear"),
+  },
+  local: {
+    getState: () => ipcRenderer.invoke("local:getState"),
+    probeHardware: () => ipcRenderer.invoke("local:probeHardware"),
+    updateSettings: (patch) => ipcRenderer.invoke("local:updateSettings", patch),
+    installRuntime: (backend) => ipcRenderer.invoke("local:installRuntime", backend),
+    searchHf: (query, limit) => ipcRenderer.invoke("local:searchHf", query, limit),
+    listHfFiles: (repoId) => ipcRenderer.invoke("local:listHfFiles", repoId),
+    startDownload: (input) => ipcRenderer.invoke("local:startDownload", input),
+    cancelDownload: (key) => ipcRenderer.invoke("local:cancelDownload", key),
+    dismissDownload: (key) => ipcRenderer.invoke("local:dismissDownload", key),
+    importGgufDialog: () => ipcRenderer.invoke("local:importGgufDialog"),
+    importGgufPaths: (filePaths) => ipcRenderer.invoke("local:importGgufPaths", filePaths),
+    getPathForFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return "";
+      }
+    },
+    deleteModel: (modelId) => ipcRenderer.invoke("local:deleteModel", modelId),
+    loadModel: (modelId) => ipcRenderer.invoke("local:loadModel", modelId),
+    unloadModel: () => ipcRenderer.invoke("local:unloadModel"),
+    activateModel: (modelId) => ipcRenderer.invoke("local:activateModel", modelId),
+    openModelsDir: () => ipcRenderer.invoke("local:openModelsDir"),
+    onDownloadUpdate: (cb) => subscribe("local:downloadUpdate", cb),
+    onRuntimeStatus: (cb) => subscribe("local:runtimeStatus", cb),
+    onRuntimeInstallProgress: (cb) => subscribe("local:runtimeInstallProgress", cb),
+    onModelsChanged: (cb) => subscribe("local:modelsChanged", cb),
+  },
+  linux: {
+    getState: () => ipcRenderer.invoke("linux:getState"),
+    probe: () => ipcRenderer.invoke("linux:probe"),
+    install: (packs) => ipcRenderer.invoke("linux:install", packs),
+    installPacks: (packs) => ipcRenderer.invoke("linux:installPacks", packs),
+    installRawPackages: (packages) => ipcRenderer.invoke("linux:installRawPackages", packages),
+    runCommand: (command, timeoutMs) => ipcRenderer.invoke("linux:runCommand", command, timeoutMs),
+    remove: () => ipcRenderer.invoke("linux:remove"),
+    launchWslEnableElevated: () => ipcRenderer.invoke("linux:launchWslEnableElevated"),
+    onStateChanged: (cb) => subscribe("linux:stateChanged", cb),
+  },
+  telegram: {
+    getState: () => ipcRenderer.invoke("telegram:getState"),
+    saveConfig: (patch) => ipcRenderer.invoke("telegram:saveConfig", patch),
+    testConnection: (botToken) => ipcRenderer.invoke("telegram:testConnection", botToken),
+    start: () => ipcRenderer.invoke("telegram:start"),
+    stop: () => ipcRenderer.invoke("telegram:stop"),
+    clearLog: () => ipcRenderer.invoke("telegram:clearLog"),
+    onStatusChanged: (cb) => subscribe("telegram:statusChanged", cb),
+  },
+  multitool: {
+    getEnvStatus: (workspaceRoot) => ipcRenderer.invoke("multitool:getEnvStatus", workspaceRoot),
+    runNetDiag: (input) => ipcRenderer.invoke("multitool:runNetDiag", input),
+    readSystemLogs: (input) => ipcRenderer.invoke("multitool:readSystemLogs", input),
+    listCheckpoints: () => ipcRenderer.invoke("multitool:listCheckpoints"),
+    saveCheckpoint: (workspaceRoot, name) => ipcRenderer.invoke("multitool:saveCheckpoint", workspaceRoot, name),
+    restoreCheckpoint: (workspaceRoot, name) => ipcRenderer.invoke("multitool:restoreCheckpoint", workspaceRoot, name),
+    deleteCheckpoint: (name) => ipcRenderer.invoke("multitool:deleteCheckpoint", name),
+    saveGithubToken: (token) => ipcRenderer.invoke("multitool:saveGithubToken", token),
+    getGithubStatus: () => ipcRenderer.invoke("multitool:getGithubStatus"),
   },
 };
 

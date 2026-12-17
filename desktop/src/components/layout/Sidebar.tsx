@@ -6,6 +6,7 @@ import {
   ChevronDown,
   ChevronRight,
   Clock,
+  Cpu,
   EyeOff,
   Folder,
   FolderKanban,
@@ -19,11 +20,13 @@ import {
   Puzzle,
   RotateCcw,
   Search,
+  Send,
   Server,
   Settings,
   ShieldCheck,
   Swords,
   Trash2,
+  Wrench,
 } from "lucide-react";
 import { evaluateProfile } from "@shared/domain/profileProgress";
 import { t } from "@/i18n/dict";
@@ -123,11 +126,14 @@ export const Sidebar: React.FC = () => {
 
   // Heroes stays cleanly inside the Sidebar navigation panel, alongside Servers (SSH)
   const navItems: Array<{ id: MainViewId; label: string; icon: React.ReactNode; badge?: number }> = [
+    { id: "local_ai", label: t(locale, "localAi"), icon: <Cpu size={13} /> },
+    { id: "multitool", label: t(locale, "multitool"), icon: <Wrench size={13} /> },
+    { id: "telegram", label: t(locale, "telegram"), icon: <Send size={13} /> },
     { id: "heroes", label: t(locale, "heroes"), icon: <Swords size={13} /> },
-    { id: "servers", label: locale === "en" ? "Servers (SSH)" : "Сервера (SSH)", icon: <Server size={13} /> },
+    { id: "servers", label: t(locale, "servers"), icon: <Server size={13} /> },
     { id: "skills_mcp", label: t(locale, "skillsMcp"), icon: <Puzzle size={13} />, badge: skills.length || undefined },
-    { id: "scheduled", label: locale === "en" ? "Tasks" : "Расписание", icon: <CalendarClock size={13} />, badge: activeTasksCount || undefined },
-    { id: "hooks", label: locale === "en" ? "Hooks" : "Хуки", icon: <ShieldCheck size={13} />, badge: activeHooksCount || undefined },
+    { id: "scheduled", label: locale === "en" ? "Tasks" : locale === "uk" ? "Розклад" : "Расписание", icon: <CalendarClock size={13} />, badge: activeTasksCount || undefined },
+    { id: "hooks", label: locale === "en" ? "Hooks" : locale === "uk" ? "Хуки" : "Хуки", icon: <ShieldCheck size={13} />, badge: activeHooksCount || undefined },
     { id: "memory", label: t(locale, "memory"), icon: <Brain size={13} /> },
     { id: "files", label: t(locale, "files"), icon: <HardDrive size={13} /> },
   ];

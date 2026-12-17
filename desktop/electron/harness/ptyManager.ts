@@ -1,8 +1,11 @@
 import crypto from "node:crypto";
-import { spawn } from "node:child_process";
+import { type ChildProcess, execFile, spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { redactSecrets } from "../../shared/domain/secretRedactor";
+import type { BgShellJobInfo } from "../../shared/types/settings";
+import { ALPINE_DISTRO_NAME, detectWindowsBashPaths, type LinuxEnvManager } from "../linux/linuxEnvManager";
 
 interface PtyInstance {
   onData: (cb: (data: string) => void) => void;
@@ -39,9 +42,32 @@ interface ManagedPtySession {
   captureStartOffset?: number;
 }
 
+interface ManagedBgJob {
+  id: string;
+  command: string;
+  mode: BgShellJobInfo["mode"];
+  cwd: string;
+  startedAtMs: number;
+  proc: ChildProcess;
+  buffer: string;
+  running: boolean;
+  exitCode: number | null;
+}
+
 const MAX_SCROLLBACK_CHARS = 100_000;
+const MAX_BG_BUFFER_CHARS = 32_000;
+const ANSI_CSI_RE = /\u001B\[[0-?]*[ -/]*[@-~]/g;
+const ANSI_OSC_RE = /\u001B\][^\u0007\u001B]*(?:\u0007|\u001B\\)/g;
 const INTERACTIVE_PROMPT_REGEX =
   /(password\s*[:?]|passphrase\s*[:?]|\[y\/n\]|\[Y\/n\]|\(yes\/no\)|enter\s+otp|verification\s+code|press any key|continue\?)/i;
+
+export function stripControlNoise(text: string): string {
+  return text
+    .replace(ANSI_OSC_RE, "")
+    .replace(ANSI_CSI_RE, "")
+    .replace(/\r\n/g, "\n")
+    .replace(/\r/g, "\n");
+}
 
 export function buildStandaloneCliLauncherScript(opts: {
   userDataDir: string;
@@ -78,25 +104,73 @@ export function buildStandaloneCliLauncherScript(opts: {
   ].join("\r\n");
 }
 
-function resolveShellBinary(preferred?: string): { file: string; args: string[] } {
-  if (process.platform === "win32") {
-    if (preferred === "cmd") return { file: "cmd.exe", args: [] };
-    if (preferred === "wsl") return { file: "wsl.exe", args: [] };
-    if (preferred === "bash") return { file: "C:\\Program Files\\Git\\bin\\bash.exe", args: ["--login"] };
+export interface ResolvedShellSpec {
+  file: string;
+  args: string[];
+  label: string;
+  effectiveProfile: BgShellJobInfo["mode"];
+}
+
+export function resolveShellBinary(
+  preferred?: string,
+  opts?: {
+    alpineReady?: boolean;
+    alpineDistroName?: string;
+    hasOtherWsl?: boolean;
+    gitBashPath?: string | null;
+    msys2BashPath?: string | null;
+    platform?: NodeJS.Platform;
+    existsFn?: (p: string) => boolean;
+  },
+): ResolvedShellSpec {
+  const plat = opts?.platform ?? process.platform;
+  const exists = opts?.existsFn ?? fs.existsSync;
+
+  if (plat === "win32") {
+    const detectedBash =
+      opts?.gitBashPath !== undefined || opts?.msys2BashPath !== undefined
+        ? { gitBashPath: opts?.gitBashPath ?? null, msys2BashPath: opts?.msys2BashPath ?? null }
+        : detectWindowsBashPaths(process.env, exists);
+
+    if (preferred === "linux") {
+      if (opts?.alpineReady !== false) {
+        return {
+          file: "wsl.exe",
+          args: ["-d", opts?.alpineDistroName ?? ALPINE_DISTRO_NAME],
+          label: "Alpine",
+          effectiveProfile: "linux",
+        };
+      }
+      if (opts?.hasOtherWsl) {
+        return { file: "wsl.exe", args: [], label: "WSL", effectiveProfile: "wsl" };
+      }
+      const fallbackBash = detectedBash.gitBashPath ?? detectedBash.msys2BashPath;
+      if (fallbackBash) {
+        return { file: fallbackBash, args: ["--login"], label: "Git Bash", effectiveProfile: "bash" };
+      }
+    }
+    if (preferred === "cmd") return { file: "cmd.exe", args: [], label: "cmd", effectiveProfile: "cmd" };
+    if (preferred === "wsl") return { file: "wsl.exe", args: [], label: "WSL", effectiveProfile: "wsl" };
+    if (preferred === "bash") {
+      const bashBin = detectedBash.gitBashPath ?? detectedBash.msys2BashPath ?? "C:\\Program Files\\Git\\bin\\bash.exe";
+      return { file: bashBin, args: ["--login"], label: "Git Bash", effectiveProfile: "bash" };
+    }
     if (preferred === "pwsh" || !preferred) {
       const pwsh7 = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
-      if (fs.existsSync(pwsh7)) return { file: pwsh7, args: ["-NoLogo"] };
+      if (exists(pwsh7)) return { file: pwsh7, args: ["-NoLogo"], label: "pwsh", effectiveProfile: "pwsh" };
     }
-    return { file: "powershell.exe", args: ["-NoLogo"] };
+    return { file: "powershell.exe", args: ["-NoLogo"], label: "powershell", effectiveProfile: "pwsh" };
   }
   const sh = process.env.SHELL || "/bin/bash";
-  return { file: sh, args: [] };
+  return { file: sh, args: [], label: path.basename(sh) || "sh", effectiveProfile: "bash" };
 }
 
 export class PtyManager {
   private readonly sessions = new Map<string, ManagedPtySession>();
+  private readonly bgJobs = new Map<string, ManagedBgJob>();
   private ptyLib: PtyModule | null = null;
   private shimBinDir: string | null = null;
+  private linuxEnv: LinuxEnvManager | null = null;
 
   constructor(
     private readonly onData: (id: string, data: string) => void,
@@ -105,6 +179,10 @@ export class PtyManager {
     private readonly userDataDir?: string,
     private readonly defaultWorkspaceDir?: string,
   ) {}
+
+  setLinuxEnv(linuxEnv: LinuxEnvManager): void {
+    this.linuxEnv = linuxEnv;
+  }
 
   private resolveExecutableCliPath(binDir: string): string | null {
     const cliEntry = path.resolve(__dirname, "..", "cli", "kx3Tui.js");
@@ -203,9 +281,15 @@ export class PtyManager {
   create(cwd: string, preferredShell?: string): { id: string; shell: string; cwd: string; label: string } {
     const pty = this.loadPty();
     const effectiveCwd = cwd && fs.existsSync(cwd) ? cwd : os.homedir();
-    const { file, args } = resolveShellBinary(preferredShell);
+    const caps = this.linuxEnv?.getState().capabilities;
+    const { file, args, label } = resolveShellBinary(preferredShell, {
+      alpineReady: caps ? caps.alpineDistroInstalled : true,
+      alpineDistroName: caps?.alpineDistroName ?? ALPINE_DISTRO_NAME,
+      hasOtherWsl: caps ? caps.wslDistros.length > 0 : false,
+      gitBashPath: caps?.gitBashPath,
+      msys2BashPath: caps?.msys2BashPath,
+    });
     const id = crypto.randomUUID().slice(0, 10);
-    const label = file.split(/[\\/]/).pop()?.replace(/\.exe$/i, "") || "shell";
 
     if (!this.shimBinDir && this.userDataDir) {
       this.ensureCliShim(this.userDataDir);
@@ -489,9 +573,168 @@ export class PtyManager {
     }
   }
 
+  // ---- Background Shell Job Manager (`bg_shell`) ----
+
+  startBgJob(input: {
+    command: string;
+    cwd?: string;
+    useLinux?: boolean;
+    mode?: BgShellJobInfo["mode"];
+  }): BgShellJobInfo {
+    const cmd = input.command.trim();
+    if (!cmd) throw new Error("Background shell command cannot be empty.");
+
+    const fallbackDir =
+      this.defaultWorkspaceDir && fs.existsSync(this.defaultWorkspaceDir) ? this.defaultWorkspaceDir : os.homedir();
+    const effectiveCwd = input.cwd && fs.existsSync(input.cwd) ? input.cwd : fallbackDir;
+    const caps = this.linuxEnv?.getState().capabilities;
+    const id = `bg-${crypto.randomUUID().slice(0, 8)}`;
+
+    let spawnFile: string;
+    let spawnArgs: string[];
+    let mode: BgShellJobInfo["mode"];
+
+    if (process.platform === "win32") {
+      const wantLinux = input.mode === "linux" || (input.mode === undefined && input.useLinux !== false);
+      if (wantLinux && caps?.alpineDistroInstalled) {
+        spawnFile = "wsl.exe";
+        spawnArgs = ["-d", caps.alpineDistroName, "--", "sh", "-lc", cmd];
+        mode = "linux";
+      } else if (input.mode === "wsl" || (wantLinux && (caps?.wslDistros.length ?? 0) > 0)) {
+        spawnFile = "wsl.exe";
+        spawnArgs = ["--", "sh", "-lc", cmd];
+        mode = "wsl";
+      } else if (input.mode === "bash" || (wantLinux && (caps?.gitBashPath || caps?.msys2BashPath))) {
+        const bashBin = caps?.gitBashPath ?? caps?.msys2BashPath ?? detectWindowsBashPaths().gitBashPath;
+        if (bashBin) {
+          spawnFile = bashBin;
+          spawnArgs = ["-lc", cmd];
+          mode = "bash";
+        } else {
+          spawnFile = "powershell.exe";
+          spawnArgs = ["-NoLogo", "-NoProfile", "-Command", cmd];
+          mode = "pwsh";
+        }
+      } else if (input.mode === "cmd") {
+        spawnFile = "cmd.exe";
+        spawnArgs = ["/d", "/s", "/c", cmd];
+        mode = "cmd";
+      } else {
+        const pwsh7 = "C:\\Program Files\\PowerShell\\7\\pwsh.exe";
+        spawnFile = fs.existsSync(pwsh7) ? pwsh7 : "powershell.exe";
+        spawnArgs = ["-NoLogo", "-NoProfile", "-Command", cmd];
+        mode = "pwsh";
+      }
+    } else {
+      spawnFile = "/bin/sh";
+      spawnArgs = ["-lc", cmd];
+      mode = "bash";
+    }
+
+    const proc = spawn(spawnFile, spawnArgs, {
+      cwd: effectiveCwd,
+      windowsHide: true,
+      env: { ...process.env, WSL_UTF8: "1", TERM: "xterm-256color" },
+      stdio: ["ignore", "pipe", "pipe"],
+    });
+
+    const job: ManagedBgJob = {
+      id,
+      command: cmd,
+      mode,
+      cwd: effectiveCwd,
+      startedAtMs: Date.now(),
+      proc,
+      buffer: "",
+      running: true,
+      exitCode: null,
+    };
+    this.bgJobs.set(id, job);
+
+    const append = (chunk: Buffer) => {
+      job.buffer = (job.buffer + chunk.toString("utf8")).slice(-MAX_BG_BUFFER_CHARS);
+    };
+    proc.stdout?.on("data", append);
+    proc.stderr?.on("data", append);
+    proc.once("error", (err) => {
+      job.buffer = (job.buffer + `\n[spawn error] ${err.message}\n`).slice(-MAX_BG_BUFFER_CHARS);
+      job.running = false;
+      job.exitCode = -1;
+    });
+    proc.once("exit", (code) => {
+      job.running = false;
+      job.exitCode = typeof code === "number" ? code : -1;
+    });
+
+    return this.snapshotBgJob(job, 4000, true);
+  }
+
+  pollBgJob(id: string, tailChars = 4000, redact = true): BgShellJobInfo | null {
+    const job = this.bgJobs.get(id);
+    if (!job) return null;
+    return this.snapshotBgJob(job, Math.max(200, Math.min(16_000, tailChars)), redact);
+  }
+
+  stopBgJob(id: string): boolean {
+    const job = this.bgJobs.get(id);
+    if (!job) return false;
+    if (job.running) {
+      const pid = job.proc.pid;
+      try {
+        job.proc.kill("SIGTERM");
+      } catch {
+        // ignore
+      }
+      if (pid && process.platform === "win32") {
+        try {
+          execFile("taskkill", ["/PID", String(pid), "/T", "/F"], { windowsHide: true }, () => undefined);
+        } catch {
+          // ignore
+        }
+      }
+      job.running = false;
+      if (job.exitCode === null) job.exitCode = -9;
+    }
+    return true;
+  }
+
+  listBgJobs(redact = true): BgShellJobInfo[] {
+    return Array.from(this.bgJobs.values())
+      .sort((a, b) => b.startedAtMs - a.startedAtMs)
+      .map((j) => this.snapshotBgJob(j, 600, redact));
+  }
+
+  activeBgCount(): number {
+    let count = 0;
+    for (const j of this.bgJobs.values()) {
+      if (j.running) count++;
+    }
+    return count;
+  }
+
+  private snapshotBgJob(job: ManagedBgJob, tailChars: number, redact: boolean): BgShellJobInfo {
+    const raw = job.buffer.slice(-tailChars);
+    const cleaned = stripControlNoise(raw);
+    const outputTail = redact ? redactSecrets(cleaned) : cleaned;
+    return {
+      id: job.id,
+      command: job.command,
+      mode: job.mode,
+      cwd: job.cwd,
+      pid: job.proc.pid ?? null,
+      startedAtMs: job.startedAtMs,
+      running: job.running,
+      exitCode: job.exitCode,
+      outputTail,
+    };
+  }
+
   killAll(): void {
     for (const id of Array.from(this.sessions.keys())) {
       this.kill(id);
+    }
+    for (const id of Array.from(this.bgJobs.keys())) {
+      this.stopBgJob(id);
     }
   }
 }

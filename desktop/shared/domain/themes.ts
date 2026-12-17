@@ -465,7 +465,23 @@ export const THEME_PRESETS: Record<AppThemePreset, ThemePresetMeta> = {
 
 export const THEME_PRESET_LIST: ThemePresetMeta[] = Object.values(THEME_PRESETS);
 
-export function resolvePalette(preset: AppThemePreset, darkTheme: boolean): ThemePalette {
+export function resolvePalette(
+  preset: AppThemePreset,
+  darkTheme: boolean,
+  trueAmoledOverride = false,
+): ThemePalette {
   const entry = THEME_PRESETS[preset] ?? THEME_PRESETS.INVOKER_OBSIDIAN;
-  return darkTheme ? entry.dark : entry.light;
+  const base = darkTheme ? entry.dark : entry.light;
+  if (!darkTheme || !trueAmoledOverride) return base;
+  return {
+    ...base,
+    bg: "#000000",
+    canvas: "#000000",
+    sidebar: "#050507",
+    surfaceLow: "#07070A",
+    surface: "#0B0B10",
+    surfaceHigh: "#121218",
+    surfaceHighest: "#1A1A22",
+    hairline: "rgba(255,255,255,0.085)",
+  };
 }

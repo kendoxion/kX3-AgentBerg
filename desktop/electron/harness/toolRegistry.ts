@@ -42,6 +42,10 @@ const SENSITIVE_TOOLS = new Set([
   "generate_image",
   "edit_image",
   "generate_video",
+  "pkg_install",
+  "bg_shell",
+  "workspace_checkpoint",
+  "git_tool",
 ]);
 
 const OVERFLOW_CHAR_LIMIT = 24_000;

@@ -887,7 +887,7 @@ export class ConversationRunner {
     }
     for (const p of curSettings.providers) {
       if (auto.length >= 3) break;
-      if (!p.apiKey.trim() && !p.chatGptAuth?.accessToken && p.id !== "kx3ag-cloud-gateway") continue;
+      if (!p.apiKey.trim() && !p.chatGptAuth?.accessToken && p.id !== "kx3ag-cloud-gateway" && p.format !== "LOCAL_GGUF") continue;
       const rem = curSettings.rememberedModels[p.id]?.modelId;
       if (rem) {
         pushTarget(p.id, rem, auto.length === 1 ? "architect" : "reviewer");

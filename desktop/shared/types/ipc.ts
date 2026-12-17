@@ -36,14 +36,30 @@ import type {
 } from "./claudeCode";
 import type {
   AppSettings,
+  BgShellJobInfo,
+  CuratedGgufModel,
   EngineMode,
+  HfGgufFile,
+  HfRepoSummary,
+  InstalledLocalModel,
+  LinuxBootstrapState,
+  LinuxPackagePackId,
+  LocalDownloadTask,
+  LocalEngineSettings,
+  LocalGpuBackend,
+  LocalRuntimeInstallProgress,
+  LocalRuntimeStatus,
   McpServerConfig,
   ModelDescriptor,
   ModelSelection,
   ProviderProfile,
   SshServerConfig,
+  SystemToolchainProbe,
+  TelegramBridgeConfig,
+  TelegramBridgeStatus,
   VpnNodeConfig,
   VpnSettings,
+  WorkspaceCheckpointInfo,
 } from "./settings";
 
 export interface Kx3DesktopApi {
@@ -79,6 +95,9 @@ export interface Kx3DesktopApi {
     exportEncryptedKeys: (passphrase: string) => Promise<{ ok: boolean; path?: string; error?: string }>;
     importEncryptedKeys: (passphrase: string) => Promise<{ ok: boolean; settings?: AppSettings; error?: string }>;
     getRuntimeInfo: () => Promise<{ node: string; python: string; git: string; rgPath: string; userDataDir: string; osLabel: string }>;
+    probeSystemToolchains: () => Promise<SystemToolchainProbe>;
+    relaunchAsAdmin: () => Promise<{ ok: boolean; error?: string }>;
+    registerKx3Protocol: () => Promise<{ ok: boolean; registered: boolean }>;
     importCustomFont: (kind: "ui" | "mono") => Promise<{
       ok: boolean;
       font?: import("./settings").CustomFontEntry;
@@ -217,6 +236,15 @@ export interface Kx3DesktopApi {
     onData: (cb: (payload: { id: string; data: string }) => void) => () => void;
     onExit: (cb: (payload: { id: string; exitCode: number }) => void) => () => void;
     onHandover: (cb: (payload: { id: string; pending: boolean; prompt?: string }) => void) => () => void;
+    bgStart: (input: {
+      command: string;
+      cwd?: string;
+      useLinux?: boolean;
+      mode?: "linux" | "wsl" | "bash" | "pwsh" | "cmd";
+    }) => Promise<BgShellJobInfo>;
+    bgPoll: (jobId: string, tailChars?: number, redact?: boolean) => Promise<BgShellJobInfo | null>;
+    bgStop: (jobId: string) => Promise<boolean>;
+    bgList: (redact?: boolean) => Promise<BgShellJobInfo[]>;
   };
   ssh: {
     importLocalConfig: () => Promise<{ ok: boolean; added: number; servers: SshServerConfig[] }>;
@@ -570,6 +598,89 @@ export interface Kx3DesktopApi {
     get: () => Promise<import("./ascii").CustomAsciiArt | null>;
     save: (art: import("./ascii").CustomAsciiArt) => Promise<{ ok: boolean; art?: import("./ascii").CustomAsciiArt; error?: string }>;
     clear: () => Promise<{ ok: boolean }>;
+  };
+  local: {
+    getState: () => Promise<{
+      status: LocalRuntimeStatus;
+      models: InstalledLocalModel[];
+      downloads: LocalDownloadTask[];
+      settings: LocalEngineSettings;
+      curated: CuratedGgufModel[];
+      resolvedModelsDir: string;
+    }>;
+    probeHardware: () => Promise<LocalRuntimeStatus>;
+    updateSettings: (patch: Partial<LocalEngineSettings>) => Promise<LocalEngineSettings>;
+    installRuntime: (backend?: LocalGpuBackend) => Promise<{ ok: boolean; status?: LocalRuntimeStatus; error?: string }>;
+    searchHf: (query: string, limit?: number) => Promise<{ ok: boolean; repos?: HfRepoSummary[]; error?: string }>;
+    listHfFiles: (repoId: string) => Promise<{ ok: boolean; files?: HfGgufFile[]; error?: string }>;
+    startDownload: (input: {
+      repoId: string;
+      fileName: string;
+      displayName: string;
+      downloadUrl: string;
+      expectedSizeBytes?: number;
+      thinkingCapable?: boolean;
+    }) => Promise<{ ok: boolean; key?: string; error?: string }>;
+    cancelDownload: (key: string) => Promise<void>;
+    dismissDownload: (key: string) => Promise<void>;
+    importGgufDialog: () => Promise<{ ok: boolean; models?: InstalledLocalModel[]; errors?: string[]; error?: string }>;
+    importGgufPaths: (filePaths: string[]) => Promise<{ ok: boolean; models?: InstalledLocalModel[]; errors?: string[] }>;
+    getPathForFile: (file: File) => string;
+    deleteModel: (modelId: string) => Promise<{ ok: boolean; models: InstalledLocalModel[] }>;
+    loadModel: (modelId: string) => Promise<{ ok: boolean; status?: LocalRuntimeStatus; error?: string }>;
+    unloadModel: () => Promise<{ ok: boolean; status: LocalRuntimeStatus }>;
+    activateModel: (modelId: string) => Promise<{ ok: boolean; settings?: AppSettings; error?: string }>;
+    openModelsDir: () => Promise<void>;
+    onDownloadUpdate: (cb: (downloads: LocalDownloadTask[]) => void) => () => void;
+    onRuntimeStatus: (cb: (status: LocalRuntimeStatus) => void) => () => void;
+    onRuntimeInstallProgress: (cb: (progress: LocalRuntimeInstallProgress) => void) => () => void;
+    onModelsChanged: (cb: (models: InstalledLocalModel[]) => void) => () => void;
+  };
+  linux: {
+    getState: () => Promise<LinuxBootstrapState>;
+    probe: () => Promise<LinuxBootstrapState>;
+    install: (packs?: LinuxPackagePackId[]) => Promise<{ ok: boolean; state: LinuxBootstrapState; error?: string }>;
+    installPacks: (packs: LinuxPackagePackId[]) => Promise<{ ok: boolean; state: LinuxBootstrapState; error?: string }>;
+    installRawPackages: (
+      packages: string[],
+    ) => Promise<{ ok: boolean; exitCode: number; manager: "apk" | "apt" | "winget"; output: string; error?: string }>;
+    runCommand: (command: string, timeoutMs?: number) => Promise<{ ok: boolean; exitCode: number; stdout: string; stderr: string }>;
+    remove: () => Promise<{ ok: boolean; state: LinuxBootstrapState; error?: string }>;
+    launchWslEnableElevated: () => Promise<{ ok: boolean; command: string; error?: string }>;
+    onStateChanged: (cb: (state: LinuxBootstrapState) => void) => () => void;
+  };
+  telegram: {
+    getState: () => Promise<{ config: TelegramBridgeConfig; status: TelegramBridgeStatus }>;
+    saveConfig: (patch: Partial<TelegramBridgeConfig>) => Promise<{ config: TelegramBridgeConfig; status: TelegramBridgeStatus }>;
+    testConnection: (botToken?: string) => Promise<{ ok: boolean; username?: string; error?: string }>;
+    start: () => Promise<{ ok: boolean; status: TelegramBridgeStatus; error?: string }>;
+    stop: () => Promise<{ ok: boolean; status: TelegramBridgeStatus }>;
+    clearLog: () => Promise<TelegramBridgeStatus>;
+    onStatusChanged: (cb: (status: TelegramBridgeStatus) => void) => () => void;
+  };
+  multitool: {
+    getEnvStatus: (workspaceRoot?: string | null) => Promise<{ markdown: string }>;
+    runNetDiag: (input: {
+      action: "dns" | "tcp_port" | "tls_cert" | "lan_info";
+      host?: string;
+      port?: number;
+    }) => Promise<{ ok: boolean; output: string }>;
+    readSystemLogs: (input?: {
+      source?: "events" | "app" | "both";
+      channel?: "Application" | "System";
+      lines?: number;
+      level?: string;
+      query?: string;
+    }) => Promise<{ ok: boolean; output: string }>;
+    listCheckpoints: () => Promise<WorkspaceCheckpointInfo[]>;
+    saveCheckpoint: (
+      workspaceRoot: string,
+      name?: string,
+    ) => Promise<{ ok: boolean; message: string; checkpoints: WorkspaceCheckpointInfo[] }>;
+    restoreCheckpoint: (workspaceRoot: string, name: string) => Promise<{ ok: boolean; message: string }>;
+    deleteCheckpoint: (name: string) => Promise<{ ok: boolean; checkpoints: WorkspaceCheckpointInfo[] }>;
+    saveGithubToken: (token: string) => Promise<{ ok: boolean; configured: boolean; masked: string }>;
+    getGithubStatus: () => Promise<{ configured: boolean; masked: string }>;
   };
 }
 

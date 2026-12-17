@@ -1,6 +1,7 @@
-import type { ChatGptAuth, ModelDescriptor, ProviderProfile } from "../../shared/types/settings";
+import { type ChatGptAuth, LOCAL_PROVIDER_ID, type ModelDescriptor, type ProviderProfile } from "../../shared/types/settings";
 import { DEEPSEEK_V4_CONTEXT_WINDOW, inferModelTraits } from "../../shared/domain/modelSpecs";
 import { inferModelPolicy, inferTaskStrengths, inferVendorKey } from "../../shared/domain/taskModelRouter";
+import type { LocalModelStore } from "../local/localModelStore";
 import { HttpPool, TIMEOUT_HEALTH_MS, TIMEOUT_STATUS_MS } from "./httpPool";
 import type { ModelQuirksStore } from "./modelQuirksStore";
 
@@ -53,6 +54,7 @@ export class ModelCatalogService {
   constructor(
     private readonly http: HttpPool,
     private readonly quirks?: ModelQuirksStore,
+    private readonly localStore?: LocalModelStore,
   ) {}
 
   private enrichModel(m: ModelDescriptor, provider: ProviderProfile): ModelDescriptor {
@@ -91,6 +93,9 @@ export class ModelCatalogService {
    * Returns cached remote models when warm, else enriched built-in fallback models for the provider format.
    */
   listModelsCached(provider: ProviderProfile): ModelDescriptor[] {
+    if (provider.format === "LOCAL_GGUF" || provider.id === LOCAL_PROVIDER_ID) {
+      return (this.localStore?.toModelDescriptors() ?? []).map((m) => this.enrichModel(m, provider));
+    }
     const cached = this.cache.get(provider.id);
     if (cached && cached.models.length > 0) {
       return cached.models.map((m) => this.enrichModel(m, provider));
@@ -103,6 +108,12 @@ export class ModelCatalogService {
   }
 
   async listModels(provider: ProviderProfile, forceRefresh = false): Promise<ModelDescriptor[]> {
+    if (provider.format === "LOCAL_GGUF" || provider.id === LOCAL_PROVIDER_ID) {
+      const localList = (this.localStore?.toModelDescriptors() ?? []).map((m) => this.enrichModel(m, provider));
+      this.cache.set(provider.id, { fetchedAt: Date.now(), models: localList });
+      return localList;
+    }
+
     const cached = this.cache.get(provider.id);
     if (!forceRefresh && cached && Date.now() - cached.fetchedAt < 60_000) {
       return cached.models.map((m) => this.enrichModel(m, provider));

@@ -377,7 +377,9 @@ export const ModelPickerPopover: React.FC<{
   useEffect(() => {
     for (const p of settings.providers) {
       const hasList = (modelsByProvider[p.id]?.length ?? 0) > 0;
-      const isConfigured = Boolean(p.apiKey?.trim() || p.chatGptAuth?.accessToken || p.id === activeSelection?.providerId);
+      const isConfigured = Boolean(
+        p.apiKey?.trim() || p.chatGptAuth?.accessToken || p.format === "LOCAL_GGUF" || p.id === activeSelection?.providerId,
+      );
       if (!hasList && isConfigured) {
         onLoadProvider(p.id);
       }

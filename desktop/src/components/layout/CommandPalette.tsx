@@ -3,6 +3,7 @@ import {
   Box,
   CalendarClock,
   Camera,
+  Cpu,
   ExternalLink,
   Film,
   Folder,
@@ -22,6 +23,7 @@ import {
   Star,
   Swords,
   Terminal,
+  Wrench,
   X,
 } from "lucide-react";
 import type { ReasoningEffort, SearchHit } from "@shared/types/entities";
@@ -84,6 +86,34 @@ export const CommandPalette: React.FC = () => {
     icon: React.ReactNode;
     run: () => void;
   }> = [
+    {
+      id: "setup-wizard",
+      label: t(locale, "wizardReopenBtn"),
+      keywords: "setup wizard onboarding first launch linux local ai мастер настройки вступной",
+      icon: <Sparkles size={14} className="text-[var(--kx-primary)]" />,
+      run: () => useWorkstationStore.getState().setSetupWizardOpen(true),
+    },
+    {
+      id: "local-ai",
+      label: t(locale, "localAiTitle"),
+      keywords: "local offline llm gguf llama huggingface cuda vulkan локальный офлайн модель",
+      icon: <Cpu size={14} className="text-[var(--kx-primary)]" />,
+      run: () => void navigate("local_ai"),
+    },
+    {
+      id: "multitool-hub",
+      label: t(locale, "mtTitle"),
+      keywords: "multitool hub diagnostics checkpoints github pat net tls logs мультитул диагностика снимки",
+      icon: <Wrench size={14} className="text-[var(--kx-tertiary)]" />,
+      run: () => void navigate("multitool"),
+    },
+    {
+      id: "telegram-bridge",
+      label: t(locale, "tgTitle"),
+      keywords: "telegram bot remote bridge token chat id телеграм бот мост",
+      icon: <Send size={14} className="text-sky-400" />,
+      run: () => void navigate("telegram"),
+    },
     {
       id: "open-folder",
       label: t(locale, "openFolder"),

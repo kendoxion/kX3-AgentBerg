@@ -35,6 +35,8 @@ export function inferModelPolicy(modelId: string, baseUrl?: string, override?: M
   if (override) return override;
   const lowerUrl = (baseUrl ?? "").toLowerCase();
   if (
+    lowerUrl.startsWith("local://") ||
+    modelId.toLowerCase().startsWith("local/") ||
     lowerUrl.includes("127.0.0.1") ||
     lowerUrl.includes("localhost") ||
     lowerUrl.includes(":11434") ||
@@ -177,7 +179,7 @@ export function rankModelsForTask(
   const candidates: RankedModelCandidate[] = [];
 
   for (const prov of settings.providers) {
-    const isLocal = inferModelPolicy("", prov.baseUrl) === "local";
+    const isLocal = prov.format === "LOCAL_GGUF" || inferModelPolicy("", prov.baseUrl) === "local";
     const hasAuth = Boolean(prov.apiKey.trim() || prov.chatGptAuth?.accessToken || isLocal || prov.id === "kx3ag-cloud-gateway");
     if (!hasAuth) continue;
 

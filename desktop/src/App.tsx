@@ -9,8 +9,12 @@ import { CommandPalette, QuickSummonOverlay } from "./components/layout/CommandP
 import { ShortcutsModal, UsageModal } from "./components/layout/ShortcutsAndUsageModals";
 import { Sidebar } from "./components/layout/Sidebar";
 import { TopBar } from "./components/layout/TopBar";
+import { GlobalSetupWizard } from "./components/onboarding/GlobalSetupWizard";
 import { DotaProfileModal } from "./components/views/DotaProfileModal";
 const FilesView = React.lazy(() => import("./components/views/FilesView").then((m) => ({ default: m.FilesView })));
+const LocalModelsView = React.lazy(() => import("./components/views/LocalModelsView").then((m) => ({ default: m.LocalModelsView })));
+const MultitoolHubView = React.lazy(() => import("./components/views/MultitoolHubView").then((m) => ({ default: m.MultitoolHubView })));
+const TelegramBridgeView = React.lazy(() => import("./components/views/TelegramBridgeView").then((m) => ({ default: m.TelegramBridgeView })));
 const ServersView = React.lazy(() => import("./components/views/ServersView").then((m) => ({ default: m.ServersView })));
 const HooksView = React.lazy(() => import("./components/views/HooksView").then((m) => ({ default: m.HooksView })));
 const MemoryRemindersView = React.lazy(() => import("./components/views/MemoryRemindersView").then((m) => ({ default: m.MemoryRemindersView })));
@@ -70,11 +74,16 @@ export const App: React.FC = () => {
     return () => offs.forEach((off) => off());
   }, []);
 
-  // Apply 8 BrandColors theme tokens to CSS variables
+  // Apply BrandColors theme tokens + Aether Obsidian Glass attributes
   useEffect(() => {
     if (!settings) return;
-    const pal = resolvePalette(settings.ui.themePreset, settings.ui.darkTheme);
-    const root = document.documentElement.style;
+    const amoled = Boolean(settings.ui.trueAmoledOverride && settings.ui.darkTheme);
+    const pal = resolvePalette(settings.ui.themePreset, settings.ui.darkTheme, amoled);
+    const docEl = document.documentElement;
+    const root = docEl.style;
+    docEl.dataset.kxGlass = (settings.ui.glassMode ?? "LIQUID").toLowerCase();
+    docEl.dataset.kxAmoled = amoled ? "true" : "false";
+    docEl.dataset.kxProgress = (settings.ui.progressBarStyle ?? "WAVY").toLowerCase();
     root.setProperty("--kx-bg", pal.bg);
     root.setProperty("--kx-sidebar", pal.sidebar);
     root.setProperty("--kx-canvas", pal.canvas);
@@ -111,6 +120,9 @@ export const App: React.FC = () => {
   }, [
     settings?.ui.themePreset,
     settings?.ui.darkTheme,
+    settings?.ui.trueAmoledOverride,
+    settings?.ui.glassMode,
+    settings?.ui.progressBarStyle,
     settings?.ui.fontFamily,
     settings?.ui.customUiFontName,
     settings?.ui.codeFontFamily,
@@ -229,6 +241,9 @@ export const App: React.FC = () => {
         <main className="flex min-w-0 flex-1 overflow-hidden">
           <React.Suspense fallback={<div className="flex-1" />}>
           {activeView === "chat" && <ChatView />}
+          {activeView === "local_ai" && <LocalModelsView />}
+          {activeView === "multitool" && <MultitoolHubView />}
+          {activeView === "telegram" && <TelegramBridgeView />}
           {activeView === "scheduled" && <ScheduledTasksView />}
           {activeView === "hooks" && <HooksView />}
           {activeView === "heroes" && (
@@ -254,6 +269,7 @@ export const App: React.FC = () => {
       <CommandPalette />
       <QuickSummonOverlay />
       <DotaProfileModal />
+      <GlobalSetupWizard />
 
       {/* Signed kx3://setup Deep Link Confirmation Dialog */}
       {pendingDeepLink && (

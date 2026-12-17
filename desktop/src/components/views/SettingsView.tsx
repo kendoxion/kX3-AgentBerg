@@ -1,9 +1,11 @@
 import React, { useEffect, useState } from "react";
+import { Activity, CheckCircle2, AlertTriangle, Loader2, Sparkles, Layers, Moon } from "lucide-react";
 import { SEARCH_PRESETS } from "@shared/domain/searchPresets";
 import { THEME_PRESET_LIST } from "@shared/domain/themes";
-import type { AppLocale, ToolPermission, UiFontPreset } from "@shared/types/settings";
+import type { AppLocale, GlassMode, ProgressBarStyle, ToolPermission, UiFontPreset } from "@shared/types/settings";
 import { t } from "@/i18n/dict";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
+import { AetherProgressBar } from "../ui/AetherProgressBar";
 import { SettingsAgentsTab, SettingsChatTab } from "./SettingsAgentsChatTab";
 import { SettingsModelsTab } from "./SettingsModelsTab";
 import { SettingsNetworkTab } from "./SettingsNetworkTab";
@@ -16,6 +18,8 @@ const MANAGED_TOOL_NAMES = [
   "index_project", "grep_files", "git_diff", "auto_debug", "progress_tracker",
   "run_command", "run_python", "capture_screen", "spawn_subagent",
   "create_skill", "show_artifact", "memory_save", "export_chat",
+  "pkg_install", "bg_shell", "env_status", "github_api", "net_diag",
+  "workspace_checkpoint", "system_logs", "git_tool", "render_artifact", "web_browser",
 ];
 
 const FONT_OPTIONS: Array<{ id: UiFontPreset; name: string; desc: string; family: string }> = [
@@ -32,11 +36,18 @@ export const SettingsView: React.FC = () => {
   const settings = useWorkstationStore((s) => s.settings);
   const saveSettings = useWorkstationStore((s) => s.saveSettings);
   const setUiScale = useWorkstationStore((s) => s.setUiScale);
+  const setSetupWizardOpen = useWorkstationStore((s) => s.setSetupWizardOpen);
   const navigate = useWorkstationStore((s) => s.navigate);
   const showToast = useWorkstationStore((s) => s.showToast);
 
   const [section, setSection] = useState<SettingsSection>("network");
   const [runtime, setRuntime] = useState<{ node: string; python: string; git: string; rgPath: string; userDataDir: string; osLabel: string } | null>(null);
+  const [doctorBusy, setDoctorBusy] = useState(false);
+  const [doctorResult, setDoctorResult] = useState<{
+    ok: boolean;
+    summary: string;
+    checks: Array<{ status: "ok" | "warn" | "fail"; area: string; detail: string }>;
+  } | null>(null);
 
   useEffect(() => {
     void window.kx3.settings.getRuntimeInfo().then(setRuntime);
@@ -44,6 +55,34 @@ export const SettingsView: React.FC = () => {
 
   if (!settings) return null;
   const locale = settings.ui.locale;
+
+  const glassMode: GlassMode = settings.ui.glassMode ?? "LIQUID";
+  const progressStyle: ProgressBarStyle = settings.ui.progressBarStyle ?? "WAVY";
+  const trueAmoled = Boolean(settings.ui.trueAmoledOverride);
+
+  const cycleGlassMode = () => {
+    const order: GlassMode[] = ["LIQUID", "FROSTED", "OFF"];
+    const next = order[(order.indexOf(glassMode) + 1) % order.length];
+    void saveSettings({ ...settings, ui: { ...settings.ui, glassMode: next } });
+  };
+
+  const cycleProgressStyle = () => {
+    const order: ProgressBarStyle[] = ["WAVY", "PILL", "LINE"];
+    const next = order[(order.indexOf(progressStyle) + 1) % order.length];
+    void saveSettings({ ...settings, ui: { ...settings.ui, progressBarStyle: next } });
+  };
+
+  const runQuickDoctor = async () => {
+    setDoctorBusy(true);
+    try {
+      const res = await window.kx3.chats.runDoctor();
+      setDoctorResult({ ok: res.ok, summary: res.summary, checks: res.checks });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Doctor check failed");
+    } finally {
+      setDoctorBusy(false);
+    }
+  };
 
   const sections: Array<{ id: SettingsSection; label: string }> = [
     { id: "network", label: t(locale, "network") },
@@ -83,10 +122,150 @@ export const SettingsView: React.FC = () => {
             {s.label}
           </button>
         ))}
+        <div className="pt-3">
+          <button
+            onClick={() => setSetupWizardOpen(true)}
+            className="w-full rounded-lg border border-[var(--kx-primary)]/40 bg-[var(--kx-primary-container)]/35 px-2.5 py-2 text-left text-[12px] font-semibold text-[var(--kx-primary)] transition hover:bg-[var(--kx-primary-container)]/60"
+          >
+            {t(locale, "wizardReopenBtn")}
+          </button>
+        </div>
       </nav>
 
       {/* Content */}
       <div className="flex-1 overflow-y-auto p-6">
+        {/* Settings Quick Controls Bento Grid + 1-Click Quick Doctor */}
+        <div className="mb-6 max-w-[920px] space-y-2.5">
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-[var(--kx-text-muted)]">
+            {t(locale, "settingsBentoTitle")}
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+            <button
+              onClick={() =>
+                void saveSettings({
+                  ...settings,
+                  ui: { ...settings.ui, darkTheme: true, trueAmoledOverride: !trueAmoled },
+                })
+              }
+              className={`kx-surface-card flex flex-col items-start gap-1 rounded-xl p-3 text-left text-xs ${
+                trueAmoled ? "border-[var(--kx-primary)]/60 ring-1 ring-[var(--kx-primary)]/40" : ""
+              }`}
+            >
+              <div className="flex w-full items-center justify-between text-[var(--kx-text-muted)]">
+                <Moon size={13} className={trueAmoled ? "text-[var(--kx-primary)]" : ""} />
+                <span className="font-mono text-[10px]">{trueAmoled ? "ON" : "OFF"}</span>
+              </div>
+              <div className="font-semibold text-[var(--kx-text)]">True AMOLED</div>
+            </button>
+
+            <button
+              onClick={cycleGlassMode}
+              className="kx-surface-card flex flex-col items-start gap-1 rounded-xl p-3 text-left text-xs"
+            >
+              <div className="flex w-full items-center justify-between text-[var(--kx-text-muted)]">
+                <Layers size={13} className="text-[var(--kx-secondary)]" />
+                <span className="font-mono text-[10px]">{glassMode}</span>
+              </div>
+              <div className="font-semibold text-[var(--kx-text)]">{t(locale, "aetherGlassMode")}</div>
+            </button>
+
+            <button
+              onClick={cycleProgressStyle}
+              className="kx-surface-card flex flex-col items-start gap-1 rounded-xl p-3 text-left text-xs"
+            >
+              <div className="flex w-full items-center justify-between text-[var(--kx-text-muted)]">
+                <Sparkles size={13} className="text-[var(--kx-tertiary)]" />
+                <span className="font-mono text-[10px]">{progressStyle}</span>
+              </div>
+              <div className="font-semibold text-[var(--kx-text)]">{t(locale, "aetherProgressStyle")}</div>
+            </button>
+
+            <div className="kx-surface-card flex flex-col justify-between gap-1 rounded-xl p-3 text-xs">
+              <div className="text-[10px] text-[var(--kx-text-muted)]">RU / UK / EN</div>
+              <div className="flex gap-1">
+                {(["ru", "uk", "en"] as const).map((loc) => (
+                  <button
+                    key={loc}
+                    onClick={() => void saveSettings({ ...settings, ui: { ...settings.ui, locale: loc } })}
+                    className={`flex-1 rounded-md py-0.5 font-mono text-[10.5px] font-semibold uppercase transition ${
+                      locale === loc
+                        ? "bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
+                        : "bg-white/[0.04] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                    }`}
+                  >
+                    {loc}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <button
+              disabled={doctorBusy}
+              onClick={() => void runQuickDoctor()}
+              className="kx-surface-card flex flex-col items-start justify-between gap-1 rounded-xl border-[var(--kx-primary)]/35 p-3 text-left text-xs"
+            >
+              <div className="flex w-full items-center justify-between">
+                {doctorBusy ? (
+                  <Loader2 size={13} className="animate-spin text-[var(--kx-primary)]" />
+                ) : (
+                  <Activity size={13} className="text-emerald-400" />
+                )}
+                <span className="font-mono text-[10px] text-[var(--kx-primary)]">
+                  {doctorBusy ? "…" : "RUN"}
+                </span>
+              </div>
+              <div className="font-semibold text-[var(--kx-text)]">
+                {doctorBusy ? t(locale, "settingsQuickDoctorRunning") : t(locale, "settingsQuickDoctor")}
+              </div>
+            </button>
+          </div>
+
+          {doctorResult && (
+            <div className="kx-surface-card rounded-xl p-3 text-xs">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="flex items-center gap-2 font-semibold">
+                  {doctorResult.ok ? (
+                    <CheckCircle2 size={14} className="text-emerald-400" />
+                  ) : (
+                    <AlertTriangle size={14} className="text-amber-300" />
+                  )}
+                  <span>
+                    {doctorResult.ok ? t(locale, "settingsDoctorHealthy") : t(locale, "settingsDoctorIssues")}
+                    {" — "}
+                    {doctorResult.summary}
+                  </span>
+                </div>
+                <button
+                  onClick={() => setDoctorResult(null)}
+                  className="text-[11px] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                >
+                  ✕
+                </button>
+              </div>
+              <div className="grid gap-1.5 sm:grid-cols-2 lg:grid-cols-3">
+                {doctorResult.checks.slice(0, 9).map((chk, i) => (
+                  <div
+                    key={`${chk.area}-${i}`}
+                    className="flex items-start gap-2 rounded-lg border border-[var(--kx-hairline)] bg-black/35 px-2.5 py-1.5 text-[11px]"
+                  >
+                    <span
+                      className={`mt-0.5 h-2 w-2 shrink-0 rounded-full ${
+                        chk.status === "ok" ? "bg-emerald-400" : chk.status === "warn" ? "bg-amber-300" : "bg-rose-400"
+                      }`}
+                    />
+                    <div className="min-w-0">
+                      <div className="font-mono font-semibold text-[var(--kx-text)]">{chk.area}</div>
+                      <div className="truncate text-[10.5px] text-[var(--kx-text-muted)]" title={chk.detail}>
+                        {chk.detail}
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+
         {section === "network" && <SettingsNetworkTab />}
         {section === "models" && <SettingsModelsTab />}
         {section === "agents" && <SettingsAgentsTab />}
@@ -94,6 +273,88 @@ export const SettingsView: React.FC = () => {
 
         {section === "appearance" && (
           <div className="max-w-[860px] space-y-6 text-xs">
+            {/* Aether-Fused Obsidian Glass & Progress Indicators */}
+            <div className="kx-surface-card space-y-4 rounded-xl p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-[var(--kx-text)]">{t(locale, "aetherSectionTitle")}</h2>
+                <label className="flex cursor-pointer items-center gap-2 text-xs">
+                  <span className="text-[var(--kx-text-muted)]">{t(locale, "aetherTrueAmoled")}</span>
+                  <input
+                    type="checkbox"
+                    checked={trueAmoled}
+                    onChange={(e) =>
+                      void saveSettings({
+                        ...settings,
+                        ui: {
+                          ...settings.ui,
+                          darkTheme: e.target.checked ? true : settings.ui.darkTheme,
+                          trueAmoledOverride: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                </label>
+              </div>
+              <p className="text-[11.5px] text-[var(--kx-text-muted)]">{t(locale, "aetherTrueAmoledDesc")}</p>
+
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <div className="font-medium text-[var(--kx-text)]">{t(locale, "aetherGlassMode")}</div>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        { id: "LIQUID", label: t(locale, "aetherGlassLiquid") },
+                        { id: "FROSTED", label: t(locale, "aetherGlassFrosted") },
+                        { id: "OFF", label: t(locale, "aetherGlassOff") },
+                      ] as const
+                    ).map((g) => (
+                      <button
+                        key={g.id}
+                        onClick={() => void saveSettings({ ...settings, ui: { ...settings.ui, glassMode: g.id } })}
+                        className={`flex-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                          glassMode === g.id
+                            ? "border-[var(--kx-primary)] bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
+                            : "border-[var(--kx-hairline)] bg-white/[0.03] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                        }`}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-medium text-[var(--kx-text)]">{t(locale, "aetherProgressStyle")}</div>
+                  <div className="flex gap-1.5">
+                    {(
+                      [
+                        { id: "WAVY", label: t(locale, "aetherProgressWavy") },
+                        { id: "PILL", label: t(locale, "aetherProgressPill") },
+                        { id: "LINE", label: t(locale, "aetherProgressLine") },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        onClick={() => void saveSettings({ ...settings, ui: { ...settings.ui, progressBarStyle: p.id } })}
+                        className={`flex-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                          progressStyle === p.id
+                            ? "border-[var(--kx-primary)] bg-[var(--kx-primary-container)] text-[var(--kx-primary)]"
+                            : "border-[var(--kx-hairline)] bg-white/[0.03] text-[var(--kx-text-muted)] hover:text-[var(--kx-text)]"
+                        }`}
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 rounded-xl border border-[var(--kx-hairline)] bg-black/35 p-3">
+                <div className="text-[11px] text-[var(--kx-text-muted)]">{t(locale, "aetherProgressPreview")}</div>
+                <AetherProgressBar progress={null} styleMode={progressStyle} height={11} label="Preview" />
+              </div>
+            </div>
+
             {/* Interface Scaling / Zoom */}
             <div className="rounded-xl border border-[var(--kx-hairline)] bg-white/[0.02] p-4">
               <div className="mb-1 flex items-center justify-between">
@@ -369,11 +630,18 @@ export const SettingsView: React.FC = () => {
                   onChange={(e) =>
                     void saveSettings({
                       ...settings,
-                      tools: { ...settings.tools, access: { ...settings.tools.access, defaultShell: e.target.value as "pwsh" | "powershell" | "cmd" | "bash" | "wsl" } },
+                      tools: {
+                        ...settings.tools,
+                        access: {
+                          ...settings.tools.access,
+                          defaultShell: e.target.value as "linux" | "pwsh" | "powershell" | "cmd" | "bash" | "wsl",
+                        },
+                      },
                     })
                   }
                   className="rounded border border-[var(--kx-hairline)] bg-black/50 px-2 py-1"
                 >
+                  <option value="linux" className="bg-[#111]">Linux (Alpine WSL2)</option>
                   <option value="pwsh" className="bg-[#111]">PowerShell 7 / pwsh</option>
                   <option value="powershell" className="bg-[#111]">Windows PowerShell</option>
                   <option value="cmd" className="bg-[#111]">CMD</option>
@@ -482,7 +750,7 @@ export const SettingsView: React.FC = () => {
             <div className="flex items-center gap-3">
               <img src="./assets/invoker-icon.png" alt="KX3" className="h-12 w-12" />
               <div>
-                <h2 className="text-base font-bold">InvokerKX3 Desktop Workstation v7.0.0</h2>
+                <h2 className="text-base font-bold">InvokerKX3 Desktop Workstation v10.0.0</h2>
                 <p className="text-[var(--kx-text-muted)]">Open-source GPL v3 · Electron + Chromium + Monaco + ConPTY + SQLite WAL + Dota 2 HUD</p>
               </div>
             </div>

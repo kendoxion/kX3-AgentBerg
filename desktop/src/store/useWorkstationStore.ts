@@ -20,11 +20,11 @@ import type {
   StreamDraftUpdate,
   SubagentRun,
 } from "@shared/types/harness";
-import type { AppSettings, EngineMode, ModelDescriptor } from "@shared/types/settings";
+import { type AppSettings, type EngineMode, type ModelDescriptor, shouldAutoOpenSetupWizard } from "@shared/types/settings";
 import type { PermissionMode, ScheduledTask, SideChatMessage, ViewDensityMode } from "@shared/types/claudeCode";
 import type { GoalState } from "@shared/domain/goalJudge";
 
-export type MainViewId = "chat" | "heroes" | "servers" | "files" | "skills_mcp" | "memory" | "hooks" | "scheduled" | "settings";
+export type MainViewId = "chat" | "local_ai" | "multitool" | "telegram" | "heroes" | "servers" | "files" | "skills_mcp" | "memory" | "hooks" | "scheduled" | "settings";
 export type WorkbenchTabId = "lineage_overview" | "editor_diff" | "browser_artifacts" | "terminal" | "project_plan" | "media_studio" | "hero_hud";
 export type ChatListFilter = "active" | "archived" | "trashed" | "incognito";
 
@@ -107,6 +107,7 @@ interface WorkstationState {
   commandPaletteOpen: boolean;
   quickSummonOpen: boolean;
   dotaProfileOpen: boolean;
+  setupWizardOpen: boolean;
   pendingDeepLink: string | null;
   toast: string | null;
   lastUndoAction: UndoAction | null;
@@ -156,6 +157,7 @@ interface WorkstationState {
   setCommandPaletteOpen: (open: boolean) => void;
   setQuickSummonOpen: (open: boolean) => void;
   setDotaProfileOpen: (open: boolean) => void;
+  setSetupWizardOpen: (open: boolean) => void;
   setFindInChatOpen: (open: boolean) => void;
   setGoalModalOpen: (open: boolean) => void;
   setDoctorReport: (report: WorkstationState["doctorReport"]) => void;
@@ -328,6 +330,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
   commandPaletteOpen: false,
   quickSummonOpen: false,
   dotaProfileOpen: false,
+  setupWizardOpen: false,
   pendingDeepLink: null,
   toast: null,
   lastUndoAction: null,
@@ -335,7 +338,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
   heroSignatureBuff: false,
 
   bootstrap: async () => {
-    const [settings, folders, chats, skills, mcpStates, memories, reminders, scheduledTasks] = await Promise.all([
+    const [settings, folders, chats, skills, mcpStates, memories, reminders, scheduledTasks, localState] = await Promise.all([
       window.kx3.settings.get(),
       window.kx3.chats.listFolders(),
       window.kx3.chats.listChats(),
@@ -344,7 +347,10 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
       window.kx3.memory.list(),
       window.kx3.memory.listReminders(),
       window.kx3.claude.listScheduledTasks(),
+      window.kx3.local?.getState().catch(() => null) ?? Promise.resolve(null),
     ]);
+
+    const autoOpenWizard = shouldAutoOpenSetupWizard(settings, localState?.models.length ?? 0);
 
     set({
       ready: true,
@@ -356,6 +362,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
       memories,
       reminders,
       scheduledTasks,
+      setupWizardOpen: autoOpenWizard,
       activeFolderId: folders[0]?.id ?? null,
     });
 
@@ -366,9 +373,9 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
     if (settings.activeSelection?.providerId) {
       void get().loadModelsForProvider(settings.activeSelection.providerId);
     }
-    // Preload configured BYOK providers so favorites & model picker are ready instantly
+    // Preload configured BYOK & Local GGUF providers so favorites & model picker are ready instantly
     for (const p of settings.providers) {
-      if (p.id !== settings.activeSelection?.providerId && p.apiKey.trim()) {
+      if (p.id !== settings.activeSelection?.providerId && (p.apiKey.trim() || p.format === "LOCAL_GGUF")) {
         void get().loadModelsForProvider(p.id);
       }
     }
@@ -609,6 +616,7 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
   setCommandPaletteOpen: (commandPaletteOpen) => set({ commandPaletteOpen }),
   setQuickSummonOpen: (quickSummonOpen) => set({ quickSummonOpen }),
   setDotaProfileOpen: (dotaProfileOpen) => set({ dotaProfileOpen }),
+  setSetupWizardOpen: (setupWizardOpen) => set({ setupWizardOpen }),
   setFindInChatOpen: (findInChatOpen) => set({ findInChatOpen }),
   setGoalModalOpen: (goalModalOpen) => set({ goalModalOpen }),
   setDoctorReport: (doctorReport) => set({ doctorReport }),

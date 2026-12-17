@@ -1,5 +1,6 @@
 import type { CompletionEvent } from "../../shared/types/harness";
-import type { ProviderProfile } from "../../shared/types/settings";
+import { LOCAL_PROVIDER_ID, type ProviderProfile } from "../../shared/types/settings";
+import type { LocalLlamaEngine } from "../local/localLlamaEngine";
 import { HttpPool, TIMEOUT_PROBE_MS, TIMEOUT_STREAM_MS } from "./httpPool";
 import type { ModelQuirks, ModelQuirksStore } from "./modelQuirksStore";
 import {
@@ -102,6 +103,7 @@ export class CompletionClient {
   constructor(
     private readonly http: HttpPool,
     private readonly quirks?: ModelQuirksStore,
+    private readonly localEngine?: LocalLlamaEngine,
   ) {}
 
   private buildRequest(
@@ -196,6 +198,14 @@ export class CompletionClient {
     opts: WireRequestOptions,
     signal?: AbortSignal,
   ): AsyncGenerator<CompletionEvent> {
+    if (provider.format === "LOCAL_GGUF" || provider.id === LOCAL_PROVIDER_ID) {
+      if (!this.localEngine) {
+        throw new Error("Local offline llama.cpp engine is not initialized.");
+      }
+      yield* this.localEngine.stream(opts, signal);
+      return;
+    }
+
     const saved = this.quirks?.getOptional(provider.id, opts.model);
     const state = {
       omitStreamOptions: saved ? !saved.supportsStreamOptions : Boolean(opts.omitStreamOptions),

@@ -273,7 +273,7 @@ describe("Part 1 — Prompt Cache Stability, Hash-Anchored Edits, Parallel Subag
       expect(healthRes.status).toBe(200);
       const health = (await healthRes.json()) as { ok: boolean; version: string };
       expect(health.ok).toBe(true);
-      expect(health.version).toBe("7.0.0");
+      expect(health.version).toBe("10.0.0");
 
       const createRes = await fetch(`http://127.0.0.1:${port}/v1/chats`, {
         method: "POST",

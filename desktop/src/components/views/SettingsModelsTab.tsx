@@ -1,9 +1,10 @@
 import React, { useState } from "react";
 import { CheckCircle2, Cpu, Download, KeyRound, Plus, Sliders, Sparkles, Star, Trash2, Upload, Wrench } from "lucide-react";
-import { API_FORMAT_DEFAULTS, type ApiFormat, type PromptProfileMode, type ProviderProfile } from "@shared/types/settings";
+import { API_FORMAT_DEFAULTS, type ApiFormat, LOCAL_PROVIDER_ID, type PromptProfileMode, type ProviderProfile } from "@shared/types/settings";
+import { t } from "@/i18n/dict";
 import { useWorkstationStore } from "@/store/useWorkstationStore";
 
-const CHAT_FORMATS: ApiFormat[] = ["OPENAI", "OPENAI_RESPONSES", "ANTHROPIC", "GEMINI", "DEEPSEEK", "PERPLEXITY"];
+const CHAT_FORMATS: ApiFormat[] = ["OPENAI", "OPENAI_RESPONSES", "ANTHROPIC", "GEMINI", "DEEPSEEK", "PERPLEXITY", "LOCAL_GGUF"];
 
 const QUICK_PROVIDER_PRESETS: Array<{ name: string; baseUrl: string; format: ApiFormat; tag: string }> = [
   { name: "Venice AI (Uncensored)", baseUrl: "https://api.venice.ai/api/v1", format: "OPENAI", tag: "Uncensored" },
@@ -20,6 +21,7 @@ export const SettingsModelsTab: React.FC = () => {
   const saveSettings = useWorkstationStore((s) => s.saveSettings);
   const loadModelsForProvider = useWorkstationStore((s) => s.loadModelsForProvider);
   const toggleFavoriteModel = useWorkstationStore((s) => s.toggleFavoriteModel);
+  const navigate = useWorkstationStore((s) => s.navigate);
   const showToast = useWorkstationStore((s) => s.showToast);
 
   const [localServers, setLocalServers] = useState<Array<{ name: string; baseUrl: string; models: string[] }>>([]);
@@ -29,6 +31,7 @@ export const SettingsModelsTab: React.FC = () => {
   const [oauthCode, setOauthCode] = useState<{ userCode: string; verificationUrl: string } | null>(null);
 
   if (!settings) return null;
+  const locale = settings.ui.locale;
 
   const updateProvider = (id: string, patch: Partial<ProviderProfile>) => {
     void saveSettings({
@@ -136,6 +139,24 @@ export const SettingsModelsTab: React.FC = () => {
 
   return (
     <div className="max-w-[920px] space-y-5 text-xs">
+      {/* Native Local Offline AI Hub Banner (llama.cpp + Hugging Face GGUF) */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--kx-primary)]/35 bg-[var(--kx-primary-container)]/25 p-3.5">
+        <div className="flex items-center gap-2.5">
+          <Cpu size={16} className="shrink-0 text-[var(--kx-primary)]" />
+          <div>
+            <div className="font-semibold text-[var(--kx-text)]">{t(locale, "localAiTitle")}</div>
+            <div className="mt-0.5 text-[11px] text-[var(--kx-text-muted)]">{t(locale, "localAiSubtitle")}</div>
+          </div>
+        </div>
+        <button
+          onClick={() => void navigate("local_ai")}
+          className="rounded-lg px-3 py-1.5 text-xs font-semibold transition hover:brightness-110"
+          style={{ background: "var(--kx-primary)", color: "var(--kx-on-primary)" }}
+        >
+          {t(locale, "localAi")} →
+        </button>
+      </div>
+
       {/* Quick Provider Presets (Open-Weight / Uncensored / Ultra-Fast) */}
       <div className="rounded-xl border border-[var(--kx-hairline)] bg-white/[0.02] p-3.5">
         <div className="mb-2 flex items-center justify-between">
@@ -483,21 +504,33 @@ export const SettingsModelsTab: React.FC = () => {
               </div>
             </div>
 
-            <div className="grid gap-2 sm:grid-cols-2">
-              <input
-                value={p.baseUrl}
-                onChange={(e) => updateProvider(p.id, { baseUrl: e.target.value })}
-                placeholder="Base URL"
-                className="rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-3 py-1.5 font-mono outline-none"
-              />
-              <input
-                type="password"
-                value={p.apiKey}
-                onChange={(e) => updateProvider(p.id, { apiKey: e.target.value })}
-                placeholder="API Key (encrypted via Windows DPAPI)"
-                className="rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-3 py-1.5 font-mono outline-none"
-              />
-            </div>
+            {p.format === "LOCAL_GGUF" || p.id === LOCAL_PROVIDER_ID ? (
+              <div className="flex items-center justify-between rounded-lg border border-[var(--kx-hairline)] bg-black/30 px-3 py-2 text-[11px] text-[var(--kx-text-muted)]">
+                <span>Managed local llama.cpp GGUF runtime (no API key required)</span>
+                <button
+                  onClick={() => void navigate("local_ai")}
+                  className="font-medium text-[var(--kx-primary)] hover:underline"
+                >
+                  {t(locale, "localAi")} →
+                </button>
+              </div>
+            ) : (
+              <div className="grid gap-2 sm:grid-cols-2">
+                <input
+                  value={p.baseUrl}
+                  onChange={(e) => updateProvider(p.id, { baseUrl: e.target.value })}
+                  placeholder="Base URL"
+                  className="rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-3 py-1.5 font-mono outline-none"
+                />
+                <input
+                  type="password"
+                  value={p.apiKey}
+                  onChange={(e) => updateProvider(p.id, { apiKey: e.target.value })}
+                  placeholder="API Key (encrypted via Windows DPAPI)"
+                  className="rounded-lg border border-[var(--kx-hairline)] bg-black/40 px-3 py-1.5 font-mono outline-none"
+                />
+              </div>
+            )}
           </div>
         ))}
       </div>
