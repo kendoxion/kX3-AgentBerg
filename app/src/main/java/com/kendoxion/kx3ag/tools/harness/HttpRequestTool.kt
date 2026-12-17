@@ -4,6 +4,7 @@ import com.kendoxion.kx3ag.data.settings.ToolPermission
 import com.kendoxion.kx3ag.data.settings.ToolSettings
 import com.kendoxion.kx3ag.llm.ToolSpec
 import com.kendoxion.kx3ag.net.HttpClientProvider
+import com.kendoxion.kx3ag.tools.SecretRedactor
 import com.kendoxion.kx3ag.tools.Tool
 import com.kendoxion.kx3ag.tools.ToolArgumentException
 import com.kendoxion.kx3ag.tools.ToolOutcome
@@ -28,7 +29,10 @@ import java.io.IOException
  * Autonomous harness HTTP / REST client tool (GitHub API, webhooks, backend diagnostics).
  * Guarded by ToolPermission.ASK by default and blocks cloud metadata endpoints.
  */
-class HttpRequestTool(private val httpClients: HttpClientProvider) : Tool {
+class HttpRequestTool(
+    private val httpClients: HttpClientProvider,
+    private val isRedactionEnabled: suspend () -> Boolean = { true },
+) : Tool {
     override val defaultPermission = ToolPermission.ASK
 
     override val spec = ToolSpec(
@@ -120,7 +124,8 @@ class HttpRequestTool(private val httpClients: HttpClientProvider) : Tool {
                         append("\n(empty body)")
                     }
                 }
-                if (response.isSuccessful) ToolOutcome(summary) else ToolOutcome.error(summary)
+                val safeSummary = SecretRedactor.redact(summary, isRedactionEnabled())
+                if (response.isSuccessful) ToolOutcome(safeSummary) else ToolOutcome.error(safeSummary)
             }
         } catch (e: IOException) {
             ToolOutcome.error("HTTP request failed: ${e.message ?: e::class.simpleName}")

@@ -3,7 +3,13 @@ package com.kendoxion.kx3ag.prompt
 import com.kendoxion.kx3ag.data.db.MemoryEntity
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AgentTalents
+import com.kendoxion.kx3ag.data.settings.CavemanLevel
+import com.kendoxion.kx3ag.data.settings.ChatExecutionMode
 import com.kendoxion.kx3ag.skills.Skill
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
@@ -21,6 +27,8 @@ class SystemPromptRenderer(
         skills: List<Skill> = emptyList(),
         layer: String? = null,
         profileLevel: Int = 1,
+        executionMode: ChatExecutionMode = ChatExecutionMode.CHAT,
+        cavemanLevel: CavemanLevel = CavemanLevel.OFF,
     ): String {
         val values = variables(agent)
         val prompt = PLACEHOLDER.replace(agent.systemPromptTemplate) { match ->
@@ -46,6 +54,13 @@ class SystemPromptRenderer(
             if (accessNotes.isNotEmpty()) {
                 append("\n\n").append(ACCESS_HEADER)
                 accessNotes.forEach { append("\n- ").append(it) }
+            }
+            // Appended at the very tail to preserve prompt-cache prefix stability across mode/verbosity toggles
+            ExecutionModeDirectives.executionModeDirective(executionMode)?.let {
+                append("\n\n").append(it)
+            }
+            ExecutionModeDirectives.cavemanDirective(cavemanLevel)?.let {
+                append("\n\n").append(it)
             }
         }
     }
@@ -106,4 +121,105 @@ class SystemPromptRenderer(
         val PLACEHOLDER = Regex("""\{([a-z_]+)\}""")
         val TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm")
     }
+}
+
+/**
+ * Tail-injected prompt directives for Execution Mode (`CHAT` / `CODE` / `PLAN`) and Caveman concise mode,
+ * plus the deterministic read-only tool gate enforced during `PLAN` mode.
+ */
+object ExecutionModeDirectives {
+    private val json = Json { ignoreUnknownKeys = true }
+
+    private val ALWAYS_BLOCKED_IN_PLAN = setOf(
+        "write_file",
+        "edit_file",
+        "run_python",
+        "create_skill",
+        "phone_action",
+        "phone_handoff",
+        "memory_save",
+        "memory_update",
+        "memory_delete",
+        "set_reminder",
+        "cancel_reminder",
+        "set_alarm",
+        "set_timer",
+        "export_chat",
+    )
+
+    private val READ_ONLY_CMD_HEADS = setOf(
+        "ls", "pwd", "cat", "head", "tail", "find", "grep", "egrep", "fgrep", "rg",
+        "wc", "stat", "file", "which", "echo", "env", "id", "df", "du", "uname", "tree", "dirname", "basename",
+    )
+
+    private val READ_ONLY_GIT_SUBS = setOf(
+        "status", "log", "diff", "branch", "show", "rev-parse", "ls-files", "describe", "tag",
+    )
+
+    private val SHELL_MUTATION_PATTERNS = Regex(
+        """(>>?|<<|\|\s*tee\b|\brm\b|\bmv\b|\bcp\b|\bchmod\b|\bchown\b|\bmkdir\b|\btouch\b|\btruncate\b|\bsed\s+-i|\bdd\b|\bapt\b|\bapk\s+add|\bpip\s+install|\bnpm\s+install|\bgit\s+(?:add|commit|push|pull|reset|checkout|switch|merge|rebase|apply|stash|clean)\b)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    fun executionModeDirective(mode: ChatExecutionMode): String? = when (mode) {
+        ChatExecutionMode.CHAT -> null
+        ChatExecutionMode.CODE ->
+            "Execution mode: CODE. Focus on concrete engineering changes, inspect files before editing, verify with tools/tests, and report exact paths and results."
+        ChatExecutionMode.PLAN ->
+            "Execution mode: PLAN (read-only). Mutating tools (write_file, edit_file, mutating shell commands, run_python) are disabled until the user approves. " +
+                "Inspect the workspace using read-only tools only, then present a crisp step-by-step implementation plan listing affected files, risks, and verification steps."
+    }
+
+    fun cavemanDirective(level: CavemanLevel): String? = when (level) {
+        CavemanLevel.OFF -> null
+        CavemanLevel.LITE ->
+            "Response verbosity: CAVEMAN LITE. Be direct and compact: drop greetings, filler, and hedging; keep complete sentences and every technical fact, file path, and code block intact."
+        CavemanLevel.FULL ->
+            "Response verbosity: CAVEMAN FULL. Terse telegraphic technical style: answer first, cut articles/filler/pleasantries, use tight bullets, keep 100% of code, paths, commands, and exact technical details."
+        CavemanLevel.ULTRA ->
+            "Response verbosity: CAVEMAN ULTRA. Extreme token compression: fragments, arrows (A -> B), compact tables/lists only; zero prose fluff; preserve exact code, errors, paths, and numbers."
+    }
+
+    fun isToolBlockedInPlanMode(toolName: String, argumentsJson: String = ""): Boolean {
+        if (toolName in ALWAYS_BLOCKED_IN_PLAN) return true
+        if (toolName == "run_command") {
+            val command = extractCommand(argumentsJson) ?: return true
+            return !isReadOnlyShellCommand(command)
+        }
+        return false
+    }
+
+    fun isReadOnlyShellCommand(command: String): Boolean {
+        val trimmed = command.trim()
+        if (trimmed.isEmpty()) return false
+        if (SHELL_MUTATION_PATTERNS.containsMatchIn(trimmed)) return false
+        if (trimmed.contains(";") || trimmed.contains("&&") || trimmed.contains("||") || trimmed.contains("`") || trimmed.contains("$(")) {
+            val segments = trimmed.split(Regex("""\s*(?:&&|\|\||;)\s*""")).map(String::trim).filter(String::isNotEmpty)
+            if (segments.isEmpty()) return false
+            return segments.all(::isSingleReadOnlySegment)
+        }
+        return isSingleReadOnlySegment(trimmed)
+    }
+
+    private fun isSingleReadOnlySegment(segment: String): Boolean {
+        val pipeParts = segment.split('|').map(String::trim).filter(String::isNotEmpty)
+        if (pipeParts.isEmpty()) return false
+        return pipeParts.all { part ->
+            val tokens = part.split(Regex("""\s+""")).filter(String::isNotEmpty)
+            val head = tokens.firstOrNull()?.substringAfterLast('/')?.lowercase() ?: return@all false
+            when (head) {
+                "git" -> {
+                    val sub = tokens.drop(1).firstOrNull { !it.startsWith("-") }?.lowercase()
+                    sub != null && sub in READ_ONLY_GIT_SUBS
+                }
+                "sort", "uniq", "cut", "awk", "sed", "tr" -> !part.contains("-i")
+                else -> head in READ_ONLY_CMD_HEADS
+            }
+        }
+    }
+
+    private fun extractCommand(argumentsJson: String): String? = runCatching {
+        val obj = json.parseToJsonElement(argumentsJson.ifBlank { "{}" }) as? JsonObject ?: return null
+        (obj["command"] as? JsonPrimitive)?.contentOrNull
+    }.getOrNull()
 }

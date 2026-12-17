@@ -6,6 +6,7 @@ import com.kendoxion.kx3ag.llm.ToolSpec
 import com.kendoxion.kx3ag.system.control.ScriptPhone
 import com.kendoxion.kx3ag.system.python.PythonRuntime
 import com.kendoxion.kx3ag.tools.ContextualTool
+import com.kendoxion.kx3ag.tools.SecretRedactor
 import com.kendoxion.kx3ag.tools.ToolContext
 import com.kendoxion.kx3ag.tools.ToolOutcome
 import com.kendoxion.kx3ag.tools.integerProperty
@@ -22,6 +23,7 @@ class RunPythonTool(
     private val python: PythonRuntime,
     private val workspace: File,
     private val phone: ScriptPhone,
+    private val isRedactionEnabled: suspend () -> Boolean = { true },
 ) : ContextualTool {
     override val defaultPermission = ToolPermission.ASK
 
@@ -50,7 +52,8 @@ class RunPythonTool(
             if (it.length > MAX_OUTPUT_CHARS) it.take(MAX_OUTPUT_CHARS) + "\n…[output truncated at $MAX_OUTPUT_CHARS characters]" else it
         }
         val text = if (result.timedOut) "$output\nStopped after $timeoutSeconds s" else output
-        return ToolOutcome(text, isError = result.failed || result.timedOut)
+        val safeText = SecretRedactor.redact(text, isRedactionEnabled())
+        return ToolOutcome(safeText, isError = result.failed || result.timedOut)
     }
 
     companion object {

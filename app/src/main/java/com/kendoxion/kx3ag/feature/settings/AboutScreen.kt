@@ -24,6 +24,9 @@ import androidx.compose.material3.SegmentedListItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
@@ -42,6 +45,7 @@ import com.composables.icons.materialsymbols.rounded.Code
 import com.composables.icons.materialsymbols.rounded.Gavel
 import com.composables.icons.materialsymbols.rounded.Open_in_new
 import com.composables.icons.materialsymbols.rounded.Package_2
+import com.composables.icons.materialsymbols.rounded.Storage
 import com.composables.icons.materialsymbols.rounded.System_update
 import com.kendoxion.kx3ag.BuildConfig
 import com.kendoxion.kx3ag.R
@@ -57,13 +61,18 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
     val viewModel = appViewModel { AboutViewModel(it.updates) }
     val check by viewModel.check.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    var showingBackup by rememberSaveable { mutableStateOf(false) }
     val updateUrl = ((check as? UpdateCheck.Done)?.status as? UpdateStatus.Available)?.let { it.apkUrl ?: it.pageUrl }
     val links = listOf(
         AboutLink(MaterialSymbols.Rounded.Code, R.string.about_source, R.string.about_source_summary, UpdateChecker.REPOSITORY_URL),
         AboutLink(MaterialSymbols.Rounded.Gavel, R.string.about_license, R.string.about_license_summary, "${UpdateChecker.REPOSITORY_URL}/blob/main/LICENSE"),
         AboutLink(MaterialSymbols.Rounded.Package_2, R.string.about_third_party, R.string.about_third_party_summary, "${UpdateChecker.REPOSITORY_URL}/blob/main/THIRD_PARTY.md"),
     )
-    val total = links.size + 1
+    val total = links.size + 2
+
+    if (showingBackup) {
+        BackupRestoreSheet(onDismiss = { showingBackup = false })
+    }
 
     SettingsScaffold(stringResource(R.string.settings_about), onBack) { padding ->
         Column(
@@ -72,8 +81,20 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
         ) {
             AppIdentity(onSecret, Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 24.dp))
             SegmentedListItem(
-                onClick = { if (updateUrl != null) context.openUrl(updateUrl) else viewModel.checkForUpdates() },
+                onClick = { showingBackup = true },
                 shapes = ListItemDefaults.segmentedShapes(0, total),
+                colors = groupedListColors(),
+                leadingContent = { ShapeBadge(MaterialSymbols.Rounded.Storage) },
+                supportingContent = { Text(stringResource(R.string.backup_sheet_subtitle)) },
+            ) {
+                Text(
+                    stringResource(R.string.backup_sheet_title),
+                    style = MaterialTheme.typography.titleMediumEmphasized,
+                )
+            }
+            SegmentedListItem(
+                onClick = { if (updateUrl != null) context.openUrl(updateUrl) else viewModel.checkForUpdates() },
+                shapes = ListItemDefaults.segmentedShapes(1, total),
                 colors = groupedListColors(),
                 leadingContent = { ShapeBadge(MaterialSymbols.Rounded.System_update) },
                 supportingContent = { Text(updateSummary(check)) },
@@ -91,7 +112,7 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
             links.forEachIndexed { index, link ->
                 SegmentedListItem(
                     onClick = { context.openUrl(link.url) },
-                    shapes = ListItemDefaults.segmentedShapes(index + 1, total),
+                    shapes = ListItemDefaults.segmentedShapes(index + 2, total),
                     colors = groupedListColors(),
                     leadingContent = { ShapeBadge(link.icon) },
                     supportingContent = { Text(stringResource(link.summary)) },

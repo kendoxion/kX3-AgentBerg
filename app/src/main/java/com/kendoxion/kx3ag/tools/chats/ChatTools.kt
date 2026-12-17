@@ -9,6 +9,7 @@ import com.kendoxion.kx3ag.data.settings.ToolSettings
 import com.kendoxion.kx3ag.llm.ToolSpec
 import com.kendoxion.kx3ag.system.files.DeviceFiles
 import com.kendoxion.kx3ag.tools.ContextualTool
+import com.kendoxion.kx3ag.tools.SecretRedactor
 import com.kendoxion.kx3ag.tools.ToolArgumentException
 import com.kendoxion.kx3ag.tools.ToolContext
 import com.kendoxion.kx3ag.tools.ToolOutcome
@@ -98,7 +99,11 @@ class ReadChatTool(private val chats: ChatRepository) : ContextualTool {
     }
 }
 
-class ExportChatTool(private val chats: ChatRepository, private val files: DeviceFiles) : ContextualTool {
+class ExportChatTool(
+    private val chats: ChatRepository,
+    private val files: DeviceFiles,
+    private val isRedactionEnabled: suspend () -> Boolean = { true },
+) : ContextualTool {
     override val spec = ToolSpec(
         name = NAME,
         description = "Saves a whole chat as a Markdown file on the phone. Without chat_id it saves the current chat. " +
@@ -115,7 +120,7 @@ class ExportChatTool(private val chats: ChatRepository, private val files: Devic
         val chatId = arguments.optionalString("chat_id") ?: context.chatId
         val chat = chats.chat(chatId) ?: return ToolOutcome.error("No chat with this id, call ${ListChatsTool.NAME} first")
         val target = files.resolve(arguments.optionalString("path") ?: "${fileNameOf(chat.title)}.md")
-        val markdown = ChatTranscript.markdown(chat.title, chats.history(chat.id))
+        val markdown = SecretRedactor.redact(ChatTranscript.markdown(chat.title, chats.history(chat.id)), isRedactionEnabled())
         files.write(target, settings.access.files, markdown.toByteArray(), append = false)
         return ToolOutcome("Saved \"${chat.title}\" to ${target.path}. Offer to show it with send_files if the user wants the file.")
     }

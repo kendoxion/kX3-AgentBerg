@@ -15,6 +15,7 @@ import com.kendoxion.kx3ag.data.settings.HeaderEntry
 import com.kendoxion.kx3ag.data.settings.ProviderProfile
 import com.kendoxion.kx3ag.data.settings.SettingsRepository
 import com.kendoxion.kx3ag.data.models.ModelCatalog
+import com.kendoxion.kx3ag.llm.ModelCatalogClient
 import com.kendoxion.kx3ag.ui.text.UiText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +28,7 @@ data class ProviderForm(
     val name: String = "",
     val baseUrl: String = "",
     val apiKey: String = "",
+    val extraApiKeys: List<String> = emptyList(),
     val headers: List<HeaderEntry> = emptyList(),
     val format: ApiFormat = ApiFormat.OPENAI,
     val chatGptAuth: ChatGptAuth? = null,
@@ -61,6 +63,7 @@ data class ProviderForm(
         name = name.trim(),
         baseUrl = baseUrl.trim(),
         apiKey = apiKey.trim(),
+        extraApiKeys = extraApiKeys.map(String::trim).filter(String::isNotEmpty).distinct().take(ProviderProfile.MAX_API_KEYS - 1),
         extraHeaders = headers.filter { it.name.isNotBlank() },
         format = format,
         chatGptAuth = if (authChanged) chatGptAuth else storedAuth,
@@ -78,16 +81,27 @@ sealed interface SignInState {
     data class Failed(val reason: String) : SignInState
 }
 
+sealed interface KeyTestState {
+    data object Idle : KeyTestState
+    data object Testing : KeyTestState
+    data class Success(val modelCount: Int, val latencyMs: Long) : KeyTestState
+    data class Failed(val reason: String) : KeyTestState
+}
+
 class ProviderEditorViewModel(
     private val providerId: String?,
     private val settings: SettingsRepository,
     private val catalog: ModelCatalog,
     private val appScope: CoroutineScope,
     private val chatGptAuth: ChatGptAuthClient,
+    private val catalogClient: ModelCatalogClient? = null,
 ) : ViewModel() {
     private val _signIn = MutableStateFlow<SignInState>(SignInState.Idle)
     val signIn: StateFlow<SignInState> = _signIn.asStateFlow()
+    private val _keyTest = MutableStateFlow<KeyTestState>(KeyTestState.Idle)
+    val keyTest: StateFlow<KeyTestState> = _keyTest.asStateFlow()
     private var signInJob: Job? = null
+    private var testJob: Job? = null
 
     private val draft = FormDraft<ProviderForm>(viewModelScope)
     val form: StateFlow<ProviderForm?> = draft.value
@@ -106,7 +120,8 @@ class ProviderEditorViewModel(
                     name = existing.name,
                     baseUrl = existing.baseUrl,
                     apiKey = existing.apiKey,
-                    headers = existing.extraHeaders,
+                    extraApiKeys = existing.extraApiKeys,
+                    headers = existing.mergedHeaders(),
                     format = existing.format,
                     chatGptAuth = existing.chatGptAuth,
                     subscription = existing.chatGptAuth != null,
@@ -115,7 +130,31 @@ class ProviderEditorViewModel(
         }
     }
 
-    fun edit(transform: (ProviderForm) -> ProviderForm) = draft.edit(transform)
+    fun edit(transform: (ProviderForm) -> ProviderForm) {
+        draft.edit(transform)
+        _keyTest.value = KeyTestState.Idle
+    }
+
+    fun testKey() {
+        val current = draft.current ?: return
+        val client = catalogClient ?: return
+        if (current.baseUrl.isBlank() || current.baseUrlError != null) return
+        testJob?.cancel()
+        testJob = viewModelScope.launch {
+            _keyTest.value = KeyTestState.Testing
+            val started = System.currentTimeMillis()
+            val storedAuth = settings.current().provider(current.id)?.chatGptAuth
+            val profile = current.toProfile(storedAuth)
+            runCatching { client.listModelInfo(profile, withDetails = false) }
+                .onSuccess { models ->
+                    val elapsed = (System.currentTimeMillis() - started).coerceAtLeast(1L)
+                    _keyTest.value = KeyTestState.Success(models.size, elapsed)
+                }
+                .onFailure { err ->
+                    _keyTest.value = KeyTestState.Failed(err.message ?: err.javaClass.simpleName)
+                }
+        }
+    }
 
     fun startSignIn() {
         signInJob?.cancel()

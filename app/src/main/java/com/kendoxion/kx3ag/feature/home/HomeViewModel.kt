@@ -195,10 +195,11 @@ class HomeViewModel(
         selection.update { emptySet() }
         viewModelScope.launch {
             runCatching {
+                val redact = settings.current().network.secretRedactionEnabled
                 withContext(Dispatchers.IO) {
                     directory.deleteRecursively()
                     directory.mkdirs()
-                    File(directory, name).also { file -> file.outputStream().use { chats.exportTo(chatIds, it) } }
+                    File(directory, name).also { file -> file.outputStream().use { chats.exportTo(chatIds, it, redactSecrets = redact) } }
                 }
             }.onSuccess { onReady(ViewableFile(it, name, "application/zip")) }
                 .onFailure { _notices.send(HomeNotice.TransferFailed) }

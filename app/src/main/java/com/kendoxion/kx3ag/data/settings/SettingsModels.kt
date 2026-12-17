@@ -12,7 +12,30 @@ data class ProviderProfile(
     val extraHeaders: List<HeaderEntry> = emptyList(),
     val format: ApiFormat = ApiFormat.OPENAI,
     val chatGptAuth: ChatGptAuth? = null,
-)
+    val extraApiKeys: List<String> = emptyList(),
+    val customHeaders: Map<String, String> = emptyMap(),
+) {
+    fun allApiKeys(): List<String> = (listOf(apiKey) + extraApiKeys)
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinct()
+        .take(MAX_API_KEYS)
+
+    fun withActiveKey(key: String): ProviderProfile = copy(apiKey = key)
+
+    fun mergedHeaders(): List<HeaderEntry> {
+        val fromList = extraHeaders.filter { it.name.isNotBlank() }
+        val existingNames = fromList.map { it.name.trim().lowercase() }.toSet()
+        val fromMap = customHeaders.entries
+            .filter { it.key.isNotBlank() && it.key.trim().lowercase() !in existingNames }
+            .map { HeaderEntry(it.key.trim(), it.value) }
+        return fromList + fromMap
+    }
+
+    companion object {
+        const val MAX_API_KEYS = 10
+    }
+}
 
 @Serializable
 data class HeaderEntry(val name: String, val value: String)
@@ -21,6 +44,7 @@ data class HeaderEntry(val name: String, val value: String)
 data class NetworkSettings(
     val dohEnabled: Boolean = false,
     val dohUrl: String = "",
+    val secretRedactionEnabled: Boolean = true,
 )
 
 data class ModelSelection(val providerId: String, val modelId: String, val reasoningEffort: ReasoningEffort? = null)
@@ -32,6 +56,19 @@ data class RememberedModel(val modelId: String, val reasoningEffort: String? = n
 
     companion object {
         fun of(selection: ModelSelection) = RememberedModel(selection.modelId, selection.reasoningEffort?.wireName)
+    }
+}
+
+@Serializable
+data class FallbackModelEntry(
+    val providerId: String,
+    val modelId: String,
+    val reasoningEffort: String? = null,
+) {
+    fun toSelection(): ModelSelection = ModelSelection(providerId, modelId, reasoningEffort?.let(ReasoningEffort::fromWire))
+
+    companion object {
+        fun of(selection: ModelSelection) = FallbackModelEntry(selection.providerId, selection.modelId, selection.reasoningEffort?.wireName)
     }
 }
 
@@ -50,6 +87,7 @@ data class AppSettings(
     val mode: ModeSettings = ModeSettings(),
     val cloud: CloudBackendSettings = CloudBackendSettings(),
     val profile: ProfileProgress = ProfileProgress(),
+    val fallbackChain: List<ModelSelection> = emptyList(),
 ) {
     fun provider(id: String?): ProviderProfile? = providers.firstOrNull { it.id == id }
 

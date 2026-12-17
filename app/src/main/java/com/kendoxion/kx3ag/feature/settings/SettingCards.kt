@@ -17,12 +17,11 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -43,6 +42,7 @@ import com.kendoxion.kx3ag.ui.components.CheckSwitch
 import com.kendoxion.kx3ag.ui.components.DropdownOption
 import com.kendoxion.kx3ag.ui.haptics.clickHaptics
 import com.kendoxion.kx3ag.ui.haptics.rememberHaptics
+import com.kendoxion.kx3ag.ui.theme.Kx3GlassSurface
 import com.kendoxion.kx3ag.ui.theme.LayoutMotion
 
 @Composable
@@ -69,15 +69,22 @@ internal class CardGroupScope {
 @Composable
 internal fun CardGroup(modifier: Modifier = Modifier, content: CardGroupScope.() -> Unit) {
     val cards = CardGroupScope().apply(content).cards
-    Column(modifier.fillMaxWidth().animateContentSize(LayoutMotion.settle()), verticalArrangement = Arrangement.spacedBy(ListItemDefaults.SegmentedGap)) {
+    Column(
+        modifier.fillMaxWidth().animateContentSize(LayoutMotion.settle()),
+        verticalArrangement = Arrangement.spacedBy(SettingsSegmentGap),
+    ) {
         cards.forEachIndexed { index, (cardKey, card) ->
-            key(cardKey) { card(segmentShape(index, cards.size)) }
+            key(cardKey) {
+                CompositionLocalProvider(LocalSegmentPosition provides SegmentPosition(index, cards.size)) {
+                    card(segmentShape(index, cards.size))
+                }
+            }
         }
     }
 }
 
 @Composable
-internal fun segmentShape(index: Int, count: Int): Shape = ListItemDefaults.segmentedShapes(index, count).shape
+internal fun segmentShape(index: Int, count: Int): Shape = expressiveSegmentShape(index, count)
 
 @Composable
 internal fun SectionCaption(text: String, modifier: Modifier = Modifier) {
@@ -200,7 +207,7 @@ internal fun FormCard(
 
 @Composable
 internal fun FieldsCard(shape: Shape, modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    Surface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
+    Kx3GlassSurface(shape = shape, color = MaterialTheme.colorScheme.surfaceContainer, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(FIELDS_PADDING), verticalArrangement = Arrangement.spacedBy(FIELD_GAP), content = content)
     }
 }

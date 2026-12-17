@@ -10,8 +10,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import com.kendoxion.kx3ag.data.changes.ReplyChanges
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
@@ -43,7 +41,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -72,6 +69,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -96,10 +94,23 @@ import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.assistant.AttachMenuLayer
 import com.kendoxion.kx3ag.assistant.AttachMenuState
 import com.kendoxion.kx3ag.assistant.AttachPage
+import com.kendoxion.kx3ag.conversation.GoalStatus
 import com.kendoxion.kx3ag.data.settings.AttachMenuStyle
+import com.kendoxion.kx3ag.data.settings.CavemanLevel
 import com.kendoxion.kx3ag.data.settings.ChangesStyle
+import com.kendoxion.kx3ag.data.settings.ChatDensity
+import com.kendoxion.kx3ag.data.settings.ChatExecutionMode
 import com.kendoxion.kx3ag.data.settings.ChatHeaderStyle
+import com.kendoxion.kx3ag.data.settings.InterfaceSettings
 import com.kendoxion.kx3ag.data.settings.TypingStyle
+import com.kendoxion.kx3ag.feature.home.DeleteChatsDialog
+import com.kendoxion.kx3ag.feature.home.NameDialog
+import com.kendoxion.kx3ag.ui.files.shareFiles
+import com.kendoxion.kx3ag.ui.theme.Kx3AmbientCanvas
+import com.kendoxion.kx3ag.ui.theme.LocalChatDensity
+import androidx.compose.ui.graphics.Color
+import java.io.File
+import kotlinx.coroutines.flow.map
 import com.kendoxion.kx3ag.conversation.ApprovalDecision
 import com.kendoxion.kx3ag.feature.chat.lightbox.LightboxHost
 import com.kendoxion.kx3ag.data.files.LibraryLocation
@@ -156,6 +167,11 @@ fun ChatScreen(
         viewModel.saveDraft(text)
     }
     var pickingModel by rememberSaveable { mutableStateOf(false) }
+    var pickingBuilderModel by rememberSaveable { mutableStateOf(false) }
+    var showingOptions by rememberSaveable { mutableStateOf(false) }
+    var renamingFromOptions by rememberSaveable { mutableStateOf(false) }
+    var lookingFromOptions by rememberSaveable { mutableStateOf(false) }
+    var deletingFromOptions by rememberSaveable { mutableStateOf(false) }
     var creatingProjectFolder by rememberSaveable { mutableStateOf(false) }
     var reverting by rememberSaveable { mutableStateOf(false) }
     var sendCount by remember { mutableIntStateOf(0) }
@@ -167,6 +183,8 @@ fun ChatScreen(
     val keyboard = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
     val container = (context.applicationContext as App).container
+    val uiSettings by remember(container) { container.settings.settings.map { it.ui } }
+        .collectAsStateWithLifecycle(initialValue = InterfaceSettings())
     val library = container.library
     val forkTitle = stringResource(R.string.chat_fork_title, state.title.asString())
     val typingAttention = remember { TypingAttention() }
@@ -303,9 +321,86 @@ fun ChatScreen(
         )
     }
 
+    if (pickingBuilderModel) {
+        ModelPickerSheet(
+            model = state.planBuilderSelection ?: state.selection,
+            agentId = null,
+            onSelectModel = {
+                viewModel.setPlanBuilderModel(it)
+                pickingBuilderModel = false
+            },
+            onSelectAgent = {},
+            onDismiss = { pickingBuilderModel = false },
+        )
+    }
+
     val contextMeter = state.context
     if (showingContext && contextMeter != null) {
         ContextSheet(contextMeter, load = viewModel::contextBreakdown, onChangeLimit = viewModel::setContextWindow, onDismiss = { showingContext = false })
+    }
+
+    if (showingOptions) {
+        ChatOptionsSheet(
+            state = state,
+            onSelectMode = viewModel::setExecutionMode,
+            onSelectReasoning = viewModel::setReasoningEffort,
+            onSelectCaveman = viewModel::setCavemanLevel,
+            onToggleAutoContinue = viewModel::setAutoContinue,
+            onLaunchGoal = { goalText, maxTurns, verifyCmd, milestones, keepImproving ->
+                sendEntrance.arm()
+                sendCount++
+                viewModel.startGoal(
+                    goal = goalText,
+                    maxTurns = maxTurns,
+                    verifyCommand = verifyCmd,
+                    milestones = milestones,
+                    keepImproving = keepImproving,
+                )
+            },
+            onPickBuilderModel = { pickingBuilderModel = true },
+            onClearBuilderModel = { viewModel.setPlanBuilderModel(null) },
+            onRunDoctor = {
+                sendEntrance.arm()
+                sendCount++
+                viewModel.send("Call the `doctor` tool now and present its full pass/warn/fail diagnostic report clearly.")
+            },
+            onCreateProjectFolder = { creatingProjectFolder = true },
+            onToggleIncognito = { incognito = !incognito }.takeIf { chatId == null && !state.isStarted },
+            onExport = {
+                viewModel.exportChat(File(context.cacheDir, "exports")) { file -> context.shareFiles(listOf(file)) }
+            }.takeIf { state.isStarted && !state.incognito },
+            onFork = {
+                viewModel.forkLatest(forkTitle, onOpenChat)
+            }.takeIf { state.isStarted && !state.incognito && state.messages.any { it is ChatItem.Reply } },
+            onRename = { renamingFromOptions = true }.takeIf { state.isStarted },
+            onLook = { lookingFromOptions = true }.takeIf { state.isStarted },
+            onDelete = { deletingFromOptions = true }.takeIf { state.isStarted },
+            onDismiss = { showingOptions = false },
+        )
+    }
+
+    if (renamingFromOptions) {
+        NameDialog(
+            title = stringResource(R.string.home_rename_title),
+            label = stringResource(R.string.home_chat_name),
+            initial = state.title.asString(),
+            confirmLabel = stringResource(R.string.settings_save),
+            onConfirm = { viewModel.rename(it); renamingFromOptions = false },
+            onDismiss = { renamingFromOptions = false },
+        )
+    }
+    if (lookingFromOptions) {
+        ChatLookSheet(state.look, onChange = viewModel::setLook, onDismiss = { lookingFromOptions = false })
+    }
+    if (deletingFromOptions) {
+        DeleteChatsDialog(
+            count = 1,
+            onConfirm = {
+                deletingFromOptions = false
+                if (state.incognito) onBack() else { viewModel.delete(); onBack() }
+            },
+            onDismiss = { deletingFromOptions = false },
+        )
     }
 
     val referenceNavigation = remember(onOpenChat, onOpenFolder) { ReferenceNavigation(onOpenChat, onOpenFolder) }
@@ -336,9 +431,16 @@ fun ChatScreen(
                             modifier = barModifier,
                             onCreateProjectFolder = { creatingProjectFolder = true },
                             onToggleIncognito = { incognito = !incognito }.takeIf { chatId == null && !state.isStarted },
+                            onOpenOptions = { showingOptions = true },
                         )
                     }
+                    Kx3AmbientCanvas(
+                        modifier = Modifier.fillMaxSize(),
+                        enabled = uiSettings.canvasBackdropEnabled,
+                        seed = uiSettings.canvasSeed,
+                    ) {
                     Scaffold(
+                        containerColor = Color.Transparent,
                         topBar = { if (!compactHeader) topBar(Modifier) },
                         snackbarHost = {
                             SnackbarHost(
@@ -379,6 +481,13 @@ fun ChatScreen(
                                     avatarHandoff = handoff,
                                     sendEntrance = sendEntrance,
                                     onEdit = startEdit.takeUnless { state.isStreaming },
+                                    onRewind = { userMsg: ChatItem.User ->
+                                        if (PendingFileChanges.countAfter(state.messages, changes, userMsg.id) > 0) {
+                                            revertingTo = userMsg.id
+                                        } else {
+                                            viewModel.revert(userMsg.id, restoreFiles = false) { text -> updateInput(text) }
+                                        }
+                                    }.takeUnless { state.isStreaming },
                                     onSelectVersion = selectVersion.takeUnless { state.isStreaming },
                                     changes = changes,
                                     changesStyle = state.changesStyle,
@@ -403,13 +512,48 @@ fun ChatScreen(
                                 .align(Alignment.BottomCenter)
                                 .onSizeChanged { composerHeight = with(density) { it.height.toDp() } }
                                 .knockoutObstacle(knockout, COMPOSER_OBSTACLE)
-                                .background(MaterialTheme.colorScheme.surface)
+                                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.88f))
                                 .padding(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 12.dp)
                             val asked = prompt
                             if (asked != null) {
                                 PromptPanel(asked, onAnswer = { viewModel.answerPrompt(asked, it) }, modifier = composerModifier)
                             } else {
                                 Column(composerModifier) {
+                                    state.goal?.takeIf { it.status != GoalStatus.STOPPED }?.let { activeGoal ->
+                                        GoalProgressPill(
+                                            goal = activeGoal,
+                                            onPause = viewModel::pauseGoal,
+                                            onResume = viewModel::resumeGoal,
+                                            onStop = viewModel::stopGoal,
+                                            onDismiss = viewModel::dismissGoal,
+                                        )
+                                    }
+                                    if (state.executionMode == ChatExecutionMode.PLAN &&
+                                        !state.isStreaming &&
+                                        state.messages.lastOrNull() is ChatItem.Reply
+                                    ) {
+                                        ExecutePlanActionCard(
+                                            builderModelShort = state.planBuilderSelection?.let { ModelDisplayName.short(it.modelId) },
+                                            onExecutePlan = { useBuilder ->
+                                                sendEntrance.arm()
+                                                sendCount++
+                                                viewModel.executePlan(useBuilderModel = useBuilder)
+                                            },
+                                            onPickBuilderModel = { pickingBuilderModel = true },
+                                        )
+                                    }
+                                    if (state.isStreaming) {
+                                        val activeReply = state.messages.lastOrNull { it is ChatItem.Reply } as? ChatItem.Reply
+                                        val activeWork = activeReply?.parts?.lastOrNull { it is ReplyPart.Work } as? ReplyPart.Work
+                                        val runningCall = activeWork?.calls?.lastOrNull { it.status == ToolStatus.RUNNING || it.status == ToolStatus.AWAITING_APPROVAL }
+                                        if (runningCall != null) {
+                                            ActiveTaskPill(
+                                                label = runningCall.title().asString(),
+                                                stepBadge = pluralStringResource(R.plurals.chat_work_tools_badge, activeWork.calls.size, activeWork.calls.size),
+                                                onStop = viewModel::stop,
+                                            )
+                                        }
+                                    }
                                     state.compactOffer?.let { used -> CompactOffer(used, onCompact = viewModel::compact, onDismiss = viewModel::dismissCompactOffer) }
                                     if (editingId != null) EditBanner(onCancel = finishEdit)
                                     ChatInput(
@@ -421,6 +565,7 @@ fun ChatScreen(
                                         onSend = {
                                             val editing = editingId
                                             val projectFromSlash = SlashCommands.projectNameFromCommand(input)
+                                            val cavemanArg = SlashCommands.cavemanArgFromCommand(input)
                                             if (editing != null) {
                                                 if (PendingFileChanges.countAfter(state.messages, changes, editing) > 0) {
                                                     askingAboutFiles = editing to input
@@ -431,13 +576,44 @@ fun ChatScreen(
                                             } else if (projectFromSlash != null) {
                                                 viewModel.createProjectFolder(projectFromSlash, FolderLook.Default, container.shellAccess.workspace)
                                                 updateInput("")
+                                            } else if (cavemanArg != null) {
+                                                val parsedLevel = when (cavemanArg) {
+                                                    "off", "0", "normal" -> CavemanLevel.OFF
+                                                    "lite" -> CavemanLevel.LITE
+                                                    "ultra" -> CavemanLevel.ULTRA
+                                                    else -> CavemanLevel.FULL
+                                                }
+                                                viewModel.setCavemanLevel(parsedLevel)
+                                                updateInput("")
                                             } else if (SlashCommands.builtin(input) != null) {
                                                 when (SlashCommands.builtin(input)) {
                                                     SlashCommands.COMPACT -> viewModel.compact()
                                                     SlashCommands.PROJECT -> creatingProjectFolder = true
+                                                    SlashCommands.CLEAR -> viewModel.clearSession()
+                                                    SlashCommands.GOAL -> showingOptions = true
+                                                    SlashCommands.CAVEMAN -> {
+                                                        val next = if (state.cavemanLevel == CavemanLevel.OFF) CavemanLevel.FULL else CavemanLevel.OFF
+                                                        viewModel.setCavemanLevel(next)
+                                                    }
+                                                    SlashCommands.DOCTOR -> {
+                                                        if (!state.isStreaming) sendEntrance.arm()
+                                                        sendCount++
+                                                        viewModel.send("Call the `doctor` tool now and present its full pass/warn/fail diagnostic report clearly.")
+                                                    }
                                                     else -> reverting = true
                                                 }
                                                 updateInput("")
+                                            } else if (input.trim().startsWith("/${SlashCommands.GOAL} ", ignoreCase = true)) {
+                                                val goalBody = input.trim().substringAfter(' ').trim()
+                                                if (goalBody.isNotEmpty()) {
+                                                    if (!state.isStreaming) sendEntrance.arm()
+                                                    sendCount++
+                                                    viewModel.startGoal(goal = goalBody)
+                                                    updateInput("")
+                                                } else {
+                                                    showingOptions = true
+                                                    updateInput("")
+                                                }
                                             } else {
                                                 if (!state.isStreaming) sendEntrance.arm()
                                                 sendCount++
@@ -501,6 +677,7 @@ fun ChatScreen(
                                 }
                             }
                         }
+                    }
                     }
                     AnimatedVisibility(
                         visible = reviewing != null,
@@ -572,6 +749,7 @@ fun MessageList(
     avatarHandoff: AvatarHandoff? = null,
     sendEntrance: SendEntrance? = null,
     onEdit: ((ChatItem.User) -> Unit)? = null,
+    onRewind: ((ChatItem.User) -> Unit)? = null,
     onSelectVersion: ((String) -> Unit)? = null,
     onFork: ((ChatItem.Reply) -> Unit)? = null,
     changes: Map<String, ReplyChanges> = emptyMap(),
@@ -635,6 +813,12 @@ fun MessageList(
             source != null
         }
     }
+    val chatDensity = LocalChatDensity.current
+    val itemSpacing = when (chatDensity) {
+        ChatDensity.COMPACT -> 12.dp
+        ChatDensity.BALANCED -> 18.dp
+        ChatDensity.AIRY -> 26.dp
+    }
     Box(modifier) {
         CompositionLocalProvider(LocalQuoteJump provides quoteJump) {
         LazyColumn(
@@ -642,7 +826,7 @@ fun MessageList(
             reverseLayout = true,
             modifier = Modifier.fillMaxSize().imeNestedScroll(),
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp + topPadding, bottom = bottomPadding),
-            verticalArrangement = Arrangement.spacedBy(20.dp, Alignment.Bottom),
+            verticalArrangement = Arrangement.spacedBy(itemSpacing, Alignment.Bottom),
         ) {
             items(messages.asReversed(), key = { it.id }) { item ->
                 val keepingPlace = remember(anchor, item.id) { anchor.keepingPlace(item.id) }
@@ -664,6 +848,7 @@ fun MessageList(
                         item,
                         placed.sentEntrance(sendEntrance, item.id == newestUserId, item.id),
                         onEdit = onEdit,
+                        onRewind = onRewind,
                         onSelectVersion = onSelectVersion?.let { select ->
                             { target ->
                                 versionJump = listState.versionJump(from = item.id, target = target)

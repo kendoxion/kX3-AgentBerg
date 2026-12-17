@@ -21,8 +21,8 @@ android {
         applicationId = "com.kendoxion.kx3ag"
         minSdk = 29
         targetSdk = 36
-        versionCode = 12
-        versionName = "7.0.0"
+        versionCode = 13
+        versionName = "8.0.0"
 
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -133,6 +133,7 @@ dependencies {
     implementation(libs.shizuku.api)
     implementation(libs.shizuku.provider)
     implementation(libs.dyn4j)
+    implementation(libs.mlkit.text.recognition)
 
     testImplementation(libs.junit)
     testImplementation(libs.okhttp.mockwebserver)

@@ -1,6 +1,22 @@
 package com.kendoxion.kx3ag.data.settings
 
+import com.kendoxion.kx3ag.llm.models.ReasoningEffort
 import kotlinx.serialization.Serializable
+
+@Serializable
+enum class ChatExecutionMode {
+    CHAT,
+    CODE,
+    PLAN,
+}
+
+@Serializable
+enum class CavemanLevel {
+    OFF,
+    LITE,
+    FULL,
+    ULTRA,
+}
 
 @Serializable
 data class ChatSettings(
@@ -19,7 +35,26 @@ data class ChatSettings(
     val typing: TypingStyle = TypingStyle(),
     val contextWindows: Map<String, Int> = emptyMap(),
     val compactSuggestAt: Int = DEFAULT_COMPACT_SUGGEST,
+    val executionMode: ChatExecutionMode = ChatExecutionMode.CHAT,
+    val cavemanLevel: CavemanLevel = CavemanLevel.OFF,
+    val autoContinue: Boolean = false,
+    val planBuilderProviderId: String? = null,
+    val planBuilderModelId: String? = null,
+    val planBuilderReasoningEffort: String? = null,
 ) {
+    val planBuilderSelection: ModelSelection?
+        get() = if (!planBuilderProviderId.isNullOrBlank() && !planBuilderModelId.isNullOrBlank()) {
+            ModelSelection(planBuilderProviderId, planBuilderModelId, planBuilderReasoningEffort?.let(ReasoningEffort::fromWire))
+        } else {
+            null
+        }
+
+    fun withPlanBuilder(selection: ModelSelection?): ChatSettings = copy(
+        planBuilderProviderId = selection?.providerId,
+        planBuilderModelId = selection?.modelId,
+        planBuilderReasoningEffort = selection?.reasoningEffort?.wireName,
+    )
+
     fun contextWindow(selection: ModelSelection): Int? = contextWindows[contextWindowKey(selection)]
 
     fun withContextWindow(selection: ModelSelection, tokens: Int?): ChatSettings {

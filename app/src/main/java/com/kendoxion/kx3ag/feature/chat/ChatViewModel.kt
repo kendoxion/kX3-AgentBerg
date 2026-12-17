@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.conversation.ApprovalDecision
 import com.kendoxion.kx3ag.conversation.ConversationRunner
+import com.kendoxion.kx3ag.conversation.GoalLoop
+import com.kendoxion.kx3ag.conversation.GoalState
 import com.kendoxion.kx3ag.conversation.NoModelConfiguredException
 import com.kendoxion.kx3ag.conversation.StreamingDraft
 import com.kendoxion.kx3ag.conversation.ToolApprovals
@@ -29,7 +31,6 @@ import com.kendoxion.kx3ag.data.chat.ChatLook
 import com.kendoxion.kx3ag.data.chat.ChatRepository
 import com.kendoxion.kx3ag.data.chat.FolderLook
 import com.kendoxion.kx3ag.data.db.ChatEntity
-import com.kendoxion.kx3ag.data.db.FolderEntity
 import com.kendoxion.kx3ag.data.db.selection
 import com.kendoxion.kx3ag.data.files.LibraryLocation
 import com.kendoxion.kx3ag.data.files.LibraryRoot
@@ -37,7 +38,9 @@ import com.kendoxion.kx3ag.data.files.ViewableFile
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AgentSettings
 import com.kendoxion.kx3ag.data.settings.AttachMenuStyle
+import com.kendoxion.kx3ag.data.settings.CavemanLevel
 import com.kendoxion.kx3ag.data.settings.ChangesStyle
+import com.kendoxion.kx3ag.data.settings.ChatExecutionMode
 import com.kendoxion.kx3ag.data.settings.ChatHeaderStyle
 import com.kendoxion.kx3ag.data.settings.ChatSettings
 import com.kendoxion.kx3ag.data.settings.ContextDisplay
@@ -45,6 +48,7 @@ import com.kendoxion.kx3ag.data.settings.HeaderDecoration
 import com.kendoxion.kx3ag.data.models.ModelCatalog
 import com.kendoxion.kx3ag.data.settings.ModelSelection
 import com.kendoxion.kx3ag.llm.models.ModelFamily
+import com.kendoxion.kx3ag.llm.models.ReasoningEffort
 import com.kendoxion.kx3ag.data.settings.SettingsRepository
 import com.kendoxion.kx3ag.data.settings.SpeakReplies
 import com.kendoxion.kx3ag.data.settings.TypingStyle
@@ -112,6 +116,11 @@ data class ChatUiState(
     val folderId: String? = null,
     val folderName: String? = null,
     val projectSlug: String? = null,
+    val executionMode: ChatExecutionMode = ChatExecutionMode.CHAT,
+    val cavemanLevel: CavemanLevel = CavemanLevel.OFF,
+    val autoContinue: Boolean = false,
+    val planBuilderSelection: ModelSelection? = null,
+    val goal: GoalState? = null,
 ) {
     val projectLocation: LibraryLocation?
         get() = projectSlug?.let { LibraryLocation(LibraryRoot.AGENT, listOf(PROJECTS_ROOT_DIR, it)) }
@@ -204,6 +213,7 @@ class ChatViewModel(
             state.copy(folderName = resolvedName, projectSlug = resolvedSlug)
         }
         .combine(runner.queues) { state, queues -> state.copy(queued = queues[state.chatId].orEmpty()) }
+        .combine(runner.goals) { state, goals -> state.copy(goal = state.chatId?.let(goals::get)) }
         .combine(runner.compacting) { state, busy -> state.copy(isCompacting = state.chatId in busy) }
         .combine(earlierPages) { state, pages ->
             val shown = ChatTimeline.paginate(state.messages, pages, state.focusItemId)
@@ -284,6 +294,18 @@ class ChatViewModel(
         }
         viewModelScope.launch {
             runner.compactFailures.collect { if (it.chatId == chatId.value) _errors.value = UiText.Resource(R.string.chat_compact_failed, listOf(it.reason)) }
+        }
+        viewModelScope.launch {
+            runner.routeNotices.collect { notice ->
+                if (notice.chatId == chatId.value) {
+                    val ev = notice.event
+                    _notices.value = if (ev.isKeyRotationOnly) {
+                        UiText.Resource(R.string.chat_key_rotated_notice, listOf(ev.httpCode, ev.toKeyIndex + 1))
+                    } else {
+                        UiText.Resource(R.string.chat_fallback_switched_notice, listOf(ev.httpCode, ModelDisplayName.short(ev.toModelId)))
+                    }
+                }
+            }
         }
     }
 
@@ -444,6 +466,117 @@ class ChatViewModel(
         if (id == null) pendingAgentId.value = agentId else viewModelScope.launch { chats.setAgent(id, agentId) }
     }
 
+    fun setExecutionMode(mode: ChatExecutionMode) {
+        appScope.launch { settings.updateChat { it.copy(executionMode = mode) } }
+    }
+
+    fun setCavemanLevel(level: CavemanLevel) {
+        appScope.launch { settings.updateChat { it.copy(cavemanLevel = level) } }
+    }
+
+    fun setAutoContinue(enabled: Boolean) {
+        appScope.launch { settings.updateChat { it.copy(autoContinue = enabled) } }
+    }
+
+    fun setPlanBuilderModel(selection: ModelSelection?) {
+        appScope.launch { settings.updateChat { it.withPlanBuilder(selection) } }
+    }
+
+    fun executePlan(useBuilderModel: Boolean) {
+        viewModelScope.launch {
+            settings.updateChat { it.copy(executionMode = ChatExecutionMode.CODE) }
+            if (useBuilderModel) {
+                state.value.planBuilderSelection?.let { builder ->
+                    selectModel(builder)
+                }
+            }
+            send("Execute the approved plan above step by step, apply each change carefully, and verify the results.")
+        }
+    }
+
+    fun startGoal(
+        goal: String,
+        maxTurns: Int = GoalLoop.DEFAULT_MAX_TURNS,
+        verifyCommand: String = "",
+        milestones: List<String> = emptyList(),
+        keepImproving: Boolean = false,
+    ) {
+        val trimmed = goal.trim()
+        if (trimmed.isEmpty()) return
+        viewModelScope.launch {
+            try {
+                val targetId = runner.startGoal(
+                    chatId = chatId.value,
+                    goal = trimmed,
+                    maxTurns = maxTurns,
+                    verifyCommand = verifyCommand,
+                    milestones = milestones,
+                    keepImproving = keepImproving,
+                    selection = pendingSelection.value,
+                    agentId = state.value.agentId,
+                )
+                if (chatId.value == null) {
+                    pendingFolderId.value?.let { fid -> chats.moveToFolder(listOf(targetId), fid) }
+                    chatId.value = targetId
+                }
+            } catch (e: NoModelConfiguredException) {
+                _errors.value = UiText.Resource(R.string.chat_error_no_model)
+            }
+        }
+    }
+
+    fun pauseGoal() {
+        chatId.value?.let(runner::pauseGoal)
+    }
+
+    fun resumeGoal() {
+        chatId.value?.let(runner::resumeGoal)
+    }
+
+    fun stopGoal() {
+        chatId.value?.let(runner::stopGoal)
+    }
+
+    fun dismissGoal() {
+        chatId.value?.let(runner::dismissGoal)
+    }
+
+    fun setReasoningEffort(effort: ReasoningEffort?) {
+        val current = state.value.selection ?: return
+        selectModel(current.copy(reasoningEffort = effort))
+    }
+
+    fun exportChat(directory: File, onReady: (ViewableFile) -> Unit) {
+        val id = chatId.value ?: return
+        val rawTitle = (state.value.title as? UiText.Raw)?.value.orEmpty()
+        val safeName = (rawTitle.replace(Regex("[\\\\/:*?\"<>|\\n\\r]"), "_").trim().take(48).ifEmpty { "kx3-chat" }) + ".zip"
+        viewModelScope.launch {
+            runCatching {
+                val redact = settings.current().network.secretRedactionEnabled
+                withContext(Dispatchers.IO) {
+                    directory.deleteRecursively()
+                    directory.mkdirs()
+                    File(directory, safeName).also { file -> file.outputStream().use { chats.exportTo(setOf(id), it, redactSecrets = redact) } }
+                }
+            }.onSuccess { onReady(ViewableFile(it, safeName, "application/zip")) }
+                .onFailure { _errors.value = UiText.Resource(R.string.home_transfer_failed) }
+        }
+    }
+
+    fun forkLatest(title: String, onForked: (String) -> Unit) {
+        val latestReply = state.value.messages.lastOrNull { it is ChatItem.Reply } as? ChatItem.Reply ?: return
+        fork(latestReply, title, onForked)
+    }
+
+    fun clearSession() {
+        chatId.value?.let(runner::cancel)
+        stopSpeaking()
+        chatId.value = null
+        draftText = ""
+        pending.update { PendingAttachments() }
+        persistDraft()
+    }
+
     private fun ChatUiState.withChatSettings(chat: ChatSettings) = copy(
         showTokenUsage = chat.showTokenUsage,
         showContext = chat.showContext,
@@ -456,6 +589,10 @@ class ChatViewModel(
         blockScreenshots = chat.blockIncognitoScreenshots,
         enterToSend = chat.enterToSend,
         compactSuggestAt = chat.compactSuggestAt,
+        executionMode = chat.executionMode,
+        cavemanLevel = chat.cavemanLevel,
+        autoContinue = chat.autoContinue,
+        planBuilderSelection = chat.planBuilderSelection,
     )
 
     private suspend fun ChatUiState.withSelection(selection: ModelSelection?, chat: ChatSettings): ChatUiState {

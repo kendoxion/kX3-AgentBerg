@@ -30,6 +30,12 @@ val SETTINGS_ITEMS: List<SettingsItem> = listOf(
     SettingsItem(SettingsPage.CHAT, R.string.chat_settings_image_quality, R.string.chat_settings_section_input),
     SettingsItem(SettingsPage.CHAT, R.string.chat_settings_section_typing),
 
+    SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_true_amoled, R.string.appearance_section_themes),
+    SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_custom_seed_title, R.string.appearance_section_themes),
+    SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_glass_mode_title, R.string.appearance_section_glass),
+    SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_ambient_canvas_title, R.string.appearance_section_glass),
+    SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_progress_style_title, R.string.appearance_section_motion),
+    SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_chat_density_title, R.string.appearance_section_motion),
     SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_language, R.string.appearance_section_language),
     SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_swipe_right, R.string.appearance_section_chat_list),
     SettingsItem(SettingsPage.APPEARANCE, R.string.appearance_swipe_left, R.string.appearance_section_chat_list),

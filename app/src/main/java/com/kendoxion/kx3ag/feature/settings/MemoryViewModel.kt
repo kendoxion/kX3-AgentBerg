@@ -5,7 +5,9 @@ import androidx.lifecycle.viewModelScope
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.db.MemoryEntity
 import com.kendoxion.kx3ag.data.db.MemoryTier
+import com.kendoxion.kx3ag.data.memory.MemoryMeta
 import com.kendoxion.kx3ag.data.memory.MemoryStore
+import com.kendoxion.kx3ag.data.memory.MemoryTriggerMatcher
 import com.kendoxion.kx3ag.data.settings.EmbeddingKind
 import com.kendoxion.kx3ag.data.settings.MemorySettings
 import com.kendoxion.kx3ag.data.settings.SettingsRepository
@@ -31,6 +33,9 @@ data class MemoryDraft(
     val tier: MemoryTier = MemoryTier.LONG_TERM,
     val title: String = "",
     val content: String = "",
+    val folder: String = "",
+    val folderColorHex: Long? = null,
+    val triggerKeywordsText: String = "",
 ) {
     val canSubmit: Boolean get() = title.isNotBlank() && content.isNotBlank()
 }
@@ -56,6 +61,7 @@ class MemoryViewModel(
     val isDirty: StateFlow<Boolean> = draft.isDirty
     val probe: StateFlow<EmbeddingProbe> = _probe.asStateFlow()
     val models: StateFlow<Loaded<ModelInfo>> = modelLoader.state
+    val metadata: StateFlow<Map<String, MemoryMeta>> = memories.metadata
 
     val lists: StateFlow<MemoryLists> = memories.all
         .map { all ->
@@ -110,11 +116,19 @@ class MemoryViewModel(
     fun submit(memory: MemoryDraft, onResult: (String?) -> Unit) {
         viewModelScope.launch {
             val error = runCatching {
-                if (memory.id == null) {
-                    memories.save(memory.tier, memory.title, memory.content)
+                val savedId = if (memory.id == null) {
+                    memories.save(memory.tier, memory.title, memory.content).id
                 } else {
-                    memories.update(memory.id, memory.title, memory.content, memory.tier)
+                    memories.update(memory.id, memory.title, memory.content, memory.tier)?.id ?: memory.id
                 }
+                memories.setMeta(
+                    savedId,
+                    MemoryMeta(
+                        folder = memory.folder.trim(),
+                        folderColorHex = memory.folderColorHex,
+                        triggerKeywords = MemoryTriggerMatcher.parseTriggerInput(memory.triggerKeywordsText),
+                    ),
+                )
             }.exceptionOrNull()
             if (error is CancellationException) throw error
             onResult(error?.let { it.message ?: it.javaClass.simpleName })

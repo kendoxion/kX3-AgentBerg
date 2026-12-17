@@ -1,6 +1,5 @@
 package com.kendoxion.kx3ag.feature.chat
 
-import com.kendoxion.kx3ag.ui.components.AnimatedIcon
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandHorizontally
 import androidx.compose.animation.expandVertically
@@ -17,7 +16,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -30,8 +28,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -43,27 +41,33 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Call_split
 import com.composables.icons.materialsymbols.rounded.Content_copy
 import com.composables.icons.materialsymbols.rounded.Edit
 import com.composables.icons.materialsymbols.rounded.Error
+import com.composables.icons.materialsymbols.rounded.History
 import com.composables.icons.materialsymbols.rounded.Refresh
 import com.composables.icons.materialsymbols.rounded.Stop_circle
 import com.composables.icons.materialsymbols.rounded.Volume_up
 import com.kendoxion.kx3ag.R
-import com.kendoxion.kx3ag.feature.chat.diagram.DiagramCard
+import com.kendoxion.kx3ag.conversation.ApprovalDecision
 import com.kendoxion.kx3ag.data.changes.ReplyChanges
 import com.kendoxion.kx3ag.data.settings.ChangesStyle
+import com.kendoxion.kx3ag.data.settings.ChatDensity
 import com.kendoxion.kx3ag.data.settings.TypingStyle
-import com.kendoxion.kx3ag.conversation.ApprovalDecision
+import com.kendoxion.kx3ag.feature.chat.diagram.DiagramCard
 import com.kendoxion.kx3ag.ui.avatar.AvatarHandoff
 import com.kendoxion.kx3ag.ui.components.AgentAvatar
+import com.kendoxion.kx3ag.ui.components.AnimatedIcon
 import com.kendoxion.kx3ag.ui.components.ShimmerText
 import com.kendoxion.kx3ag.ui.components.copyText
 import com.kendoxion.kx3ag.ui.text.QuoteMarks
 import com.kendoxion.kx3ag.ui.text.asString
 import com.kendoxion.kx3ag.ui.theme.LayoutMotion
+import com.kendoxion.kx3ag.ui.theme.LocalChatDensity
+import com.kendoxion.kx3ag.ui.theme.TacticalMonoFont
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.ceil
@@ -71,8 +75,8 @@ import kotlin.math.ceil
 private val UserBubbleShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp, bottomEnd = 6.dp, bottomStart = 20.dp)
 private val MaxUserBubbleWidth = 320.dp
 private val AvatarSize = 28.dp
-private val ActionTouchSize = 36.dp
-private val ActionIconSize = 18.dp
+private val ActionTouchSize = 34.dp
+private val ActionIconSize = 17.dp
 private const val DISABLED_ACTION_ALPHA = 0.38f
 
 @Composable
@@ -80,6 +84,7 @@ fun UserMessage(
     message: ChatItem.User,
     modifier: Modifier = Modifier,
     onEdit: ((ChatItem.User) -> Unit)? = null,
+    onRewind: ((ChatItem.User) -> Unit)? = null,
     onSelectVersion: ((String) -> Unit)? = null,
 ) {
     var actionsShown by rememberSaveable(message.id) { mutableStateOf(false) }
@@ -87,6 +92,19 @@ fun UserMessage(
     val onQuoteClick = remember(quoteJump, message.id) { quoteJump?.let { jump -> { quote: String -> jump(quote, message.id) } } }
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
+    val density = LocalChatDensity.current
+    val bubblePadV = when (density) {
+        ChatDensity.COMPACT -> 9.dp
+        ChatDensity.BALANCED -> 11.dp
+        ChatDensity.AIRY -> 14.dp
+    }
+    val bubblePadH = when (density) {
+        ChatDensity.COMPACT -> 14.dp
+        ChatDensity.BALANCED -> 16.dp
+        ChatDensity.AIRY -> 18.dp
+    }
+    val scheme = MaterialTheme.colorScheme
+
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (message.attachments.isNotEmpty()) AttachmentStrip(message.attachments)
         if (message.content.isNotEmpty() || message.versions != null) {
@@ -95,16 +113,16 @@ fun UserMessage(
                     Surface(
                         onClick = { actionsShown = !actionsShown },
                         shape = UserBubbleShape,
-                        color = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.28f)),
+                        color = scheme.primaryContainer,
+                        contentColor = scheme.onPrimaryContainer,
+                        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.36f)),
                         modifier = Modifier.widthIn(max = MaxUserBubbleWidth),
                     ) {
                         FoldableText(
                             text = message.content,
                             stateKey = message.id,
-                            fadeColor = MaterialTheme.colorScheme.primaryContainer,
-                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+                            fadeColor = scheme.primaryContainer,
+                            modifier = Modifier.padding(horizontal = bubblePadH, vertical = bubblePadV),
                             onQuoteClick = onQuoteClick,
                         )
                     }
@@ -130,6 +148,12 @@ fun UserMessage(
                                     ActionIcon(MaterialSymbols.Rounded.Edit, stringResource(R.string.chat_edit)) {
                                         actionsShown = false
                                         edit(message)
+                                    }
+                                }
+                                onRewind?.let { rewind ->
+                                    ActionIcon(MaterialSymbols.Rounded.History, stringResource(R.string.chat_rewind_action)) {
+                                        actionsShown = false
+                                        rewind(message)
                                     }
                                 }
                             }
@@ -160,7 +184,15 @@ fun AssistantReply(
     onOpenChanges: (() -> Unit)? = null,
     canSpeak: Boolean = true,
 ) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val density = LocalChatDensity.current
+    val partSpacing = when (density) {
+        ChatDensity.COMPACT -> 6.dp
+        ChatDensity.BALANCED -> 8.dp
+        ChatDensity.AIRY -> 11.dp
+    }
+    val durationMs = replyDuration(reply)
+
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(partSpacing)) {
         val awaitingAvatar = avatarHandoff?.isActive == true
         val corner: (@Composable () -> Unit)? = if (changes != null && onOpenChanges != null && changesStyle == ChangesStyle.COMPACT) {
             { ChangesCorner(changes, onOpenChanges) }
@@ -181,7 +213,12 @@ fun AssistantReply(
                 when (part) {
                     is ReplyPart.Text -> QuotableSelection { ReplyText(part.content, part.isStreaming, typing, isStopped = part.isStopped) }
                     is ReplyPart.Work -> {
-                        WorkBlock(part, trailing = corner.takeIf { index == 0 })
+                        WorkBlock(
+                            work = part,
+                            elapsedMs = durationMs,
+                            onOpenChanges = onOpenChanges,
+                            trailing = corner.takeIf { index == 0 },
+                        )
                         part.calls.firstOrNull { it.status == ToolStatus.AWAITING_APPROVAL }?.let { call ->
                             key(call.id) { ApprovalCard(call, onDecision = { onApproval(call, it) }) }
                         }
@@ -197,7 +234,7 @@ fun AssistantReply(
         reply.retry?.let { RetryBanner(it) }
         reply.end?.let { end -> ReplyExtras(end, onSend) }
         if (changes != null && onOpenChanges != null && changesStyle == ChangesStyle.BLOCK) ChangesChip(changes, onOpenChanges)
-        ReplyFooter(reply, showUsage, isSpeaking, canSpeak, onRegenerate, onToggleSpeech, onFork)
+        ReplyFooter(reply, durationMs, showUsage, isSpeaking, canSpeak, onRegenerate, onToggleSpeech, onFork)
     }
 }
 
@@ -210,6 +247,7 @@ private fun ReplyExtras(end: ReplyEnd, onSend: (String) -> Unit) {
 @Composable
 private fun ReplyFooter(
     reply: ChatItem.Reply,
+    durationMs: Long?,
     showUsage: Boolean,
     isSpeaking: Boolean,
     canSpeak: Boolean,
@@ -239,15 +277,21 @@ private fun ReplyFooter(
         }
         val shownUsage = reply.usage?.takeIf { showUsage }
         val meta = listOfNotNull(
-            replyDuration(reply)?.let(ReplyMetaFormat::duration)?.asString(),
+            durationMs?.let(ReplyMetaFormat::duration)?.asString(),
             shownUsage?.let(ReplyMetaFormat::usage)?.asString(),
             shownUsage?.let(ReplyMetaFormat::cached)?.asString(),
         )
         if (meta.isNotEmpty()) {
             Text(
                 meta.joinToString(" · "),
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontFamily = TacticalMonoFont,
+                    fontSize = 11.sp,
+                    fontFeatureSettings = "tnum",
+                ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.padding(start = if (end == null) 0.dp else 6.dp),
             )
         }

@@ -9,6 +9,9 @@ import com.kendoxion.kx3ag.llm.EmbeddingClient
 import com.kendoxion.kx3ag.llm.EmbeddingPurpose
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlin.random.Random
 
@@ -19,10 +22,33 @@ class MemoryStore(
     private val embeddings: EmbeddingClient,
     private val memorySettings: Flow<MemorySettings>,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val metaStore: MemoryMetaStore? = null,
 ) {
+    private val emptyMeta = MutableStateFlow<Map<String, MemoryMeta>>(emptyMap())
+
     val all: Flow<List<MemoryEntity>> = dao.observeAll()
 
+    val metadata: StateFlow<Map<String, MemoryMeta>> = metaStore?.metadata ?: emptyMeta.asStateFlow()
+
+    fun metaOf(id: String): MemoryMeta = metaStore?.get(id) ?: MemoryMeta()
+
+    fun setMeta(id: String, meta: MemoryMeta) {
+        metaStore?.set(id, meta)
+    }
+
+    fun metaSnapshot(): Map<String, MemoryMeta> = metaStore?.snapshot().orEmpty()
+
+    fun mergeMetadata(incoming: Map<String, MemoryMeta>) {
+        metaStore?.mergeAll(incoming)
+    }
+
     suspend fun instant(): List<MemoryEntity> = dao.listTier(MemoryTier.INSTANT)
+
+    suspend fun relevantMemories(latestUserText: String): List<MemoryEntity> {
+        val meta = metaStore?.snapshot().orEmpty()
+        if (meta.isEmpty()) return instant()
+        return MemoryTriggerMatcher.selectForTurn(dao.observeAll().first(), meta, latestUserText)
+    }
 
     suspend fun get(id: String): MemoryEntity? = dao.get(id.trim().lowercase())
 
@@ -50,7 +76,11 @@ class MemoryStore(
         return changed
     }
 
-    suspend fun delete(id: String): Boolean = dao.delete(id.trim().lowercase()) > 0
+    suspend fun delete(id: String): Boolean {
+        val clean = id.trim().lowercase()
+        metaStore?.remove(clean)
+        return dao.delete(clean) > 0
+    }
 
     suspend fun probeEmbeddings(settings: MemorySettings): Int =
         embeddings.embed(listOf(PROBE_TEXT), EmbeddingPurpose.QUERY, settings).single().size

@@ -9,6 +9,7 @@ import com.kendoxion.kx3ag.data.settings.ProviderProfile
 import com.kendoxion.kx3ag.data.settings.SettingsRepository
 import com.kendoxion.kx3ag.llm.ProviderException
 import com.kendoxion.kx3ag.llm.models.ModelFamily
+import com.kendoxion.kx3ag.llm.models.ModelHeuristics
 import com.kendoxion.kx3ag.llm.models.ModelInfo
 import com.kendoxion.kx3ag.llm.models.ModelTraits
 import com.kendoxion.kx3ag.llm.models.ModelVendor
@@ -21,21 +22,31 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class CapabilityFilter { VISION, REASONING, IMAGES }
+enum class CapabilityFilter { REASONING, VISION, CONTEXT_1M, IMAGES }
 
-data class ModelRow(val info: ModelInfo, val family: ModelFamily?, val traits: ModelTraits)
+data class ModelRow(
+    val info: ModelInfo,
+    val family: ModelFamily?,
+    val traits: ModelTraits,
+    val providerId: String = "",
+    val providerName: String = "",
+) {
+    val effectiveContextLength: Int?
+        get() = info.contextLength ?: ModelHeuristics.canonicalContextLength(info.id)
+}
 
 data class ModelPickerState(
     val providers: List<ProviderProfile> = emptyList(),
     val providerId: String? = null,
+    val allProvidersSelected: Boolean = false,
     val rows: List<ModelRow> = emptyList(),
     val vendors: List<ModelVendor> = emptyList(),
     val totalCount: Int = 0,
@@ -44,13 +55,47 @@ data class ModelPickerState(
     val error: UiText? = null,
 )
 
+internal object ModelRowFilter {
+    const val ONE_MILLION_CONTEXT = 1_000_000
+
+    fun apply(
+        rows: List<ModelRow>,
+        text: String,
+        capabilities: Set<CapabilityFilter>,
+        vendor: ModelVendor?,
+    ): List<ModelRow> = rows.filter { row ->
+        (vendor == null || row.family?.vendor == vendor) &&
+            capabilities.all { matchesCapability(row, it) } &&
+            (text.isEmpty() || matchesText(row, text))
+    }
+
+    fun matchesCapability(row: ModelRow, filter: CapabilityFilter): Boolean = when (filter) {
+        CapabilityFilter.VISION -> row.traits.vision
+        CapabilityFilter.REASONING -> row.traits.reasoning
+        CapabilityFilter.CONTEXT_1M -> (row.effectiveContextLength ?: 0) >= ONE_MILLION_CONTEXT
+        CapabilityFilter.IMAGES -> row.traits.generatesImages
+    }
+
+    private fun matchesText(row: ModelRow, text: String): Boolean {
+        val words = text.split(' ').filter { it.isNotBlank() }
+        val haystack = listOfNotNull(
+            row.info.id,
+            row.info.name,
+            row.family?.displayName,
+            row.family?.vendor?.displayName,
+            row.providerName.takeIf { it.isNotBlank() },
+        ).joinToString(" ")
+        return words.all { haystack.contains(it, ignoreCase = true) }
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class ModelPickerViewModel(
     initialProviderId: String?,
     private val settings: SettingsRepository,
     private val catalog: ModelCatalog,
 ) : ViewModel() {
-    private val providerId = MutableStateFlow(initialProviderId)
+    private val providerSelection = MutableStateFlow(initialProviderId)
     private val query = MutableStateFlow("")
     private val capabilities = MutableStateFlow(emptySet<CapabilityFilter>())
     private val vendor = MutableStateFlow<ModelVendor?>(null)
@@ -73,26 +118,60 @@ class ModelPickerViewModel(
 
     private val providers = settings.settings.map { it.providers }
 
-    private val provider = combine(providers, providerId) { list, id -> list.firstOrNull { it.id == id } ?: list.firstOrNull() }
+    private val targetProviders = combine(providers, providerSelection) { list, chosen ->
+        when {
+            list.isEmpty() -> TargetProviders(emptyList(), activeProvider = null, allSelected = false)
+            chosen == ALL_PROVIDERS_SENTINEL && list.size > 1 -> TargetProviders(list, activeProvider = null, allSelected = true)
+            else -> {
+                val active = list.firstOrNull { it.id == chosen } ?: list.first()
+                TargetProviders(listOf(active), activeProvider = active, allSelected = false)
+            }
+        }
+    }
 
-    private val allRows = provider.filterNotNull().flatMapLatest { profile ->
-        catalog.observe(profile.id).map { cached ->
-            cached?.models.orEmpty().map { ModelRow(it, it.family, it.traits) }
+    private val allRows = targetProviders.flatMapLatest { target ->
+        if (target.selected.isEmpty()) {
+            flowOf(emptyList())
+        } else if (target.selected.size == 1) {
+            val profile = target.selected.first()
+            catalog.observe(profile.id).map { cached ->
+                cached?.models.orEmpty().map {
+                    ModelRow(it, it.family, it.traits, providerId = profile.id, providerName = profile.name)
+                }
+            }
+        } else {
+            combine(
+                target.selected.map { profile ->
+                    catalog.observe(profile.id).map { cached ->
+                        cached?.models.orEmpty().map {
+                            ModelRow(it, it.family, it.traits, providerId = profile.id, providerName = profile.name)
+                        }
+                    }
+                },
+            ) { perProvider ->
+                perProvider.asList().flatten()
+            }
         }
     }.flowOn(Dispatchers.Default)
 
-    private val filters = combine(query, capabilities, vendor) { text, caps, chosenVendor -> Filters(text.trim(), caps, chosenVendor) }
+    private val filters = combine(query, capabilities, vendor) { text, caps, chosenVendor ->
+        Filters(text.trim(), caps, chosenVendor)
+    }
 
-    private val listing = combine(allRows, filters) { rows, active -> rows to active.apply(rows) }.flowOn(Dispatchers.Default)
+    private val listing = combine(allRows, filters) { rows, active ->
+        rows to ModelRowFilter.apply(rows, active.text, active.capabilities, active.vendor)
+    }.flowOn(Dispatchers.Default)
 
     private val status = combine(refreshing, error) { isRefreshing, failure -> isRefreshing to failure }
 
     private val remembered = settings.settings.map { it.rememberedModels }.distinctUntilChanged()
 
-    val state: StateFlow<ModelPickerState> = combine(providers, provider, listing, status, remembered) { list, current, (rows, filtered), (isRefreshing, failure), lastModels ->
+    val state: StateFlow<ModelPickerState> = combine(providers, targetProviders, listing, status, remembered) { list, target, (rows, filtered), (isRefreshing, failure), lastModels ->
+        val current = target.activeProvider
         ModelPickerState(
             providers = list,
             providerId = current?.id,
+            allProvidersSelected = target.allSelected,
             rows = filtered,
             vendors = rows.mapNotNull { it.family?.vendor }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key },
             totalCount = rows.size,
@@ -104,14 +183,22 @@ class ModelPickerViewModel(
 
     init {
         viewModelScope.launch {
-            provider.filterNotNull().map { it.id }.collect { id ->
-                settings.current().provider(id)?.let { catalog.refreshIfStale(it) }
+            targetProviders.map { target -> target.selected.map { it.id } }.distinctUntilChanged().collect { ids ->
+                val currentSettings = settings.current()
+                ids.forEach { id ->
+                    currentSettings.provider(id)?.let { catalog.refreshIfStale(it) }
+                }
             }
         }
     }
 
     fun selectProvider(id: String) {
-        providerId.value = id
+        providerSelection.value = id
+        vendor.value = null
+    }
+
+    fun selectAllProviders() {
+        providerSelection.value = ALL_PROVIDERS_SENTINEL
         vendor.value = null
     }
 
@@ -123,16 +210,39 @@ class ModelPickerViewModel(
 
     fun toggle(selected: ModelVendor) = vendor.update { if (it == selected) null else selected }
 
+    fun clearVendor() {
+        vendor.value = null
+    }
+
+    fun clearFilters() {
+        capabilities.value = emptySet()
+        vendor.value = null
+        query.value = ""
+    }
+
     fun refresh() {
-        val id = state.value.providerId ?: return
+        val currentState = state.value
+        val targetIds = if (currentState.allProvidersSelected) {
+            currentState.providers.map { it.id }
+        } else {
+            listOfNotNull(currentState.providerId)
+        }
+        if (targetIds.isEmpty()) return
         viewModelScope.launch {
-            val profile = settings.current().provider(id) ?: return@launch
             refreshing.value = true
             error.value = null
+            var lastError: UiText? = null
             try {
-                catalog.refresh(profile)
-            } catch (e: ProviderException) {
-                error.value = e.message?.let(UiText::Raw)
+                val currentSettings = settings.current()
+                targetIds.forEach { id ->
+                    val profile = currentSettings.provider(id) ?: return@forEach
+                    try {
+                        catalog.refresh(profile)
+                    } catch (e: ProviderException) {
+                        lastError = e.message?.let(UiText::Raw)
+                    }
+                }
+                error.value = lastError
             } finally {
                 refreshing.value = false
             }
@@ -142,32 +252,25 @@ class ModelPickerViewModel(
     fun traitsOf(selection: ModelSelection): ModelTraits = catalog.info(selection.providerId, selection.modelId).traits
 
     fun selection(row: ModelRow, current: ModelSelection?): ModelSelection {
-        val providerKey = state.value.providerId ?: current?.providerId.orEmpty()
+        val providerKey = row.providerId.ifEmpty { state.value.providerId ?: current?.providerId.orEmpty() }
         val keptEffort = current?.reasoningEffort?.takeIf { it in row.traits.reasoningEfforts }
         return ModelSelection(providerKey, row.info.id, keptEffort)
     }
 
-    private data class Filters(val text: String, val capabilities: Set<CapabilityFilter>, val vendor: ModelVendor?) {
-        fun apply(rows: List<ModelRow>): List<ModelRow> = rows.filter { row ->
-            (vendor == null || row.family?.vendor == vendor) &&
-                capabilities.all { row.traits.matches(it) } &&
-                (text.isEmpty() || row.matches(text))
-        }
+    private data class TargetProviders(
+        val selected: List<ProviderProfile>,
+        val activeProvider: ProviderProfile?,
+        val allSelected: Boolean,
+    )
 
-        private fun ModelRow.matches(text: String): Boolean {
-            val words = text.split(' ').filter { it.isNotBlank() }
-            val haystack = listOfNotNull(info.id, info.name, family?.displayName, family?.vendor?.displayName).joinToString(" ")
-            return words.all { haystack.contains(it, ignoreCase = true) }
-        }
-
-        private fun ModelTraits.matches(filter: CapabilityFilter) = when (filter) {
-            CapabilityFilter.VISION -> vision
-            CapabilityFilter.REASONING -> reasoning
-            CapabilityFilter.IMAGES -> generatesImages
-        }
-    }
+    private data class Filters(
+        val text: String,
+        val capabilities: Set<CapabilityFilter>,
+        val vendor: ModelVendor?,
+    )
 
     private companion object {
         const val STOP_TIMEOUT_MS = 5_000L
+        const val ALL_PROVIDERS_SENTINEL = "__all_providers__"
     }
 }

@@ -1,5 +1,6 @@
 package com.kendoxion.kx3ag.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.RowScope
@@ -9,29 +10,35 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.ListItemColors
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MediumFlexibleTopAppBar
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Arrow_back
+import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
+import com.kendoxion.kx3ag.data.settings.InterfaceSettings
+import com.kendoxion.kx3ag.ui.theme.Kx3AmbientCanvas
+import kotlinx.coroutines.flow.map
 
 @Composable
 fun SettingsScaffold(
@@ -44,27 +51,47 @@ fun SettingsScaffold(
     snackbarHost: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
+    val context = LocalContext.current
+    val app = context.applicationContext as? App
+    val ui by remember(app) {
+        app?.container?.settings?.settings?.map { it.ui }
+    }?.collectAsStateWithLifecycle(initialValue = InterfaceSettings())
+        ?: remember { mutableStateOf(InterfaceSettings()) }
+
     val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
     var confirmingLeave by remember { mutableStateOf(false) }
     val guardsLeave = guardLeave && save?.isDirty == true
     val requestBack: () -> Unit = { if (guardsLeave) confirmingLeave = true else onBack?.invoke() }
     BackHandler(enabled = guardsLeave) { confirmingLeave = true }
-    Scaffold(
-        modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
-        topBar = {
-            MediumFlexibleTopAppBar(
-                title = { Text(title) },
-                navigationIcon = { if (onBack != null) BackButton(requestBack) },
-                actions = actions,
-                scrollBehavior = scrollBehavior,
-            )
-        },
-        bottomBar = { save?.let { StickySaveBar(it) } },
-        floatingActionButton = floatingActionButton,
-        snackbarHost = snackbarHost,
-    ) { padding ->
-        Box(Modifier.fillMaxSize().bottomEdgeFade()) { content(padding) }
+
+    Kx3AmbientCanvas(
+        modifier = Modifier.fillMaxSize(),
+        enabled = ui.canvasBackdropEnabled,
+        seed = ui.canvasSeed,
+    ) {
+        Scaffold(
+            modifier = Modifier.nestedScroll(scrollBehavior.nestedScrollConnection),
+            containerColor = Color.Transparent,
+            topBar = {
+                MediumFlexibleTopAppBar(
+                    title = { Text(title) },
+                    navigationIcon = { if (onBack != null) BackButton(requestBack) },
+                    actions = actions,
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = Color.Transparent,
+                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.92f),
+                    ),
+                    scrollBehavior = scrollBehavior,
+                )
+            },
+            bottomBar = { save?.let { StickySaveBar(it) } },
+            floatingActionButton = floatingActionButton,
+            snackbarHost = snackbarHost,
+        ) { padding ->
+            Box(Modifier.fillMaxSize().bottomEdgeFade()) { content(padding) }
+        }
     }
+
     if (confirmingLeave && save != null) {
         UnsavedChangesDialog(
             canSave = save.canSave,

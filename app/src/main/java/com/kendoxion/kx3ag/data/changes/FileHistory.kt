@@ -38,6 +38,13 @@ class FileHistory(
 
     fun observe(chatId: String): Flow<List<RevisionEntity>> = dao.observe(chatId)
 
+    fun observeRecent(limit: Int = 80): Flow<List<RevisionEntity>> = dao.observeRecent(limit)
+
+    suspend fun recentChanges(revisions: List<RevisionEntity>): List<FileChange> =
+        revisions.groupBy { it.path }.values.mapNotNull { group ->
+            netChange(group.sortedBy { it.createdAt })
+        }
+
     suspend fun replyChanges(callIdsByReply: Map<String, Set<String>>, revisions: List<RevisionEntity>): Map<String, ReplyChanges> {
         val changes = LinkedHashMap<String, ReplyChanges>()
         for ((replyId, callIds) in callIdsByReply) {

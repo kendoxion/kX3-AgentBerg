@@ -5,6 +5,7 @@ import com.kendoxion.kx3ag.data.attachments.AttachmentStore
 import com.kendoxion.kx3ag.data.db.ChatEntity
 import com.kendoxion.kx3ag.data.db.MessageEntity
 import com.kendoxion.kx3ag.data.db.MessageStatus
+import com.kendoxion.kx3ag.tools.SecretRedactor
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -28,12 +29,13 @@ object ChatArchive {
     private const val FORMAT = 1
     private val json = Json { ignoreUnknownKeys = true; coerceInputValues = true }
 
-    fun write(output: OutputStream, chats: List<ArchivedChat>, fileOf: (Attachment) -> File) {
+    fun write(output: OutputStream, chats: List<ArchivedChat>, fileOf: (Attachment) -> File, redactSecrets: Boolean = false) {
+        val payload = if (redactSecrets) chats.map(::redactChat) else chats
         ZipOutputStream(output).use { zip ->
             zip.putNextEntry(ZipEntry(MANIFEST))
-            zip.write(json.encodeToString(Manifest(FORMAT, chats)).toByteArray())
+            zip.write(json.encodeToString(Manifest(FORMAT, payload)).toByteArray())
             zip.closeEntry()
-            attachmentsOf(chats.flatMap { it.messages }).distinctBy { it.id }.forEach { attachment ->
+            attachmentsOf(payload.flatMap { it.messages }).distinctBy { it.id }.forEach { attachment ->
                 val file = fileOf(attachment).takeIf { it.exists() } ?: return@forEach
                 zip.putNextEntry(ZipEntry(FILES + attachment.id))
                 file.inputStream().use { it.copyTo(zip) }
@@ -41,6 +43,18 @@ object ChatArchive {
             }
         }
     }
+
+    private fun redactChat(archived: ArchivedChat): ArchivedChat = archived.copy(
+        chat = archived.chat.copy(title = SecretRedactor.redact(archived.chat.title)),
+        messages = archived.messages.map { msg ->
+            msg.copy(
+                content = SecretRedactor.redact(msg.content),
+                reasoning = msg.reasoning?.let { SecretRedactor.redact(it) },
+                errorText = msg.errorText?.let { SecretRedactor.redact(it) },
+                toolCallsJson = msg.toolCallsJson?.let { SecretRedactor.redact(it) },
+            )
+        },
+    )
 
     suspend fun read(input: InputStream, store: AttachmentStore): List<ArchivedChat> {
         val restored = HashMap<String, Attachment>()

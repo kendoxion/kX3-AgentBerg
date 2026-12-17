@@ -37,6 +37,7 @@ import com.composables.icons.materialsymbols.rounded.Edit
 import com.composables.icons.materialsymbols.rounded.More_vert
 import com.composables.icons.materialsymbols.rounded.Palette
 import com.composables.icons.materialsymbols.rounded.Smart_toy
+import com.composables.icons.materialsymbols.rounded.Tune
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.chat.ChatLook
 import com.kendoxion.kx3ag.data.settings.ChatHeaderStyle
@@ -61,6 +62,7 @@ class ChatMenuActions(
     val delete: () -> Unit,
     val createProjectFolder: (() -> Unit)? = null,
     val toggleIncognito: (() -> Unit)? = null,
+    val openOptions: (() -> Unit)? = null,
 ) {
     companion object {
         val None = ChatMenuActions({}, {}, {}, {}, {})
@@ -80,6 +82,7 @@ fun ChatTopBar(
     modifier: Modifier = Modifier,
     onCreateProjectFolder: (() -> Unit)? = null,
     onToggleIncognito: (() -> Unit)? = null,
+    onOpenOptions: (() -> Unit)? = null,
 ) {
     var dialog by rememberSaveable { mutableStateOf<ChatDialog?>(null) }
     val actions = ChatMenuActions(
@@ -90,6 +93,7 @@ fun ChatTopBar(
         delete = { dialog = ChatDialog.DELETE },
         createProjectFolder = onCreateProjectFolder,
         toggleIncognito = onToggleIncognito,
+        openOptions = onOpenOptions,
     )
     when (state.header) {
         ChatHeaderStyle.COMPACT -> CompactChatHeader(
@@ -145,6 +149,11 @@ internal fun ClassicChatBar(
                         ContextDisplay.NUMBERS -> ContextPill(meter, onClick = actions.openContext, modifier = Modifier.padding(end = 4.dp))
                         ContextDisplay.RING -> ContextRingButton(meter, onClick = actions.openContext, modifier = Modifier.padding(end = 4.dp))
                         ContextDisplay.MENU -> Unit
+                    }
+                }
+                actions.openOptions?.let { openOpts ->
+                    IconButton(onClick = openOpts, shapes = IconButtonDefaults.shapes()) {
+                        Icon(MaterialSymbols.Rounded.Tune, contentDescription = stringResource(R.string.chat_options_title))
                     }
                 }
                 ChatMenu(state, actions)

@@ -126,6 +126,10 @@ fun MainScreen(
                     },
                     onArchive = { openFromDrawer(ChatFilter.Archive) },
                     onTrash = { openFromDrawer(ChatFilter.Trash) },
+                    onOpenWorkspace = { root ->
+                        scope.launch { drawerState.close() }
+                        onOpenFolder(root)
+                    },
                 )
             },
         ) {
@@ -137,8 +141,16 @@ fun MainScreen(
                             onOpenMessage = onOpenMessage,
                             onOpenSettings = { open(MainTab.SETTINGS) },
                             onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onOpenStudio = { open(MainTab.FILES) },
                         )
-                        MainTab.FILES -> FilesScreen(onOpenFolder = onOpenFolder, onOpenMedia = onOpenMedia)
+                        MainTab.FILES -> FilesScreen(
+                            onOpenFolder = onOpenFolder,
+                            onOpenMedia = onOpenMedia,
+                            onAskAiInChat = { prompt ->
+                                container.chats.saveDraft(null, prompt, emptyList())
+                                if (hasProvider) onOpenChat(null) else open(MainTab.SETTINGS)
+                            },
+                        )
                         MainTab.HEROES -> HeroesScreen()
                         MainTab.SETTINGS -> SettingsScreen(destinations = settingsDestinations)
                     }

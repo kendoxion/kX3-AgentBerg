@@ -50,7 +50,13 @@ class EditFileTool(private val files: DeviceFiles, private val history: FileHist
         val original = files.withLocalCopy(file, settings.access.files, MAX_TEXT_BYTES) { it.readText() }
         val edit = TextEdits.replace(original, oldText, newText, replaceAll)
         history.record(source, file, settings.access.files) { files.write(file, settings.access.files, edit.text.encodeToByteArray(), append = false) }
-        val how = if (edit.loose) " (matched ignoring indentation)" else ""
+        val how = when (edit.kind) {
+            FuzzyMatchKind.EXACT -> ""
+            FuzzyMatchKind.LINE_ENDING_NORMALIZED -> " (normalized line endings)"
+            FuzzyMatchKind.INDENT_TOLERANT -> " (fuzzy match ignoring indentation)"
+            FuzzyMatchKind.WHITESPACE_TOLERANT -> " (fuzzy match ignoring whitespace)"
+            FuzzyMatchKind.LINE_ANCHORED_FUZZY -> " (line-anchored fuzzy match)"
+        }
         return ToolOutcome("Replaced ${edit.count} occurrence${if (edit.count == 1) "" else "s"} in ${file.path}$how")
     }
 
@@ -63,22 +69,31 @@ class EditFileTool(private val files: DeviceFiles, private val history: FileHist
     }
 }
 
-data class TextEdit(val text: String, val count: Int, val loose: Boolean)
+data class TextEdit(
+    val text: String,
+    val count: Int,
+    val loose: Boolean,
+    val kind: FuzzyMatchKind = if (loose) FuzzyMatchKind.INDENT_TOLERANT else FuzzyMatchKind.EXACT,
+)
 
 object TextEdits {
     fun replace(original: String, oldText: String, newText: String, replaceAll: Boolean): TextEdit {
         val exact = original.occurrencesOf(oldText)
         if (exact.isNotEmpty()) {
             requireSingle(exact.size, replaceAll)
-            return if (replaceAll) TextEdit(original.replace(oldText, newText), exact.size, loose = false)
-            else TextEdit(original.replaceRange(exact.first(), exact.first() + oldText.length, newText), 1, loose = false)
+            return if (replaceAll) TextEdit(original.replace(oldText, newText), exact.size, loose = false, kind = FuzzyMatchKind.EXACT)
+            else TextEdit(original.replaceRange(exact.first(), exact.first() + oldText.length, newText), 1, loose = false, kind = FuzzyMatchKind.EXACT)
         }
-        val spans = trimmedLineSpans(original, oldText)
-        if (spans.isEmpty()) throw ToolArgumentException("old_text was not found in the file. Read the file again and copy the text exactly")
-        requireSingle(spans.size, replaceAll)
-        val chosen = if (replaceAll) spans else spans.take(1)
-        val text = chosen.asReversed().fold(original) { text, span -> text.replaceRange(span, newText) }
-        return TextEdit(text, chosen.size, loose = true)
+        val fuzzy = FuzzyEdit.findMatches(original, oldText)
+            ?: throw ToolArgumentException("old_text was not found in the file. Read the file again and copy the text exactly")
+        val replaced = FuzzyEdit.applyMatch(original, oldText, newText, fuzzy, replaceAll)
+        val count = if (replaceAll) fuzzy.spans.size else 1
+        return TextEdit(
+            text = replaced,
+            count = count,
+            loose = fuzzy.kind != FuzzyMatchKind.EXACT,
+            kind = fuzzy.kind,
+        )
     }
 
     private fun requireSingle(count: Int, replaceAll: Boolean) {
@@ -89,18 +104,4 @@ object TextEdits {
 
     private fun String.occurrencesOf(needle: String): List<Int> =
         generateSequence(indexOf(needle).takeIf { it >= 0 }) { previous -> indexOf(needle, previous + needle.length).takeIf { it >= 0 } }.toList()
-
-    private fun trimmedLineSpans(original: String, oldText: String): List<IntRange> {
-        val wanted = oldText.trim('\n').lines().map { it.trim() }
-        if (wanted.isEmpty() || wanted.all { it.isEmpty() }) return emptyList()
-        val lines = original.lines()
-        val starts = lines.runningFold(0) { offset, line -> offset + line.length + 1 }
-        return (0..lines.size - wanted.size).filter { first ->
-            wanted.indices.all { lines[first + it].trim() == wanted[it] }
-        }.fold(mutableListOf<IntRange>()) { spans, first ->
-            val range = starts[first] until starts[first] + lines.subList(first, first + wanted.size).joinToString("\n").length
-            if (spans.none { it.last >= range.first }) spans += range
-            spans
-        }
-    }
 }

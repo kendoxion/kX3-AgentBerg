@@ -152,9 +152,9 @@ class ChatRepository(
         return fork
     }
 
-    suspend fun exportTo(chatIds: Collection<String>, output: OutputStream) {
+    suspend fun exportTo(chatIds: Collection<String>, output: OutputStream, redactSecrets: Boolean = false) {
         val archived = chatIds.mapNotNull { id -> chatDao.get(id)?.let { ArchivedChat(it, messageDao.all(id)) } }
-        ChatArchive.write(output, archived, attachments::file)
+        ChatArchive.write(output, archived, attachments::file, redactSecrets = redactSecrets)
     }
 
     suspend fun importFrom(input: InputStream): List<String> {

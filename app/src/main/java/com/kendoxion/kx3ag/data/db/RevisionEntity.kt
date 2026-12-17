@@ -40,6 +40,9 @@ interface RevisionDao {
     @Query("SELECT * FROM file_revisions WHERE chatId = :chatId ORDER BY createdAt, rowid")
     fun observe(chatId: String): Flow<List<RevisionEntity>>
 
+    @Query("SELECT * FROM file_revisions ORDER BY createdAt DESC, rowid DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 80): Flow<List<RevisionEntity>>
+
     @Query("SELECT * FROM file_revisions WHERE id IN (:ids) ORDER BY createdAt, rowid")
     suspend fun byIds(ids: List<String>): List<RevisionEntity>
 

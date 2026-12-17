@@ -1,6 +1,6 @@
 package com.kendoxion.kx3ag.feature.chat
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
@@ -16,10 +16,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,22 +36,28 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Arrow_back
 import com.composables.icons.materialsymbols.rounded.Arrow_drop_down
-import com.composables.icons.materialsymbols.rounded.Create_new_folder
+import com.composables.icons.materialsymbols.rounded.Tune
 import com.kendoxion.kx3ag.R
-import com.kendoxion.kx3ag.data.chat.ChatLook
+import com.kendoxion.kx3ag.data.settings.ChatExecutionMode
 import com.kendoxion.kx3ag.data.settings.ContextDisplay
+import com.kendoxion.kx3ag.llm.models.ReasoningEffort
 import com.kendoxion.kx3ag.ui.components.ChatBadge
-import com.kendoxion.kx3ag.ui.components.badgeShape
 import com.kendoxion.kx3ag.ui.components.GhostIcon
 import com.kendoxion.kx3ag.ui.components.VendorGlyph
+import com.kendoxion.kx3ag.ui.components.badgeShape
 import com.kendoxion.kx3ag.ui.haptics.clickHaptics
+import com.kendoxion.kx3ag.ui.theme.Kx3GlassSurface
+import com.kendoxion.kx3ag.ui.theme.LocalStatusColors
+import com.kendoxion.kx3ag.ui.theme.TacticalMonoFont
 
 @Composable
 internal fun compactHeaderHeight(): Dp = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + COMPACT_HEADER_HEIGHT
@@ -79,75 +85,92 @@ private fun CompactHeaderRow(
     onBack: () -> Unit,
     actions: ChatMenuActions,
 ) {
+    val scheme = MaterialTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(top = topInset)
-            .height(COMPACT_HEADER_HEIGHT)
+            .padding(top = topInset + 4.dp, bottom = 4.dp)
+            .height(COMPACT_HEADER_ROW_HEIGHT)
             .padding(horizontal = SIDE_PADDING),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(SIDE_GAP),
     ) {
         HeaderCircle(onClick = onBack) {
-            Icon(MaterialSymbols.Rounded.Arrow_back, contentDescription = stringResource(R.string.common_back))
+            Icon(
+                MaterialSymbols.Rounded.Arrow_back,
+                contentDescription = stringResource(R.string.common_back),
+                tint = scheme.onSurface,
+                modifier = Modifier.size(20.dp),
+            )
         }
-        Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(INCOGNITO_MARK_GAP)) {
+
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(INCOGNITO_MARK_GAP),
+            ) {
                 if (state.incognito) IncognitoMark()
+                if (state.executionMode != ChatExecutionMode.CHAT) {
+                    val modeTag = when (state.executionMode) {
+                        ChatExecutionMode.CODE -> stringResource(R.string.home_mode_code).uppercase()
+                        ChatExecutionMode.PLAN -> stringResource(R.string.chat_mode_plan).uppercase()
+                        ChatExecutionMode.CHAT -> ""
+                    }
+                    Text(
+                        text = modeTag,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = TacticalMonoFont,
+                            fontSize = 9.5.sp,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = if (state.executionMode == ChatExecutionMode.PLAN) scheme.tertiary else scheme.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(
+                                (if (state.executionMode == ChatExecutionMode.PLAN) scheme.tertiaryContainer else scheme.primaryContainer)
+                                    .copy(alpha = 0.85f),
+                            )
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
                 Text(
                     title,
-                    style = MaterialTheme.typography.titleMediumEmphasized,
+                    style = MaterialTheme.typography.titleSmallEmphasized,
+                    fontWeight = FontWeight.Bold,
                     textAlign = TextAlign.Center,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false).then(if (state.isStarted) Modifier.renameOnLongPress(actions.rename) else Modifier),
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .then(if (state.isStarted) Modifier.renameOnLongPress(actions.rename) else Modifier),
                 )
             }
-            HeaderSubtitle(state, onPickModel = actions.pickModel, onOpenContext = actions.openContext)
-        }
-        val toggleIncognito = actions.toggleIncognito
-        val createProject = actions.createProjectFolder
-        when {
-            state.isStarted -> HeaderAvatar(state, actions)
-            createProject != null && toggleIncognito != null -> Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                HeaderCircle(onClick = createProject) {
-                    Icon(
-                        MaterialSymbols.Rounded.Create_new_folder,
-                        contentDescription = stringResource(R.string.chat_project_folder_action),
-                        tint = if (state.folderName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IncognitoToggle(state.incognito, toggleIncognito)
-            }
-            toggleIncognito != null -> IncognitoToggle(state.incognito, toggleIncognito)
-            createProject != null -> HeaderCircle(onClick = createProject) {
-                Icon(
-                    MaterialSymbols.Rounded.Create_new_folder,
-                    contentDescription = stringResource(R.string.chat_project_folder_action),
-                    tint = if (state.folderName != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            else -> Spacer(Modifier.size(HEADER_BUTTON))
-        }
-    }
-}
-
-@Composable
-private fun IncognitoToggle(active: Boolean, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = if (active) colors.primaryContainer else colors.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
-        border = BorderStroke(1.dp, if (active) colors.primary.copy(alpha = 0.45f) else colors.outlineVariant.copy(alpha = 0.55f)),
-        modifier = Modifier.size(HEADER_BUTTON),
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Icon(
-                GhostIcon,
-                contentDescription = stringResource(R.string.incognito_toggle),
-                tint = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+            HeaderModelAndContextPill(
+                state = state,
+                onPickModel = actions.pickModel,
+                onOpenContext = actions.openContext,
             )
+        }
+
+        val openOptions = actions.openOptions
+        when {
+            openOptions != null -> HeaderCircle(
+                onClick = openOptions,
+                accent = if (state.executionMode != ChatExecutionMode.CHAT || state.incognito) scheme.primary else null,
+            ) {
+                Icon(
+                    MaterialSymbols.Rounded.Tune,
+                    contentDescription = stringResource(R.string.chat_options_title),
+                    tint = if (state.executionMode != ChatExecutionMode.CHAT || state.incognito) scheme.primary else scheme.onSurface,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+            state.isStarted -> HeaderAvatar(state, actions)
+            else -> Spacer(Modifier.size(HEADER_BUTTON))
         }
     }
 }
@@ -162,74 +185,91 @@ internal fun IncognitoMark() {
     )
 }
 
-private val INCOGNITO_MARK_SIZE = 18.dp
-private val INCOGNITO_MARK_GAP = 6.dp
-
 @Composable
-private fun HeaderSubtitle(state: ChatUiState, onPickModel: () -> Unit, onOpenContext: () -> Unit) {
+private fun HeaderModelAndContextPill(
+    state: ChatUiState,
+    onPickModel: () -> Unit,
+    onOpenContext: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val statusColors = LocalStatusColors.current
     val meter = state.context.takeIf { state.isStarted && state.contextDisplay != ContextDisplay.MENU }
-    val colors = MaterialTheme.colorScheme
     val model = state.modelName?.let(ModelDisplayName::short) ?: stringResource(R.string.chat_change_model)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (state.isStarted) {
-            Text(
-                model,
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+    val effort = state.selection?.reasoningEffort
+    val hasReasoning = effort != null && effort != ReasoningEffort.NONE
+
+    Kx3GlassSurface(
+        shape = CircleShape,
+        color = scheme.surfaceContainerLow,
+        chrome = true,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
                 modifier = Modifier
                     .weight(1f, fill = false)
                     .clip(CircleShape)
                     .clickable(onClick = onPickModel)
-                    .padding(horizontal = TAP_PADDING_H, vertical = TAP_PADDING_V),
-            )
-        } else {
-            Surface(
-                onClick = onPickModel,
-                shape = CircleShape,
-                color = colors.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
-                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
-                modifier = Modifier.weight(1f, fill = false),
+                    .padding(start = 6.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
             ) {
-                Row(
-                    Modifier.padding(start = MODEL_START_PADDING, end = MODEL_END_PADDING, top = TAP_PADDING_V, bottom = TAP_PADDING_V),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(RING_GAP),
-                ) {
-                    VendorGlyph(state.modelFamily, size = MODEL_GLYPH, tint = colors.onSurfaceVariant)
-                    Text(
-                        model,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    Icon(
-                        MaterialSymbols.Rounded.Arrow_drop_down,
-                        contentDescription = stringResource(R.string.chat_change_model),
-                        tint = colors.onSurfaceVariant,
-                        modifier = Modifier.size(MODEL_ARROW),
+                VendorGlyph(state.modelFamily, size = MODEL_GLYPH, tint = scheme.primary)
+                Text(
+                    text = model,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (hasReasoning) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(statusColors.warning),
                     )
                 }
+                Icon(
+                    MaterialSymbols.Rounded.Arrow_drop_down,
+                    contentDescription = stringResource(R.string.chat_change_model),
+                    tint = scheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
             }
-        }
-        if (meter != null) {
-            val description = meter.description()
-            Text(SUBTITLE_SEPARATOR, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
-            Row(
-                Modifier
-                    .clip(CircleShape)
-                    .clickable(onClick = onOpenContext)
-                    .semantics { contentDescription = description }
-                    .padding(horizontal = TAP_PADDING_H, vertical = TAP_PADDING_V),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(RING_GAP),
-            ) {
-                ContextRing(meter.fraction, SUBTITLE_RING)
-                if (state.contextDisplay == ContextDisplay.NUMBERS) {
-                    Text(meter.tokenLabel(), style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant, maxLines = 1)
+
+            if (meter != null) {
+                val description = meter.description()
+                Box(
+                    modifier = Modifier
+                        .size(width = 1.dp, height = 12.dp)
+                        .background(scheme.outlineVariant.copy(alpha = 0.7f)),
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .clickable(onClick = onOpenContext)
+                        .semantics { contentDescription = description }
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    ContextRing(meter.fraction, SUBTITLE_RING)
+                    if (state.contextDisplay == ContextDisplay.NUMBERS) {
+                        Text(
+                            text = meter.tokenLabel(),
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = TacticalMonoFont,
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = scheme.onSurfaceVariant,
+                            maxLines = 1,
+                        )
+                    }
                 }
             }
         }
@@ -266,16 +306,21 @@ internal fun Modifier.renameOnLongPress(rename: () -> Unit): Modifier = this
     .combinedClickable(onLongClickLabel = stringResource(R.string.home_rename), onLongClick = rename, onClick = {})
 
 @Composable
-private fun HeaderCircle(onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun HeaderCircle(
+    onClick: () -> Unit,
+    accent: Color? = null,
+    content: @Composable () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
-    Surface(
+    Kx3GlassSurface(
         onClick = onClick,
         shape = CircleShape,
-        color = colors.surfaceContainerHigh.copy(alpha = CIRCLE_ALPHA),
-        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f)),
+        color = colors.surfaceContainerLow,
+        accentBorder = accent,
+        chrome = true,
         modifier = Modifier.size(HEADER_BUTTON),
     ) {
-        Box(contentAlignment = Alignment.Center) { content() }
+        Box(contentAlignment = Alignment.Center, modifier = Modifier.size(HEADER_BUTTON)) { content() }
     }
 }
 
@@ -295,21 +340,16 @@ private fun Modifier.headerFade(color: Color): Modifier = drawBehind {
     )
 }
 
-private val COMPACT_HEADER_HEIGHT = 60.dp
-private val HEADER_BUTTON = 44.dp
-private val AVATAR_SIZE = 40.dp
-private val SIDE_PADDING = 8.dp
-private val SIDE_GAP = 4.dp
-private val TAP_PADDING_H = 6.dp
-private val TAP_PADDING_V = 3.dp
-private val RING_GAP = 5.dp
-private val MODEL_START_PADDING = 8.dp
-private val MODEL_END_PADDING = 2.dp
-private val MODEL_GLYPH = 12.dp
-private val MODEL_ARROW = 18.dp
+private val COMPACT_HEADER_HEIGHT = 66.dp
+private val COMPACT_HEADER_ROW_HEIGHT = 58.dp
+private val HEADER_BUTTON = 42.dp
+private val AVATAR_SIZE = 38.dp
+private val SIDE_PADDING = 10.dp
+private val SIDE_GAP = 6.dp
+private val MODEL_GLYPH = 13.dp
 private val SUBTITLE_RING = 12.dp
-private val FADE_HEIGHT = 28.dp
-private const val SUBTITLE_SEPARATOR = "·"
-private const val CIRCLE_ALPHA = 0.8f
-private const val TOP_ALPHA = 0.97f
-private const val BAND_ALPHA = 0.9f
+private val FADE_HEIGHT = 24.dp
+private val INCOGNITO_MARK_SIZE = 16.dp
+private val INCOGNITO_MARK_GAP = 5.dp
+private const val TOP_ALPHA = 0.96f
+private const val BAND_ALPHA = 0.86f

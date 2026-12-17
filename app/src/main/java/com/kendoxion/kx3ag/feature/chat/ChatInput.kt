@@ -19,12 +19,8 @@ import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.annotation.StringRes
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -91,16 +87,30 @@ import androidx.compose.ui.unit.dp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Arrow_upward
 import com.composables.icons.materialsymbols.rounded.Attach_file
+import com.composables.icons.materialsymbols.rounded.Build
 import com.composables.icons.materialsymbols.rounded.Check
+import com.composables.icons.materialsymbols.rounded.Check_circle
 import com.composables.icons.materialsymbols.rounded.Close
 import com.composables.icons.materialsymbols.rounded.Mic
+import com.composables.icons.materialsymbols.rounded.Pause
+import com.composables.icons.materialsymbols.rounded.Play_arrow
+import com.composables.icons.materialsymbols.rounded.Rocket_launch
+import com.composables.icons.materialsymbols.rounded.Warning
 import com.composables.icons.materialsymbols.roundedfilled.Stop
 import com.kendoxion.kx3ag.R
+import com.kendoxion.kx3ag.conversation.GoalState
+import com.kendoxion.kx3ag.conversation.GoalStatus
 import com.kendoxion.kx3ag.data.attachments.Attachment
 import com.kendoxion.kx3ag.ui.text.QuoteMarks
 import com.kendoxion.kx3ag.ui.haptics.clickHaptics
 import com.kendoxion.kx3ag.ui.haptics.rememberHaptics
+import com.kendoxion.kx3ag.ui.theme.Kx3GlassSurface
+import com.kendoxion.kx3ag.ui.theme.LocalStatusColors
+import com.kendoxion.kx3ag.ui.theme.TacticalMonoFont
 import com.kendoxion.kx3ag.voice.DictationState
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.height
 
 private val InlineShape = RoundedCornerShape(percent = 50)
 private val StackedShape = RoundedCornerShape(28.dp)
@@ -187,23 +197,31 @@ fun ChatInput(
         if (steering) {
             StopButton(onClick = { haptics.confirm(); onStop() })
             Spacer(Modifier.width(SIDE_BUTTON_GAP))
-        }
-        ActionButton(
-            action = action,
-            enabled = action != ComposerAction.SEND || (canSend && !isDictating),
-            onClick = {
-                haptics.confirm()
-                when (action) {
-                    ComposerAction.STOP -> onStop()
-                    ComposerAction.SEND -> {
-                        sentText = QuoteMarks.plain(text).ifBlank { null }
-                        onSend()
+            QueueSteerPill(
+                onClick = {
+                    haptics.confirm()
+                    sentText = QuoteMarks.plain(text).ifBlank { null }
+                    onSend()
+                },
+            )
+        } else {
+            ActionButton(
+                action = action,
+                enabled = action != ComposerAction.SEND || (canSend && !isDictating),
+                onClick = {
+                    haptics.confirm()
+                    when (action) {
+                        ComposerAction.STOP -> onStop()
+                        ComposerAction.SEND -> {
+                            sentText = QuoteMarks.plain(text).ifBlank { null }
+                            onSend()
+                        }
+                        ComposerAction.DICTATE -> dictation?.onStart?.invoke()
+                        ComposerAction.FINISH_DICTATION -> dictation?.onFinish?.invoke()
                     }
-                    ComposerAction.DICTATE -> dictation?.onStart?.invoke()
-                    ComposerAction.FINISH_DICTATION -> dictation?.onFinish?.invoke()
-                }
-            },
-        )
+                },
+            )
+        }
     }
     val field = @Composable { fieldModifier: Modifier ->
         if (isDictating && dictation != null) {
@@ -235,14 +253,20 @@ fun ChatInput(
     val scheme = MaterialTheme.colorScheme
     val composerFill = if (scheme.isDarkScheme) scheme.surfaceContainerLow else scheme.surfaceContainerHigh
     val composerBorderColor by animateColorAsState(
-        targetValue = if (focused) scheme.primary.copy(alpha = 0.52f) else scheme.outlineVariant.copy(alpha = 0.72f),
+        targetValue = if (focused) scheme.primary.copy(alpha = 0.68f) else scheme.outlineVariant.copy(alpha = 0.72f),
         label = "composer-border",
     )
+    val composerBorderWidth by animateDpAsState(
+        targetValue = if (focused) 1.35.dp else 1.dp,
+        label = "composer-border-width",
+    )
     Box(modifier.fillMaxWidth().onSizeChanged { composerWidth = it.width }) {
-        Surface(
+        Kx3GlassSurface(
             shape = if (stacked || attachments.isNotEmpty() || isImporting || queue?.items?.isNotEmpty() == true) StackedShape else InlineShape,
             color = composerFill,
-            border = BorderStroke(1.dp, composerBorderColor),
+            border = BorderStroke(composerBorderWidth, composerBorderColor),
+            chrome = true,
+            shadowElevation = if (focused) 10.dp else 4.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(Modifier.padding(COMPOSER_INSET).animateContentSize()) {
@@ -320,6 +344,334 @@ private fun StopButton(onClick: () -> Unit) {
         modifier = Modifier.size(ACTION_SIZE),
     ) {
         Icon(MaterialSymbols.RoundedFilled.Stop, contentDescription = stringResource(R.string.chat_stop))
+    }
+}
+
+/**
+ * Sage-tinted Queue / Steer pill shown alongside Stop while assistant is streaming and user types.
+ */
+@Composable
+private fun QueueSteerPill(onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = scheme.primaryContainer,
+        contentColor = scheme.onPrimaryContainer,
+        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.55f)),
+        modifier = Modifier.height(ACTION_SIZE),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 12.dp),
+        ) {
+            Icon(
+                imageVector = MaterialSymbols.Rounded.Arrow_upward,
+                contentDescription = stringResource(R.string.chat_queue_steer),
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(R.string.chat_queue_steer),
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/**
+ * Floating Active Task / Goal telemetry pill docked cleanly above the composer while streaming.
+ */
+@Composable
+internal fun ActiveTaskPill(
+    label: String,
+    stepBadge: String?,
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Kx3GlassSurface(
+        shape = CircleShape,
+        color = scheme.surfaceContainer,
+        accentBorder = scheme.primary.copy(alpha = 0.45f),
+        chrome = true,
+        modifier = modifier.fillMaxWidth().padding(bottom = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 5.dp, bottom = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(14.dp),
+                strokeWidth = 2.dp,
+                color = scheme.primary,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+            if (!stepBadge.isNullOrBlank()) {
+                Text(
+                    text = stepBadge,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = TacticalMonoFont,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = scheme.primary,
+                )
+            }
+            Surface(
+                onClick = onStop,
+                shape = CircleShape,
+                color = scheme.errorContainer,
+                contentColor = scheme.onErrorContainer,
+            ) {
+                Text(
+                    text = stringResource(R.string.chat_stop),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Floating Goal Progress Pill docked cleanly above `ChatInput`:
+ * shows live turn progress (`Goal 3/8`), milestone progress (`2/4`), status badge,
+ * and 1-tap Pause / Resume / Stop controls.
+ */
+@Composable
+internal fun GoalProgressPill(
+    goal: GoalState,
+    onPause: () -> Unit,
+    onResume: () -> Unit,
+    onStop: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val statusColors = LocalStatusColors.current
+    val accent = when (goal.status) {
+        GoalStatus.RUNNING -> scheme.primary
+        GoalStatus.PAUSED -> statusColors.warning
+        GoalStatus.DONE -> statusColors.success
+        GoalStatus.BLOCKED -> scheme.error
+        GoalStatus.STOPPED -> scheme.outline
+    }
+    val turnDisplay = if (goal.status == GoalStatus.RUNNING) (goal.currentTurn + 1).coerceAtMost(goal.maxTurns) else goal.currentTurn
+    val milestonesBadge = if (goal.milestones.isNotEmpty()) " · ${goal.completedCount}/${goal.milestones.size}" else ""
+    val headerMono = stringResource(R.string.goal_pill_turns, turnDisplay, goal.maxTurns) + milestonesBadge
+
+    Kx3GlassSurface(
+        shape = RoundedCornerShape(18.dp),
+        color = scheme.surfaceContainer,
+        accentBorder = accent.copy(alpha = 0.5f),
+        chrome = true,
+        modifier = modifier.fillMaxWidth().padding(bottom = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 12.dp, end = 6.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            when (goal.status) {
+                GoalStatus.RUNNING -> CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = accent,
+                )
+                GoalStatus.DONE -> Icon(
+                    MaterialSymbols.Rounded.Check_circle,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                GoalStatus.PAUSED -> Icon(
+                    MaterialSymbols.Rounded.Pause,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+                GoalStatus.BLOCKED, GoalStatus.STOPPED -> Icon(
+                    MaterialSymbols.Rounded.Warning,
+                    contentDescription = null,
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = headerMono,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = TacticalMonoFont,
+                            fontWeight = FontWeight.Bold,
+                        ),
+                        color = accent,
+                        maxLines = 1,
+                    )
+                    val statusTag = when (goal.status) {
+                        GoalStatus.RUNNING -> stringResource(R.string.goal_status_running)
+                        GoalStatus.PAUSED -> stringResource(R.string.goal_status_paused)
+                        GoalStatus.DONE -> stringResource(R.string.goal_status_done)
+                        GoalStatus.BLOCKED -> stringResource(R.string.goal_status_blocked)
+                        GoalStatus.STOPPED -> stringResource(R.string.goal_status_stopped)
+                    }
+                    Surface(
+                        shape = CircleShape,
+                        color = accent.copy(alpha = 0.16f),
+                    ) {
+                        Text(
+                            text = statusTag,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = accent,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+                Text(
+                    text = goal.lastReason.ifBlank { goal.goal },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            when (goal.status) {
+                GoalStatus.RUNNING -> {
+                    IconButton(onClick = onPause, modifier = Modifier.size(34.dp)) {
+                        Icon(MaterialSymbols.Rounded.Pause, contentDescription = stringResource(R.string.goal_action_pause), tint = statusColors.warning, modifier = Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = onStop, modifier = Modifier.size(34.dp)) {
+                        Icon(MaterialSymbols.RoundedFilled.Stop, contentDescription = stringResource(R.string.chat_stop), tint = scheme.error, modifier = Modifier.size(18.dp))
+                    }
+                }
+                GoalStatus.PAUSED, GoalStatus.BLOCKED -> {
+                    Surface(
+                        onClick = onResume,
+                        shape = CircleShape,
+                        color = scheme.primaryContainer,
+                        contentColor = scheme.onPrimaryContainer,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                        ) {
+                            Icon(MaterialSymbols.Rounded.Play_arrow, contentDescription = null, modifier = Modifier.size(14.dp))
+                            Text(stringResource(R.string.goal_action_resume), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    IconButton(onClick = onStop, modifier = Modifier.size(34.dp)) {
+                        Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.common_close), tint = scheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                    }
+                }
+                GoalStatus.DONE, GoalStatus.STOPPED -> {
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(34.dp)) {
+                        Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.common_close), tint = scheme.onSurfaceVariant, modifier = Modifier.size(17.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 1-tap "Execute Plan" action card shown in PLAN mode right below an architectural plan,
+ * supporting Dual-Model Planning (switching to an optional configured Builder model on execute).
+ */
+@Composable
+internal fun ExecutePlanActionCard(
+    builderModelShort: String?,
+    onExecutePlan: (useBuilder: Boolean) -> Unit,
+    onPickBuilderModel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    Kx3GlassSurface(
+        shape = RoundedCornerShape(18.dp),
+        color = scheme.surfaceContainer,
+        accentBorder = scheme.primary.copy(alpha = 0.5f),
+        chrome = true,
+        modifier = modifier.fillMaxWidth().padding(bottom = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Icon(
+                MaterialSymbols.Rounded.Rocket_launch,
+                contentDescription = null,
+                tint = scheme.primary,
+                modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                Text(
+                    text = stringResource(R.string.plan_ready_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                )
+                Text(
+                    text = if (builderModelShort != null) {
+                        stringResource(R.string.plan_builder_selected, builderModelShort)
+                    } else {
+                        stringResource(R.string.plan_ready_subtitle)
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Surface(
+                onClick = onPickBuilderModel,
+                shape = CircleShape,
+                color = scheme.surfaceContainerHigh,
+                contentColor = scheme.onSurfaceVariant,
+            ) {
+                Icon(
+                    MaterialSymbols.Rounded.Build,
+                    contentDescription = stringResource(R.string.plan_pick_builder),
+                    modifier = Modifier.padding(7.dp).size(15.dp),
+                )
+            }
+            Surface(
+                onClick = { onExecutePlan(builderModelShort != null) },
+                shape = CircleShape,
+                color = scheme.primary,
+                contentColor = scheme.onPrimary,
+            ) {
+                Text(
+                    text = stringResource(R.string.plan_execute_btn),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
+            }
+        }
     }
 }
 

@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SegmentedListItem
@@ -21,8 +22,13 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,21 +36,54 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Add
+import com.composables.icons.materialsymbols.rounded.Arrow_downward
+import com.composables.icons.materialsymbols.rounded.Arrow_upward
+import com.composables.icons.materialsymbols.rounded.Autorenew
+import com.composables.icons.materialsymbols.rounded.Close
 import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
 import com.composables.icons.materialsymbols.roundedfilled.Check_circle
+import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.AppSettings
+import com.kendoxion.kx3ag.data.settings.ModelSelection
+import com.kendoxion.kx3ag.feature.chat.ModelDisplayName
+import com.kendoxion.kx3ag.feature.models.ModelPickerSheet
 import com.kendoxion.kx3ag.ui.components.SectionHeader
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
 import com.kendoxion.kx3ag.ui.components.ShapeBadge
 import com.kendoxion.kx3ag.ui.components.appViewModel
 import com.kendoxion.kx3ag.ui.components.groupedListColors
+import com.kendoxion.kx3ag.ui.theme.TacticalMonoFont
+import kotlinx.coroutines.launch
 
 @Composable
 fun ModelsScreen(onBack: () -> Unit, onEditProvider: (providerId: String?) -> Unit) {
     val viewModel = appViewModel { SettingsViewModel(it.settings) }
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val container = (context.applicationContext as App).container
+    val scope = rememberCoroutineScope()
+    var pickingFallback by rememberSaveable { mutableStateOf(false) }
+
+    val updateChain: (List<ModelSelection>) -> Unit = { next ->
+        scope.launch { container.settings.updateFallbackChain(next) }
+    }
+
+    if (pickingFallback) {
+        val current = settings
+        ModelPickerSheet(
+            model = current?.activeSelection,
+            agentId = null,
+            onSelectModel = { picked ->
+                val existing = current?.fallbackChain.orEmpty()
+                updateChain(existing + picked)
+                pickingFallback = false
+            },
+            onSelectAgent = {},
+            onDismiss = { pickingFallback = false },
+        )
+    }
 
     SettingsScaffold(stringResource(R.string.settings_models), onBack) { padding ->
         val current = settings ?: return@SettingsScaffold
@@ -58,6 +97,27 @@ fun ModelsScreen(onBack: () -> Unit, onEditProvider: (providerId: String?) -> Un
             }
             item { SectionHeader(stringResource(R.string.settings_section_providers)) }
             providerItems(current, onEditProvider)
+            item(key = "fallback-header") {
+                SectionHeader(stringResource(R.string.models_fallback_section))
+            }
+            item(key = "fallback-caption") {
+                SectionCaption(stringResource(R.string.models_fallback_caption))
+            }
+            fallbackChainItems(
+                settings = current,
+                onMove = { from, to ->
+                    val list = current.fallbackChain.toMutableList()
+                    if (from in list.indices && to in list.indices) {
+                        val moved = list.removeAt(from)
+                        list.add(to, moved)
+                        updateChain(list)
+                    }
+                },
+                onRemove = { idx ->
+                    updateChain(current.fallbackChain.filterIndexed { i, _ -> i != idx })
+                },
+                onAdd = { pickingFallback = true },
+            )
         }
     }
 }
@@ -109,6 +169,11 @@ private fun LazyListScope.providerItems(settings: AppSettings, onEditProvider: (
     itemsIndexed(settings.providers, key = { _, provider -> provider.id }) { index, provider ->
         val isActive = settings.activeSelection?.providerId == provider.id
         val remembered = settings.rememberedModels[provider.id]?.modelId
+        val keyCount = provider.allApiKeys().size
+        val subtitle = buildString {
+            append(remembered ?: provider.baseUrl)
+            if (keyCount > 1) append(" · $keyCount keys")
+        }
         SegmentedListItem(
             onClick = { onEditProvider(provider.id) },
             shapes = ListItemDefaults.segmentedShapes(index, count),
@@ -116,7 +181,7 @@ private fun LazyListScope.providerItems(settings: AppSettings, onEditProvider: (
             leadingContent = { ShapeBadge(MaterialSymbols.Rounded.Hub) },
             supportingContent = {
                 Text(
-                    remembered ?: provider.baseUrl,
+                    subtitle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -141,5 +206,75 @@ private fun LazyListScope.providerItems(settings: AppSettings, onEditProvider: (
                 )
             },
         ) { Text(stringResource(R.string.settings_add_provider), style = MaterialTheme.typography.titleMediumEmphasized) }
+    }
+}
+
+private fun LazyListScope.fallbackChainItems(
+    settings: AppSettings,
+    onMove: (Int, Int) -> Unit,
+    onRemove: (Int) -> Unit,
+    onAdd: () -> Unit,
+) {
+    val chain = settings.fallbackChain
+    val total = chain.size + 1
+    itemsIndexed(chain, key = { _, sel -> "fb:${sel.providerId}:${sel.modelId}" }) { index, sel ->
+        val providerName = settings.provider(sel.providerId)?.name ?: sel.providerId
+        SegmentedListItem(
+            onClick = {},
+            shapes = ListItemDefaults.segmentedShapes(index, total),
+            colors = groupedListColors(),
+            leadingContent = { ShapeBadge(MaterialSymbols.Rounded.Autorenew) },
+            supportingContent = {
+                Text(
+                    "#${index + 1} · $providerName",
+                    fontFamily = TacticalMonoFont,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            trailingContent = {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (index > 0) {
+                        IconButton(onClick = { onMove(index, index - 1) }, modifier = Modifier.size(34.dp)) {
+                            Icon(MaterialSymbols.Rounded.Arrow_upward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    if (index < chain.lastIndex) {
+                        IconButton(onClick = { onMove(index, index + 1) }, modifier = Modifier.size(34.dp)) {
+                            Icon(MaterialSymbols.Rounded.Arrow_downward, contentDescription = null, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                    IconButton(onClick = { onRemove(index) }, modifier = Modifier.size(34.dp)) {
+                        Icon(MaterialSymbols.Rounded.Close, contentDescription = stringResource(R.string.common_close), modifier = Modifier.size(18.dp))
+                    }
+                }
+            },
+        ) {
+            Text(
+                ModelDisplayName.short(sel.modelId),
+                style = MaterialTheme.typography.titleMediumEmphasized,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    item(key = "add-fallback") {
+        SegmentedListItem(
+            onClick = onAdd,
+            shapes = ListItemDefaults.segmentedShapes(total - 1, total),
+            colors = groupedListColors(),
+            leadingContent = {
+                ShapeBadge(
+                    MaterialSymbols.Rounded.Add,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+            },
+            supportingContent = if (chain.isEmpty()) {
+                { Text(stringResource(R.string.models_fallback_empty)) }
+            } else {
+                null
+            },
+        ) { Text(stringResource(R.string.models_fallback_add), style = MaterialTheme.typography.titleMediumEmphasized) }
     }
 }

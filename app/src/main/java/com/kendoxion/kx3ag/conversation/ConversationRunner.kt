@@ -12,6 +12,7 @@ import com.kendoxion.kx3ag.data.db.MessageRole
 import com.kendoxion.kx3ag.data.db.MessageStatus
 import com.kendoxion.kx3ag.data.settings.AgentProfile
 import com.kendoxion.kx3ag.data.settings.AppSettings
+import com.kendoxion.kx3ag.data.settings.ChatExecutionMode
 import com.kendoxion.kx3ag.data.settings.ProviderProfile
 import com.kendoxion.kx3ag.data.settings.SettingsRepository
 import com.kendoxion.kx3ag.data.settings.ToolPermission
@@ -27,7 +28,9 @@ import com.kendoxion.kx3ag.llm.models.ReasoningEffort
 import com.kendoxion.kx3ag.data.models.ModelCatalog
 import com.kendoxion.kx3ag.data.settings.ModelSelection
 import com.kendoxion.kx3ag.llm.CompletionEvent
+import com.kendoxion.kx3ag.llm.CompletionRouter
 import com.kendoxion.kx3ag.llm.ProviderException
+import com.kendoxion.kx3ag.llm.RouteSwitchEvent
 import com.kendoxion.kx3ag.llm.isOfficialOpenAi
 import com.kendoxion.kx3ag.data.settings.ApiFormat
 import com.kendoxion.kx3ag.data.settings.EngineModeSwitcher
@@ -42,7 +45,9 @@ import com.kendoxion.kx3ag.llm.carriesReasoning
 import com.kendoxion.kx3ag.llm.promptFingerprint
 import com.kendoxion.kx3ag.llm.rejectsReplayedReasoning
 import com.kendoxion.kx3ag.llm.withoutReasoning
+import com.kendoxion.kx3ag.prompt.ExecutionModeDirectives
 import com.kendoxion.kx3ag.prompt.SystemPromptRenderer
+import com.kendoxion.kx3ag.tools.SecretRedactor
 import com.kendoxion.kx3ag.tools.ToolContext
 import com.kendoxion.kx3ag.tools.ToolOutcome
 import com.kendoxion.kx3ag.tools.ToolRegistry
@@ -93,6 +98,8 @@ class ConversationRunner(
     private val gate: ToolGate = ToolGate.Open,
     private val incognito: Boolean = false,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val goalStore: GoalStore? = null,
+    private val verifyRunner: (suspend (command: String) -> Pair<Int?, String>)? = null,
 ) {
     private val jobs = ConcurrentHashMap<String, Job>()
     private val titler = ChatTitler(chats, completions, catalog)
@@ -103,6 +110,9 @@ class ConversationRunner(
 
     private val _compacting = MutableStateFlow<Set<String>>(emptySet())
     private val _compactFailures = MutableSharedFlow<CompactFailure>(extraBufferCapacity = 1)
+    private val _routeNotices = MutableSharedFlow<RouteSwitchNotice>(extraBufferCapacity = 4)
+    private val router = CompletionRouter()
+    private val emptyGoals = MutableStateFlow<Map<String, GoalState>>(emptyMap())
 
     val drafts: StateFlow<Map<String, StreamingDraft>> = _drafts.asStateFlow()
 
@@ -110,7 +120,11 @@ class ConversationRunner(
 
     val compactFailures: SharedFlow<CompactFailure> = _compactFailures.asSharedFlow()
 
+    val routeNotices: SharedFlow<RouteSwitchNotice> = _routeNotices.asSharedFlow()
+
     val queues: StateFlow<Map<String, List<QueuedMessage>>> = _queues.asStateFlow()
+
+    val goals: StateFlow<Map<String, GoalState>> = goalStore?.states ?: emptyGoals.asStateFlow()
 
     val activity: Flow<Map<String, ChatActivity>> = combine(_drafts, prompts.pending, background.running) { drafts, asked, backgrounded ->
         (drafts.keys + backgrounded).associateWith { chatId ->
@@ -124,7 +138,64 @@ class ConversationRunner(
     }
 
     private suspend fun receiveBackgroundReport(report: BackgroundCommands.Report) {
-        if (chats.chat(report.chatId) != null) send(report.chatId, report.text, emptyList(), countForProfile = false)
+        if (chats.chat(report.chatId) != null) {
+            val redact = settings.current().network.secretRedactionEnabled
+            send(report.chatId, SecretRedactor.redact(report.text, redact), emptyList(), countForProfile = false)
+        }
+    }
+
+    suspend fun startGoal(
+        chatId: String?,
+        goal: String,
+        maxTurns: Int = GoalLoop.DEFAULT_MAX_TURNS,
+        verifyCommand: String = "",
+        milestones: List<String> = emptyList(),
+        keepImproving: Boolean = false,
+        selection: ModelSelection? = null,
+        agentId: String? = null,
+    ): String {
+        val current = settings.current()
+        val chosen = selection ?: current.activeSelection ?: throw NoModelConfiguredException()
+        val targetChatId = chatId ?: chats.createChat(titleFrom("/goal $goal", emptyList()), chosen, current.agent(agentId).id).id
+        val state = GoalLoop.start(
+            chatId = targetChatId,
+            goal = goal,
+            maxTurns = maxTurns,
+            verifyCommand = verifyCommand,
+            milestones = milestones,
+            keepImproving = keepImproving,
+            now = clock(),
+        )
+        goalStore?.save(state)
+        send(targetChatId, GoalLoop.initialPrompt(state), emptyList())
+        return targetChatId
+    }
+
+    fun pauseGoal(chatId: String) {
+        val current = goalStore?.get(chatId) ?: return
+        goalStore.save(GoalLoop.pause(current, clock()))
+        cancel(chatId)
+    }
+
+    fun resumeGoal(chatId: String) {
+        val current = goalStore?.get(chatId) ?: return
+        val resumed = GoalLoop.resume(current, clock())
+        goalStore.save(resumed)
+        scope.launch {
+            if (chats.chat(chatId) != null) {
+                send(chatId, GoalLoop.continuationPrompt(resumed), emptyList(), countForProfile = false)
+            }
+        }
+    }
+
+    fun stopGoal(chatId: String) {
+        val current = goalStore?.get(chatId)
+        if (current != null) goalStore.save(GoalLoop.stop(current, clock()))
+        cancel(chatId)
+    }
+
+    fun dismissGoal(chatId: String) {
+        goalStore?.remove(chatId)
     }
 
     suspend fun startChat(
@@ -238,7 +309,7 @@ class ConversationRunner(
         val info = catalog.infoLoaded(model.provider.id, model.modelId)
         val history = Compaction.effective(chats.history(chatId))
         check(history.any { it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT }) { "Nothing to compact yet" }
-        val turns = buildTurns(agent, toolSettings, history, continuing = "", family = info.family) + ChatTurn(ChatTurn.Role.USER, Compaction.INSTRUCTION)
+        val turns = buildTurns(agent, toolSettings, history, continuing = "", family = info.family, visionCapable = info.traits.vision) + ChatTurn(ChatTurn.Role.USER, Compaction.INSTRUCTION)
         val options = CompletionOptions(
             reasoningEffort = null,
             reasoningControl = info.traits.reasoningControl,
@@ -248,7 +319,7 @@ class ConversationRunner(
         )
         val summary = StringBuilder()
         var usage: TokenUsage? = null
-        streamResilient(model, turns, toolSpecsFor(info, toolSettings), options).collect { event ->
+        streamResilient(chatId, current, model, turns, toolSpecsFor(info, toolSettings), options).collect { event ->
             when (event) {
                 is CompletionEvent.ContentDelta -> summary.append(event.text)
                 is CompletionEvent.Usage -> usage = event.usage.pricedWith(info.pricing)
@@ -328,11 +399,15 @@ class ConversationRunner(
                         val answered = outcome.draft.toolCalls.isEmpty()
                         val endsTurn = !answered && runTools(chatId, outcome.draft, toolSettings)
                         val finishing = answered || endsTurn
-                        val queued = takeQueue(chatId, release = self.takeIf { finishing })
+                        val queued = takeQueue(chatId, release = null)
                         if (queued.isNotEmpty()) {
                             appendQueued(chatId, queued)
                         } else if (finishing) {
+                            if (answered && advanceGoalIfActive(chatId, outcome.draft.content)) {
+                                continue
+                            }
                             if (answered) labelLater(chatId, activeModel, current)
+                            if (self != null) jobs.remove(chatId, self)
                             return
                         }
                     }
@@ -378,7 +453,7 @@ class ConversationRunner(
         val toolSpecs = toolSpecsFor(info, toolSettings)
         val message = resumed?.let { chats.reopen(it, model.modelId) } ?: chats.startAssistantMessage(chatId, model.modelId)
         val written = resumed?.content.orEmpty()
-        val turns = buildTurns(agent, toolSettings, chats.history(chatId).filterNot { it.id == message.id }, continuing = written, family = info.family)
+        val turns = buildTurns(agent, toolSettings, chats.history(chatId).filterNot { it.id == message.id }, continuing = written, family = info.family, visionCapable = traits.vision)
         val prompt = promptFingerprint(turns, toolSpecs)
         val accumulator = ToolCallAccumulator()
         val contentBuf = StringBuilder(written)
@@ -394,7 +469,8 @@ class ConversationRunner(
         }
         publish(chatId, draft)
         try {
-            streamResilient(model, turns, toolSpecs, options).collect { event ->
+            val activeSettings = settings.current()
+            streamResilient(chatId, activeSettings, model, turns, toolSpecs, options).collect { event ->
                 val urgent = when (event) {
                     is CompletionEvent.ContentDelta -> {
                         contentBuf.append(event.text)
@@ -455,15 +531,39 @@ class ConversationRunner(
         val toolSettings = agent.tools(current.tools)
         tools.awaitReady()
         val info = catalog.infoLoaded(model.provider.id, model.modelId)
-        return PromptPreview(buildTurns(agent, toolSettings, chats.history(chatId), continuing = "", family = info.family), toolSpecsFor(info, toolSettings))
+        return PromptPreview(buildTurns(agent, toolSettings, chats.history(chatId), continuing = "", family = info.family, visionCapable = info.traits.vision), toolSpecsFor(info, toolSettings))
     }
 
     private fun toolSpecsFor(info: ModelInfo, toolSettings: ToolSettings): List<ToolSpec> =
         if (info.traits.output == ModelOutput.IMAGE || info.toolUse == false) emptyList() else tools.specs(toolSettings)
 
+    private suspend fun advanceGoalIfActive(chatId: String, assistantText: String): Boolean {
+        val store = goalStore ?: return false
+        val activeGoal = store.get(chatId)?.takeIf { it.status == GoalStatus.RUNNING } ?: return false
+        var verifyCode: Int? = null
+        var verifyOutput = ""
+        if (activeGoal.verifyCommand.isNotBlank() && verifyRunner != null) {
+            val result = runCatching { verifyRunner.invoke(activeGoal.verifyCommand) }.getOrNull()
+            if (result != null) {
+                verifyCode = result.first
+                val redact = settings.current().network.secretRedactionEnabled
+                verifyOutput = SecretRedactor.redact(result.second, redact)
+            }
+        }
+        val judgment = GoalLoop.parseJudgment(assistantText, verifyCode)
+        val updated = GoalLoop.advance(activeGoal, judgment, verifyCode, verifyOutput, clock())
+        store.save(updated)
+        if (updated.status != GoalStatus.RUNNING) return false
+        chats.appendUserMessage(chatId, GoalLoop.continuationPrompt(updated), emptyList(), systemPrompt.contextNote(null))
+        return true
+    }
+
     private suspend fun runTools(chatId: String, round: StreamingDraft, toolSettings: ToolSettings): Boolean {
+        val planMode = settings.current().chat.executionMode == ChatExecutionMode.PLAN
         for (call in round.toolCalls) {
-            val outcome = if (isApproved(chatId, round, call, toolSettings)) {
+            val outcome = if (planMode && ExecutionModeDirectives.isToolBlockedInPlanMode(call.name, call.arguments)) {
+                ToolOutcome.error(PLAN_MODE_REFUSAL)
+            } else if (isApproved(chatId, round, call, toolSettings)) {
                 publish(chatId, round.copy(runningCallIds = setOf(call.id)))
                 if (gate.admit(call.name)) tools.run(call, toolSettings, ToolContext(chatId, background, call.id.takeUnless { incognito })) else ToolOutcome.error(LOCKED_REFUSAL)
             } else {
@@ -480,20 +580,31 @@ class ConversationRunner(
         return approvals.request(chatId, call)
     }
 
-    private suspend fun buildTurns(agent: AgentProfile, toolSettings: ToolSettings, fullHistory: List<MessageEntity>, continuing: String, family: ModelFamily?): List<ChatTurn> {
+    private suspend fun buildTurns(
+        agent: AgentProfile,
+        toolSettings: ToolSettings,
+        fullHistory: List<MessageEntity>,
+        continuing: String,
+        family: ModelFamily?,
+        visionCapable: Boolean = true,
+    ): List<ChatTurn> {
         val history = Compaction.effective(fullHistory)
         val contents = mutableMapOf<String, AttachmentContent>()
         history.flatMap { Attachment.decode(it.attachmentsJson) }.forEach { attachment ->
-            attachments.contentFor(attachment)?.let { contents[attachment.id] = it }
+            attachments.contentFor(attachment, visionCapable = visionCapable)?.let { contents[attachment.id] = it }
         }
-        val profileLevel = settings.current().profile.status().level
+        val currentSettings = settings.current()
+        val profileLevel = currentSettings.profile.status().level
+        val latestUserText = history.lastOrNull { it.role == MessageRole.USER }?.content.orEmpty()
         return TurnAssembler.assemble(systemPrompt.render(
                 agent,
                 tools.promptNotes(toolSettings),
-                if (gate.privateContextAllowed()) memories.instant() else emptyList(),
+                if (gate.privateContextAllowed()) memories.relevantMemories(latestUserText) else emptyList(),
                 activeSkills(toolSettings),
                 layer = PromptLayer.text(family),
                 profileLevel = profileLevel,
+                executionMode = currentSettings.chat.executionMode,
+                cavemanLevel = currentSettings.chat.cavemanLevel,
             ), history, contents, continuing)
     }
 
@@ -511,8 +622,33 @@ class ConversationRunner(
         return ResolvedModel(provider, active.modelId, active.reasoningEffort)
     }
 
-    private fun streamResilient(model: ResolvedModel, turns: List<ChatTurn>, toolSpecs: List<ToolSpec>, options: CompletionOptions): Flow<CompletionEvent> =
-        streamWithReplayFallback(model, turns, toolSpecs, options).retryWhileSilent(onRetry = ::logRetry)
+    private fun streamResilient(
+        chatId: String,
+        currentSettings: AppSettings,
+        model: ResolvedModel,
+        turns: List<ChatTurn>,
+        toolSpecs: List<ToolSpec>,
+        options: CompletionOptions,
+    ): Flow<CompletionEvent> {
+        val attempts = router.planAttempts(
+            primary = model.provider,
+            primaryModelId = model.modelId,
+            primaryEffort = model.reasoningEffort,
+            fallbackChain = currentSettings.fallbackChain,
+            resolveProvider = currentSettings::provider,
+        )
+        return router.streamWithResilience(
+            attempts = attempts,
+            openStream = { attempt ->
+                val resolved = ResolvedModel(attempt.providerWithKey, attempt.modelId, attempt.reasoningEffort)
+                streamWithReplayFallback(resolved, turns, toolSpecs, options).retryWhileSilent(onRetry = ::logRetry)
+            },
+            onRouteSwitched = { event ->
+                Log.i(STREAM_LOG_TAG, "Route switched on HTTP ${event.httpCode}: ${event.fromProviderName}/${event.fromModelId} -> ${event.toProviderName}/${event.toModelId} (key #${event.toKeyIndex + 1})")
+                _routeNotices.tryEmit(RouteSwitchNotice(chatId, event))
+            },
+        )
+    }
 
     private fun logRetry(attempt: Int, failure: ProviderException.Network, delayMs: Long) {
         Log.i(STREAM_LOG_TAG, "nothing received yet, retry $attempt in $delayMs ms after ${failure.kind}")
@@ -562,6 +698,7 @@ class ConversationRunner(
         const val CHARS_PER_TOKEN = 4
         const val NO_MODEL_SELECTED = "No model selected. Add a provider in settings."
         const val LOCKED_REFUSAL = "The phone is locked and the user did not confirm it, so this tool did not run. Do not retry it; tell the user to unlock the phone or confirm when asked, then try again."
+        const val PLAN_MODE_REFUSAL = "PLAN mode (read-only) is active: mutating tools and destructive shell commands are blocked. Use read-only inspection tools and present your step-by-step plan so the user can approve and execute it."
         val WHITESPACE = Regex("""\s+""")
         const val STREAM_PUBLISH_INTERVAL_MS = 32L
     }
@@ -577,6 +714,8 @@ private val ToolOutcome.messageStatus: MessageStatus
 enum class ChatActivity { WORKING, NEEDS_INPUT }
 
 class CompactFailure(val chatId: String, val reason: String)
+
+class RouteSwitchNotice(val chatId: String, val event: RouteSwitchEvent)
 
 data class QueuedMessage(val id: String, val text: String, val attachments: List<Attachment>)
 

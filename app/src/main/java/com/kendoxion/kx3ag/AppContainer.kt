@@ -11,6 +11,7 @@ import com.kendoxion.kx3ag.assistant.ScreenContextStore
 import com.kendoxion.kx3ag.conversation.BackgroundWorkService
 import com.kendoxion.kx3ag.conversation.ChatSpace
 import com.kendoxion.kx3ag.conversation.ConversationRunner
+import com.kendoxion.kx3ag.conversation.GoalStore
 import com.kendoxion.kx3ag.data.changes.ChangeRollback
 import com.kendoxion.kx3ag.data.changes.FileHistory
 import com.kendoxion.kx3ag.data.changes.FileSnapshots
@@ -25,6 +26,7 @@ import com.kendoxion.kx3ag.tools.AskUserTool
 import com.kendoxion.kx3ag.data.models.ModelCatalog
 import com.kendoxion.kx3ag.conversation.ToolApprovals
 import com.kendoxion.kx3ag.data.attachments.AttachmentStore
+import com.kendoxion.kx3ag.data.backup.Kx3BackupManager
 import com.kendoxion.kx3ag.data.chat.ChatDrafts
 import com.kendoxion.kx3ag.tools.chats.ExportChatTool
 import com.kendoxion.kx3ag.tools.chats.ListChatsTool
@@ -33,6 +35,7 @@ import com.kendoxion.kx3ag.tools.chats.SearchMessagesTool
 import com.kendoxion.kx3ag.data.updates.UpdateChecker
 import com.kendoxion.kx3ag.data.chat.ChatRepository
 import com.kendoxion.kx3ag.data.db.AppDatabase
+import com.kendoxion.kx3ag.data.memory.MemoryMetaStore
 import com.kendoxion.kx3ag.data.memory.MemoryStore
 import com.kendoxion.kx3ag.llm.EmbeddingClient
 import com.kendoxion.kx3ag.tools.memory.MemoryDeleteTool
@@ -75,6 +78,7 @@ import com.kendoxion.kx3ag.tools.ShowUiTool
 import com.kendoxion.kx3ag.tools.UseSkillTool
 import com.kendoxion.kx3ag.tools.harness.AutoDebugTool
 import com.kendoxion.kx3ag.tools.harness.CreateSkillTool
+import com.kendoxion.kx3ag.tools.harness.DoctorTool
 import com.kendoxion.kx3ag.tools.harness.GitDiffTool
 import com.kendoxion.kx3ag.tools.harness.GrepFilesTool
 import com.kendoxion.kx3ag.tools.harness.HttpRequestTool
@@ -163,7 +167,8 @@ class AppContainer(context: Context) {
     }
     val searchHistory = SearchHistory(appContext)
     val reminders = ReminderRepository(database.reminderDao(), ReminderAlarms(appContext))
-    val memories = MemoryStore(database.memoryDao(), EmbeddingClient(httpClients), settings.settings.map { it.tools.memory })
+    val memoryMeta = MemoryMetaStore(File(appContext.filesDir, MEMORY_META_FILE))
+    val memories = MemoryStore(database.memoryDao(), EmbeddingClient(httpClients), settings.settings.map { it.tools.memory }, metaStore = memoryMeta)
 
     private val networkWatch = NetworkWatch(appContext)
     val health = DeviceHealth(appContext, networkWatch, { visibility.isVisible.value }, { BackgroundWorkService.running })
@@ -218,6 +223,10 @@ class AppContainer(context: Context) {
     val mcpSignIn = McpSignIn(mcpOAuth, settings)
     val mcp = McpToolbox(httpClients, attachments, prompts, mcpOAuth, ::saveMcpSession, applicationScope)
 
+    private val isRedactionEnabled: suspend () -> Boolean = { settings.current().network.secretRedactionEnabled }
+
+    val doctorTool = DoctorTool(settings, gateway, python, shellAccess, mcp, chats, memories, isRedactionEnabled)
+
     val tools = ToolRegistry(
         listOf(
             WebSearchTool(WebSearcher(httpClients)),
@@ -236,14 +245,15 @@ class AppContainer(context: Context) {
             CreateSkillTool(skills),
             TodoWriteTool(),
             ProgressTrackerTool(deviceFiles),
-            AutoDebugTool(deviceFiles),
+            AutoDebugTool(deviceFiles, isRedactionEnabled),
+            doctorTool,
             MemorySaveTool(memories),
             MemoryUpdateTool(memories),
             MemoryDeleteTool(memories),
             MemorySearchTool(memories),
-            RunCommandTool(shellAccess),
+            RunCommandTool(shellAccess, isRedactionEnabled),
             StopCommandTool(),
-            RunPythonTool(python, shellAccess.workspace, phoneControl),
+            RunPythonTool(python, shellAccess.workspace, phoneControl, isRedactionEnabled),
             ListFilesTool(deviceFiles),
             IndexProjectTool(deviceFiles),
             GrepFilesTool(deviceFiles),
@@ -252,7 +262,7 @@ class AppContainer(context: Context) {
             WriteFileTool(deviceFiles, fileHistory),
             EditFileTool(deviceFiles, fileHistory),
             SendFilesTool(deviceFiles, attachments),
-            HttpRequestTool(httpClients),
+            HttpRequestTool(httpClients, isRedactionEnabled),
             SetReminderTool(reminders),
             ListRemindersTool(reminders),
             CancelReminderTool(reminders),
@@ -261,7 +271,7 @@ class AppContainer(context: Context) {
             ListChatsTool(chats),
             ReadChatTool(chats),
             SearchMessagesTool(chats),
-            ExportChatTool(chats, deviceFiles),
+            ExportChatTool(chats, deviceFiles, isRedactionEnabled),
         ),
         sources = listOf(mcp),
         overflow = ToolOutputOverflow(File(shellAccess.workspace, ToolOutputOverflow.DIRECTORY)),
@@ -292,9 +302,22 @@ class AppContainer(context: Context) {
 
     val deviceLock = DeviceLock(appContext, { assistantSettings.value?.lockGuard ?: LockGuard.BIOMETRIC })
 
+    val goalStore = GoalStore(File(File(appContext.filesDir, GOALS_DIR), "goals.json"))
+
+    val backupManager = Kx3BackupManager(chats, settings, memories, skills)
+
+    private val goalVerifyRunner: suspend (String) -> Pair<Int?, String> = { command ->
+        val mode = settings.current().tools.access.shell
+        val res = shellAccess.shell(mode).run(command, 60_000L)
+        val combined = listOf(res.stdout, res.stderr).filter { it.isNotBlank() }.joinToString("\n")
+        res.exitCode to combined
+    }
+
     val conversations = ConversationRunner(
         chats, settings, completions, systemPrompt, tools, attachments, approvals, prompts,
         modelCatalog, GeneratedImages(attachments, httpClients), memories, skills, applicationScope, deviceLock,
+        goalStore = goalStore,
+        verifyRunner = goalVerifyRunner,
     )
 
     private val incognitoConversations by lazy {
@@ -345,6 +368,8 @@ class AppContainer(context: Context) {
         const val REVISIONS_DIR = "revisions"
         const val MODEL_CATALOG_DIR = "model-catalog"
         const val SKILLS_DIR = "skills"
+        const val GOALS_DIR = "goals"
+        const val MEMORY_META_FILE = "memory_meta.json"
         const val INCOGNITO_DIR = "incognito"
     }
 }

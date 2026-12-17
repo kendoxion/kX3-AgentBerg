@@ -6,6 +6,7 @@ import com.kendoxion.kx3ag.data.settings.ToolSettings
 import com.kendoxion.kx3ag.llm.ToolSpec
 import com.kendoxion.kx3ag.system.shell.ShellAccess
 import com.kendoxion.kx3ag.tools.ContextualTool
+import com.kendoxion.kx3ag.tools.SecretRedactor
 import com.kendoxion.kx3ag.tools.ToolContext
 import com.kendoxion.kx3ag.tools.ToolOutcome
 import com.kendoxion.kx3ag.tools.booleanProperty
@@ -17,7 +18,10 @@ import com.kendoxion.kx3ag.tools.requireString
 import com.kendoxion.kx3ag.tools.stringProperty
 import kotlinx.serialization.json.JsonObject
 
-class RunCommandTool(private val access: ShellAccess) : ContextualTool {
+class RunCommandTool(
+    private val access: ShellAccess,
+    private val isRedactionEnabled: suspend () -> Boolean = { true },
+) : ContextualTool {
     override val defaultPermission = ToolPermission.ASK
 
     override val timeoutMs = MAX_WAIT_S * MS_PER_SECOND + TIMEOUT_GRACE_MS
@@ -53,8 +57,12 @@ class RunCommandTool(private val access: ShellAccess) : ContextualTool {
         val command = arguments.requireString("command")
         val waitSeconds = (arguments.optionalInt("timeout_seconds") ?: DEFAULT_WAIT_S.toInt()).toLong().coerceIn(1, MAX_WAIT_S)
         val waitMs = if (arguments.optionalBoolean("background") == true) 0L else waitSeconds * MS_PER_SECOND
+        val redact = isRedactionEnabled()
         return when (val outcome = commands.run(context.chatId, command, access.shell(settings.access.shell), waitMs)) {
-            is BackgroundCommands.Outcome.Finished -> ToolOutcome(outcome.result.describe(waitSeconds), isError = outcome.result.exitCode == null)
+            is BackgroundCommands.Outcome.Finished -> ToolOutcome(
+                SecretRedactor.redact(outcome.result.describe(waitSeconds), redact),
+                isError = outcome.result.exitCode == null,
+            )
             is BackgroundCommands.Outcome.Detached -> ToolOutcome(
                 "Command #${outcome.id} is running in the background. You will get its result as a new message when it finishes. " +
                     "Carry on with other work or tell the user it is running; do not poll. Stop it with ${StopCommandTool.NAME}.",

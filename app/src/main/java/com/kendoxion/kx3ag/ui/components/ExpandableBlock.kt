@@ -1,6 +1,5 @@
 package com.kendoxion.kx3ag.ui.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -31,14 +29,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Expand_more
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.ui.haptics.rememberHaptics
+import com.kendoxion.kx3ag.ui.theme.Kx3GlassSurface
+import com.kendoxion.kx3ag.ui.theme.TacticalMonoFont
 
-private val AetherBlockShape = RoundedCornerShape(16.dp)
+private val AetherBlockShape = RoundedCornerShape(18.dp)
 
 @Composable
 fun ExpandableBlock(
@@ -47,6 +49,7 @@ fun ExpandableBlock(
     leading: (@Composable () -> Unit)? = null,
     initiallyExpanded: Boolean = false,
     isActive: Boolean = false,
+    badge: String? = null,
     trailing: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
@@ -56,16 +59,13 @@ fun ExpandableBlock(
     val colors = MaterialTheme.colorScheme
     val tint = if (isActive) colors.onSurface else colors.onSurfaceVariant
 
-    Surface(
+    Kx3GlassSurface(
         shape = AetherBlockShape,
         color = colors.surfaceContainerLow,
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isActive) colors.primary.copy(alpha = 0.42f) else colors.outlineVariant.copy(alpha = 0.55f),
-        ),
+        accentBorder = if (isActive) colors.primary.copy(alpha = 0.55f) else null,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp)) {
             val header: @Composable (Modifier) -> Unit = { headerModifier ->
                 Row(
                     modifier = headerModifier
@@ -81,12 +81,33 @@ fun ExpandableBlock(
                     leading?.invoke()
                     Text(
                         title,
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                        ),
                         color = tint,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
+                        modifier = Modifier.weight(1f),
                     )
+                    if (!badge.isNullOrBlank()) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = TacticalMonoFont,
+                                fontSize = 10.sp,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (isActive) colors.primary else colors.onSurfaceVariant,
+                            maxLines = 1,
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(
+                                    if (isActive) colors.primary.copy(alpha = 0.14f)
+                                    else colors.surfaceContainerHigh.copy(alpha = 0.85f),
+                                )
+                                .padding(horizontal = 7.dp, vertical = 2.dp),
+                        )
+                    }
                     Icon(
                         MaterialSymbols.Rounded.Expand_more,
                         contentDescription = stringResource(if (expanded) R.string.common_collapse else R.string.common_expand),

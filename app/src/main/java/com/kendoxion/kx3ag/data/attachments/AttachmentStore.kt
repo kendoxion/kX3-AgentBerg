@@ -106,11 +106,15 @@ class AttachmentStore(
 
     fun viewable(attachment: Attachment) = ViewableFile(file(attachment), attachment.name, attachment.mimeType)
 
-    suspend fun contentFor(attachment: Attachment): AttachmentContent? = withContext(Dispatchers.IO) {
+    suspend fun contentFor(attachment: Attachment, visionCapable: Boolean = true): AttachmentContent? = withContext(Dispatchers.IO) {
         val file = file(attachment)
         when {
             !attachment.forModel || !file.exists() -> null
-            attachment.isImage -> AttachmentContent.Image("data:${attachment.mimeType};base64," + Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+            attachment.isImage && visionCapable -> AttachmentContent.Image("data:${attachment.mimeType};base64," + Base64.encodeToString(file.readBytes(), Base64.NO_WRAP))
+            attachment.isImage && !visionCapable -> {
+                val ocrText = ImageOcrFallback.extractFallbackText(context, attachment.id, file, attachment.name)
+                AttachmentContent.Text(attachment.name, ocrText)
+            }
             attachment.isText && file.length() <= MAX_INLINE_TEXT_BYTES -> AttachmentContent.Text(attachment.name, file.readText())
             DocumentTextExtractor.supports(attachment.name, attachment.mimeType) -> {
                 val extracted = DocumentTextExtractor.extract(file, attachment.name, attachment.mimeType)
@@ -122,7 +126,10 @@ class AttachmentStore(
     }
 
     suspend fun delete(attachments: List<Attachment>) = withContext(Dispatchers.IO) {
-        attachments.forEach { file(it).delete() }
+        attachments.forEach {
+            ImageOcrFallback.invalidate(it.id)
+            file(it).delete()
+        }
     }
 
     suspend fun exportToDownloads(target: ViewableFile): String = withContext(Dispatchers.IO) {

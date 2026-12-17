@@ -18,6 +18,7 @@ import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Perm_media
 import com.composables.icons.materialsymbols.rounded.Language
 import com.composables.icons.materialsymbols.rounded.Menu_book
+import com.composables.icons.materialsymbols.rounded.Monitoring
 import com.composables.icons.materialsymbols.rounded.Partly_cloudy_day
 import com.composables.icons.materialsymbols.rounded.Quiz
 import com.composables.icons.materialsymbols.rounded.Screenshot_monitor
@@ -77,6 +78,7 @@ import com.kendoxion.kx3ag.tools.web.WebSearchTool
 import com.kendoxion.kx3ag.tools.UseSkillTool
 import com.kendoxion.kx3ag.tools.harness.AutoDebugTool
 import com.kendoxion.kx3ag.tools.harness.CreateSkillTool
+import com.kendoxion.kx3ag.tools.harness.DoctorTool
 import com.kendoxion.kx3ag.tools.harness.GitDiffTool
 import com.kendoxion.kx3ag.tools.harness.GrepFilesTool
 import com.kendoxion.kx3ag.tools.harness.HttpRequestTool
@@ -115,6 +117,7 @@ object ToolCatalog {
         TodoWriteTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Checklist, R.string.tools_todo_title, R.string.tools_todo_summary),
         ProgressTrackerTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Edit_note, R.string.tools_progress_title, R.string.tools_progress_summary),
         AutoDebugTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Build, R.string.tools_auto_debug_title, R.string.tools_auto_debug_summary),
+        DoctorTool.NAME to known(ToolCategory.SYSTEM, MaterialSymbols.Rounded.Monitoring, R.string.tools_doctor_title, R.string.tools_doctor_summary),
         AskUserTool.NAME to known(ToolCategory.ASSISTANT, MaterialSymbols.Rounded.Quiz, R.string.tools_ask_user_title, R.string.tools_ask_user_summary),
         MemorySaveTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Bookmark_add, R.string.tools_memory_save_title, R.string.tools_memory_save_summary),
         MemoryUpdateTool.NAME to known(ToolCategory.MEMORY, MaterialSymbols.Rounded.Edit_note, R.string.tools_memory_update_title, R.string.tools_memory_update_summary),

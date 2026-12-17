@@ -3,6 +3,7 @@ package com.kendoxion.kx3ag.tools.harness
 import com.kendoxion.kx3ag.data.settings.ToolSettings
 import com.kendoxion.kx3ag.llm.ToolSpec
 import com.kendoxion.kx3ag.system.files.DeviceFiles
+import com.kendoxion.kx3ag.tools.SecretRedactor
 import com.kendoxion.kx3ag.tools.Tool
 import com.kendoxion.kx3ag.tools.ToolOutcome
 import com.kendoxion.kx3ag.tools.files.fileScopeNote
@@ -22,7 +23,10 @@ import java.io.File
  * TypeScript, JavaScript), resolves referenced files inside the allowed workspace/project,
  * and returns numbered source excerpts highlighting the exact failing line(s).
  */
-class AutoDebugTool(private val files: DeviceFiles) : Tool {
+class AutoDebugTool(
+    private val files: DeviceFiles,
+    private val isRedactionEnabled: suspend () -> Boolean = { true },
+) : Tool {
     override val spec = ToolSpec(
         name = NAME,
         description = "Auto Debugger: parses an error log or stack trace (Kotlin/Java/Gradle/Python/TS/JS), " +
@@ -68,7 +72,7 @@ class AutoDebugTool(private val files: DeviceFiles) : Tool {
                 append(snippet).append('\n')
             }
         }
-        ToolOutcome(report.trimEnd())
+        ToolOutcome(SecretRedactor.redact(report.trimEnd(), isRedactionEnabled()))
     }
 
     private fun extractHeadline(log: String): String {

@@ -1,6 +1,7 @@
 package com.kendoxion.kx3ag.feature.home
 
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
@@ -92,7 +94,16 @@ fun ChatSearch(onOpenChat: (String) -> Unit, onOpenMessage: (chatId: String, mes
         )
     }
 
-    SearchBar(state = bar, inputField = inputField, modifier = modifier.fillMaxWidth())
+    SearchBar(
+        state = bar,
+        inputField = inputField,
+        colors = SearchBarDefaults.colors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        modifier = modifier
+            .fillMaxWidth()
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f), CircleShape),
+    )
     ExpandedFullScreenSearchBar(state = bar, inputField = inputField) {
         when {
             text.text.isBlank() -> RecentSearches(recent, onPick = { text.setTextAndPlaceCursorAtEnd(it) }, onForget = viewModel::forget)

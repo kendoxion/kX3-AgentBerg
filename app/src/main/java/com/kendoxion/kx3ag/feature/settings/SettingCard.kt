@@ -1,9 +1,9 @@
 package com.kendoxion.kx3ag.feature.settings
 
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -24,11 +24,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.kendoxion.kx3ag.ui.components.ShapeBadge
+import com.kendoxion.kx3ag.ui.theme.Kx3GlassSurface
 
 @Composable
 internal fun SettingCard(
@@ -48,13 +49,39 @@ internal fun SettingCard(
     below: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
-    val container by animateColorAsState(if (selected) colors.secondaryContainer else colors.surfaceContainer, label = "setting-card")
+    val segmentPos = LocalSegmentPosition.current
+    val interactions = remember { MutableInteractionSource() }
+    val pressed by interactions.collectIsPressedAsState()
+    val container by animateColorAsState(
+        targetValue = if (selected) colors.secondaryContainer else colors.surfaceContainer,
+        animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec(),
+        label = "setting-card",
+    )
     val summaryTint = summaryColor ?: if (selected) colors.onSecondaryContainer.copy(alpha = SELECTED_SUMMARY_ALPHA) else colors.onSurfaceVariant
-    val hairlineBorder = if (colors.surfaceContainer.luminance() < 0.08f) {
-        BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.55f))
+
+    val resolvedShape: Shape = if (segmentPos != null) {
+        val round = (pressed && onClick != null) || selected
+        val spec = MaterialTheme.motionScheme.fastSpatialSpec<Dp>()
+        val top by animateDpAsState(
+            targetValue = if (round || segmentPos.index == 0) SettingsOuterCorner else SettingsInnerCorner,
+            animationSpec = spec,
+            label = "cardTopCorner",
+        )
+        val bottom by animateDpAsState(
+            targetValue = if (round || segmentPos.index == segmentPos.count - 1) SettingsOuterCorner else SettingsInnerCorner,
+            animationSpec = spec,
+            label = "cardBottomCorner",
+        )
+        RoundedCornerShape(
+            topStart = top.coerceAtLeast(0.dp),
+            topEnd = top.coerceAtLeast(0.dp),
+            bottomStart = bottom.coerceAtLeast(0.dp),
+            bottomEnd = bottom.coerceAtLeast(0.dp),
+        )
     } else {
-        null
+        shape
     }
+
     val belowContent: (@Composable () -> Unit)? = below?.let { block -> { Column(Modifier.fillMaxWidth().padding(top = BELOW_GAP), content = block) } }
     val content: @Composable () -> Unit = {
         Column(Modifier.padding(horizontal = CARD_PADDING, vertical = CARD_PADDING_VERTICAL)) {
@@ -76,29 +103,32 @@ internal fun SettingCard(
             if (!indentBelow) belowContent?.invoke()
         }
     }
+
     if (onClick != null) {
-        val interactions = remember { MutableInteractionSource() }
-        val pressed by interactions.collectIsPressedAsState()
         val pressScale by animateFloatAsState(
-            targetValue = if (pressed) 0.985f else 1f,
+            targetValue = if (pressed) 0.986f else 1f,
             animationSpec = spring(dampingRatio = 0.72f, stiffness = 700f),
             label = "setting-card-scale",
         )
-        Surface(
+        Kx3GlassSurface(
             onClick = onClick,
-            shape = shape,
+            shape = resolvedShape,
             color = container,
-            border = hairlineBorder,
+            accentBorder = if (selected) colors.primary else null,
             interactionSource = interactions,
             modifier = modifier.fillMaxWidth().graphicsLayer { scaleX = pressScale; scaleY = pressScale },
-            content = content,
-        )
+        ) { content() }
     } else {
-        Surface(shape = shape, color = container, border = hairlineBorder, modifier = modifier.fillMaxWidth(), content = content)
+        Kx3GlassSurface(
+            shape = resolvedShape,
+            color = container,
+            accentBorder = if (selected) colors.primary else null,
+            modifier = modifier.fillMaxWidth(),
+        ) { content() }
     }
 }
 
-private val BADGE_SIZE = 32.dp
+private val BADGE_SIZE = 34.dp
 private val CARD_PADDING = 16.dp
 private val CARD_PADDING_VERTICAL = 12.dp
 private val CONTENT_GAP = 12.dp

@@ -1,4 +1,6 @@
 -dontwarn org.slf4j.**
+-dontwarn com.google.mlkit.**
+-dontwarn com.google.android.gms.**
 -keep class com.kendoxion.kx3ag.system.shell.ShellUserService { <init>(); }
 -keep class org.scilab.forge.jlatexmath.** { *; }
 -keep class ru.noties.jlatexmath.** { *; }
@@ -16,3 +18,10 @@
 -keepclasseswithmembers class com.kendoxion.kx3ag.** {
     kotlinx.serialization.KSerializer serializer(...);
 }
+-keepclassmembers enum com.kendoxion.kx3ag.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Keep MaterialKolor dynamic scheme builders under R8 full mode
+-keep class com.materialkolor.DynamicColorSchemeKt { *; }

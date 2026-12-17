@@ -57,6 +57,7 @@ import com.composables.icons.materialsymbols.rounded.Hub
 import com.composables.icons.materialsymbols.rounded.Key
 import com.composables.icons.materialsymbols.rounded.Network_check
 import com.composables.icons.materialsymbols.rounded.Search
+import com.composables.icons.materialsymbols.rounded.Shield_lock
 import com.composables.icons.materialsymbols.rounded.Sync
 import com.composables.icons.materialsymbols.rounded.Terminal
 import com.kendoxion.kx3ag.App
@@ -813,6 +814,25 @@ fun NetworkSettingsScreen(onBack: () -> Unit) {
                 }
             }
             SectionCaption(stringResource(R.string.network_doh_bootstrap_note), Modifier.padding(top = CAPTION_TOP))
+
+            SectionHeader(stringResource(R.string.network_privacy_section))
+            CardGroup {
+                card { shape ->
+                    SwitchCard(
+                        icon = MaterialSymbols.Rounded.Shield_lock,
+                        title = stringResource(R.string.network_secret_redactor_title),
+                        summary = stringResource(R.string.network_secret_redactor_summary),
+                        checked = current.secretRedactionEnabled,
+                        onCheckedChange = { enabled ->
+                            val updated = current.copy(secretRedactionEnabled = enabled)
+                            network = updated
+                            saved = saved?.copy(secretRedactionEnabled = enabled)
+                            scope.launch { container.settings.updateNetwork(updated) }
+                        },
+                        shape = shape,
+                    )
+                }
+            }
         }
     }
 }

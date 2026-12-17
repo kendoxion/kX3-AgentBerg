@@ -9,6 +9,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.ui.graphics.Color
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.AppThemePreset
+import com.kendoxion.kx3ag.data.settings.InterfaceSettings
+import com.materialkolor.PaletteStyle
+import com.materialkolor.dynamicColorScheme
 
 object DynamicColorSupport {
     @get:ChecksSdkIntAtLeast(api = Build.VERSION_CODES.S)
@@ -361,7 +364,7 @@ object BrandColors {
         surfaceContainerHighest = Color(0xFFE2E8F0),
     )
 
-    // Aether OLED (Default v7): True Pitch-Black AMOLED surfaces (#000000) + soft Sage-Mint accent + neutral slate tertiary + coral Stop/Error
+    // Aether OLED (Default v8): True Pitch-Black AMOLED surfaces (#000000) + calibrated Obsidian steps + soft Sage-Mint accent
     private val aetherOledDark = darkColorScheme(
         primary = Color(0xFF8ED8A8),
         onPrimary = Color(0xFF062113),
@@ -386,12 +389,12 @@ object BrandColors {
         surfaceVariant = Color(0xFF1B1D1C),
         onSurfaceVariant = Color(0xFFA0A8A3),
         surfaceContainerLowest = Color(0xFF000000),
-        surfaceContainerLow = Color(0xFF0A0C0B),
-        surfaceContainer = Color(0xFF101312),
-        surfaceContainerHigh = Color(0xFF161A18),
-        surfaceContainerHighest = Color(0xFF1E2320),
+        surfaceContainerLow = Color(0xFF080A09),
+        surfaceContainer = Color(0xFF0F1311),
+        surfaceContainerHigh = Color(0xFF161B18),
+        surfaceContainerHighest = Color(0xFF1E2421),
         outline = Color(0xFF6B7370),
-        outlineVariant = Color(0xFF272D2A),
+        outlineVariant = Color(0xFF262D29),
     )
 
     private val aetherOledLight = lightColorScheme(
@@ -483,6 +486,45 @@ object BrandColors {
         outlineVariant = Color(0xFFC4C6D0),
     )
 
+    const val DEFAULT_CUSTOM_SEED: Long = 0xFF8ED8A8L
+
+    val customSeedPresets: List<Long> = listOf(
+        0xFF8ED8A8L, // Sage Mint
+        0xFF7CB4FFL, // Tactical Ice
+        0xFFF2C96BL, // Invoker Gold
+        0xFF3CE87BL, // Radiant Jade
+        0xFFFF7A6BL, // Dire Coral
+        0xFF4FD1FFL, // Morphling Cyan
+        0xFFC084FCL, // Arcane Violet
+        0xFFE2E8F0L, // Obsidian Silver
+    )
+
+    fun customSeedScheme(
+        seedArgb: Long,
+        darkTheme: Boolean,
+        trueAmoled: Boolean = true,
+    ): ColorScheme {
+        val opaqueSeed = (seedArgb and 0x00FFFFFFL) or 0xFF000000L
+        val base = dynamicColorScheme(
+            seedColor = Color(opaqueSeed),
+            isDark = darkTheme,
+            isAmoled = darkTheme && trueAmoled,
+            style = PaletteStyle.TonalSpot,
+        )
+        return if (darkTheme && trueAmoled) base.withTrueAmoled() else base
+    }
+
+    fun ColorScheme.withTrueAmoled(): ColorScheme = copy(
+        background = Color(0xFF000000),
+        surface = Color(0xFF000000),
+        surfaceContainerLowest = Color(0xFF000000),
+        surfaceContainerLow = Color(0xFF080A09),
+        surfaceContainer = Color(0xFF0F1311),
+        surfaceContainerHigh = Color(0xFF161B18),
+        surfaceContainerHighest = Color(0xFF1E2421),
+        outlineVariant = Color(0xFF262D29),
+    )
+
     fun schemeFor(preset: AppThemePreset, darkTheme: Boolean): ColorScheme = when (preset) {
         AppThemePreset.AETHER_OLED -> if (darkTheme) aetherOledDark else aetherOledLight
         AppThemePreset.AETHER_BLUE -> if (darkTheme) aetherBlueDark else aetherBlueLight
@@ -493,6 +535,31 @@ object BrandColors {
         AppThemePreset.EMERALD_FOREST -> if (darkTheme) emeraldDark else emeraldLight
         AppThemePreset.CRIMSON_RUBY -> if (darkTheme) crimsonDark else crimsonLight
         AppThemePreset.AMOLED_MONO -> if (darkTheme) amoledDark else amoledLight
+        AppThemePreset.CUSTOM_SEED -> customSeedScheme(DEFAULT_CUSTOM_SEED, darkTheme, trueAmoled = false)
+    }
+
+    fun resolveScheme(
+        ui: InterfaceSettings,
+        darkTheme: Boolean,
+        systemDynamic: (() -> ColorScheme)? = null,
+    ): ColorScheme {
+        val preset = ui.resolvedTheme
+        val base = when {
+            preset == AppThemePreset.CUSTOM_SEED ->
+                customSeedScheme(ui.customAccentSeed ?: DEFAULT_CUSTOM_SEED, darkTheme, ui.trueAmoledOverride)
+            preset == AppThemePreset.SYSTEM_DYNAMIC && systemDynamic != null ->
+                systemDynamic()
+            else -> schemeFor(preset, darkTheme)
+        }
+        val alreadyNativeAmoled = preset == AppThemePreset.AETHER_OLED ||
+            preset == AppThemePreset.AETHER_BLUE ||
+            preset == AppThemePreset.AMOLED_MONO ||
+            preset == AppThemePreset.CUSTOM_SEED
+        return if (darkTheme && ui.trueAmoledOverride && !alreadyNativeAmoled) {
+            base.withTrueAmoled()
+        } else {
+            base
+        }
     }
 
     val swatches: List<ThemeSwatch> = listOf(

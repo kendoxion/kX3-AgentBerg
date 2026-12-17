@@ -11,7 +11,11 @@ class SkillInstructions(val body: String, val files: List<String>)
 class SkillStore(private val root: File) {
     private val state by lazy { MutableStateFlow(scan()) }
 
+    val rootDirectory: File get() = root
+
     val skills: StateFlow<List<Skill>> get() = state
+
+    fun reload() = refresh()
 
     fun enabled(): List<Skill> = state.value.filter { it.enabled }
 

@@ -39,6 +39,7 @@ class SettingsRepository(
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val providerListSerializer = ListSerializer(ProviderProfile.serializer())
     private val rememberedSerializer = MapSerializer(String.serializer(), RememberedModel.serializer())
+    private val fallbackSerializer = ListSerializer(FallbackModelEntry.serializer())
     private val providersCache = LastDecoded<List<ProviderProfile>>()
     private val toolsCache = LastDecoded<ToolSettings>()
     private val voiceCache = LastDecoded<VoiceSettings>()
@@ -145,6 +146,16 @@ class SettingsRepository(
         prefs[Keys.PROFILE] = json.encodeToString(ProfileProgress.serializer(), current.recordRequest(xpGain))
     }
 
+    suspend fun updateProfile(transform: (ProfileProgress) -> ProfileProgress) = store.edit { prefs ->
+        val current = decodeOrDefault(prefs[Keys.PROFILE], ProfileProgress.serializer(), ProfileProgress())
+        prefs[Keys.PROFILE] = json.encodeToString(ProfileProgress.serializer(), transform(current))
+    }
+
+    suspend fun updateFallbackChain(chain: List<ModelSelection>) = store.edit { prefs ->
+        val entries = chain.distinctBy { it.providerId to it.modelId }.map(FallbackModelEntry::of)
+        if (entries.isEmpty()) prefs.remove(Keys.FALLBACK_CHAIN) else prefs[Keys.FALLBACK_CHAIN] = json.encodeToString(fallbackSerializer, entries)
+    }
+
     fun newProviderId(): String = UUID.randomUUID().toString()
 
     private suspend fun editProviders(transform: (List<ProviderProfile>) -> List<ProviderProfile>) {
@@ -164,6 +175,9 @@ class SettingsRepository(
             providers = providers,
             activeSelection = selection,
             rememberedModels = remembered,
+            fallbackChain = decodeOrDefault(prefs[Keys.FALLBACK_CHAIN], fallbackSerializer, emptyList())
+                .map(FallbackModelEntry::toSelection)
+                .filter { entry -> providers.any { it.id == entry.providerId } },
             agents = decodeAgents(prefs),
             network = decodeOrDefault(prefs[Keys.NETWORK], NetworkSettings.serializer(), NetworkSettings()),
             tools = decodeTools(prefs[Keys.TOOLS_ENCRYPTED]),
@@ -289,6 +303,7 @@ class SettingsRepository(
         val MODE = stringPreferencesKey("mode")
         val CLOUD_ENCRYPTED = stringPreferencesKey("cloud_encrypted")
         val PROFILE = stringPreferencesKey("profile_progress")
+        val FALLBACK_CHAIN = stringPreferencesKey("fallback_chain")
     }
 
     private class LastDecoded<T> {
