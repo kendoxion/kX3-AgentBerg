@@ -470,7 +470,7 @@ private fun WelcomeStep(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Icon(MaterialSymbols.Rounded.Verified_user, contentDescription = null, tint = statusColors.ok, modifier = Modifier.size(20.dp))
+                    Icon(MaterialSymbols.Rounded.Verified_user, contentDescription = null, tint = statusColors.success, modifier = Modifier.size(20.dp))
                     Text(
                         text = buildString {
                             append("ARM64 • %.1f GB RAM • ".format(ramGb))
@@ -600,14 +600,14 @@ private fun PermissionsStep(
 
             Kx3GlassSurface(
                 shape = RoundedCornerShape(18.dp),
-                border = if (ready) BorderStroke(1.dp, statusColors.ok.copy(alpha = 0.65f)) else null,
+                border = if (ready) BorderStroke(1.dp, statusColors.success.copy(alpha = 0.65f)) else null,
             ) {
                 Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Icon(
                             spec.icon,
                             contentDescription = null,
-                            tint = if (ready) statusColors.ok else MaterialTheme.colorScheme.primary,
+                            tint = if (ready) statusColors.success else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(22.dp),
                         )
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -616,7 +616,7 @@ private fun PermissionsStep(
                         }
                         when {
                             isCheckingThis -> CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
-                            ready -> Icon(MaterialSymbols.Rounded.Check_circle, contentDescription = null, tint = statusColors.ok, modifier = Modifier.size(24.dp))
+                            ready -> Icon(MaterialSymbols.Rounded.Check_circle, contentDescription = null, tint = statusColors.success, modifier = Modifier.size(24.dp))
                             action != null -> FilledTonalButton(
                                 onClick = action.onClick,
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -670,14 +670,14 @@ private fun LinuxBootstrapStep(
         item {
             Kx3GlassSurface(
                 shape = RoundedCornerShape(20.dp),
-                border = if (ready) BorderStroke(1.2.dp, statusColors.ok) else null,
+                border = if (ready) BorderStroke(1.2.dp, statusColors.success) else null,
             ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         Icon(
                             if (ready) MaterialSymbols.Rounded.Check_circle else MaterialSymbols.Rounded.Terminal,
                             contentDescription = null,
-                            tint = if (ready) statusColors.ok else MaterialTheme.colorScheme.primary,
+                            tint = if (ready) statusColors.success else MaterialTheme.colorScheme.primary,
                             modifier = Modifier.size(24.dp),
                         )
                         Column(Modifier.weight(1f)) {
@@ -905,7 +905,7 @@ private fun AiEngineStep(
                             Text(
                                 stringResource(R.string.local_settings_banner_count, installedModelsCount),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = statusColors.ok,
+                                color = statusColors.success,
                             )
                         }
                     }
@@ -1027,7 +1027,7 @@ private fun AiEngineStep(
                             Text(
                                 stringResource(R.string.setup_v9_cloud_connected_count, cloudCount),
                                 style = MaterialTheme.typography.labelMedium,
-                                color = statusColors.ok,
+                                color = statusColors.success,
                             )
                         }
                     }
@@ -1078,14 +1078,14 @@ private fun ReadyStep(
                             if (rootReady) append(" • Root")
                         },
                         ok = readyPerms > 0,
-                        okColor = statusColors.ok,
+                        okColor = statusColors.success,
                     )
                     ReadinessRow(
                         icon = MaterialSymbols.Rounded.Terminal,
                         title = stringResource(R.string.setup_v9_linux_title),
                         detail = if (linuxReady) "Alpine 3.25 (${linuxState.installedPacks.size} packs)" else stringResource(R.string.setup_v9_optional_later),
                         ok = linuxReady,
-                        okColor = statusColors.ok,
+                        okColor = statusColors.success,
                     )
                     ReadinessRow(
                         icon = MaterialSymbols.Rounded.Neurology,
@@ -1093,14 +1093,14 @@ private fun ReadyStep(
                         detail = if (localModelCount > 0) "$localModelCount GGUF • ${if (runtime.vulkanAvailable) "Vulkan GPU" else "KleidiAI CPU"}"
                         else stringResource(R.string.setup_v9_optional_later),
                         ok = localModelCount > 0,
-                        okColor = statusColors.ok,
+                        okColor = statusColors.success,
                     )
                     ReadinessRow(
                         icon = MaterialSymbols.Rounded.Storage,
                         title = stringResource(R.string.setup_v9_tab_cloud_api),
                         detail = if (cloudProviderCount > 0) "$cloudProviderCount provider(s)" else stringResource(R.string.setup_v9_optional_later),
                         ok = cloudProviderCount > 0,
-                        okColor = statusColors.ok,
+                        okColor = statusColors.success,
                     )
                 }
             }

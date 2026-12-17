@@ -354,7 +354,7 @@ fun LocalModelsScreen(
     }
 
     inspectedRepo?.let { repo ->
-        AppBottomSheet(onDismiss = { inspectedRepo = null }) {
+        AppBottomSheet(onDismissRequest = { inspectedRepo = null }) {
             RepoFilesSheetContent(
                 repo = repo,
                 files = repoFiles,
@@ -372,7 +372,7 @@ fun LocalModelsScreen(
     }
 
     if (showEngineSheet) {
-        AppBottomSheet(onDismiss = { showEngineSheet = false }) {
+        AppBottomSheet(onDismissRequest = { showEngineSheet = false }) {
             LocalEngineSettingsSheet(
                 settings = engineSettings,
                 cpuCores = runtime.cpuCores,
@@ -417,7 +417,7 @@ private fun HardwareTelemetryCard(
                             else -> "ARM64 KleidiAI CPU (${runtime.cpuCores} cores)"
                         },
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = TacticalMonoFont),
-                        color = if (runtime.vulkanAvailable) statusColors.ok else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (runtime.vulkanAvailable) statusColors.success else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -476,7 +476,7 @@ private fun HardwareTelemetryCard(
                     Text(
                         text = stringResource(R.string.local_loaded_in_ram, runtime.loadedModelPath.substringAfterLast('/')),
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = TacticalMonoFont),
-                        color = statusColors.ok,
+                        color = statusColors.success,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f),
@@ -603,7 +603,7 @@ private fun DownloadProgressCard(
                 Text(
                     stringResource(R.string.local_download_done, task.fileName),
                     style = MaterialTheme.typography.labelMedium,
-                    color = statusColors.ok,
+                    color = statusColors.success,
                 )
             } else if (task.status == DownloadStatus.ERROR) {
                 Text(
@@ -657,7 +657,7 @@ private fun InstalledModelCard(
                     )
                 }
                 if (isActive) {
-                    Icon(MaterialSymbols.Rounded.Check_circle, contentDescription = null, tint = statusColors.ok, modifier = Modifier.size(20.dp))
+                    Icon(MaterialSymbols.Rounded.Check_circle, contentDescription = null, tint = statusColors.success, modifier = Modifier.size(20.dp))
                 }
             }
 
@@ -792,11 +792,11 @@ private fun CuratedStarterCard(
             Text(model.tagline, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (!ramOk) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Icon(MaterialSymbols.Rounded.Warning, contentDescription = null, tint = statusColors.warn, modifier = Modifier.size(14.dp))
+                    Icon(MaterialSymbols.Rounded.Warning, contentDescription = null, tint = statusColors.warning, modifier = Modifier.size(14.dp))
                     Text(
                         stringResource(R.string.local_ram_warning, model.minRamGb),
                         style = MaterialTheme.typography.labelSmall,
-                        color = statusColors.warn,
+                        color = statusColors.warning,
                     )
                 }
             }
@@ -889,7 +889,7 @@ private fun RepoFilesSheetContent(
                                 "${file.quantization} • ${ByteSize.describe(file.sizeBytes)} • ~${file.estimatedRamMb} MB RAM" +
                                     if (file.isSplitShard) " • split shard" else "",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = TacticalMonoFont),
-                                color = if (fits) statusColors.ok else statusColors.warn,
+                                color = if (fits) statusColors.success else statusColors.warning,
                             )
                         }
                         if (!file.isSplitShard) {
