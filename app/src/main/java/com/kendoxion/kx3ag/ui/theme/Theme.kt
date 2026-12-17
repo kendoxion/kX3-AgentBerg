@@ -1,6 +1,9 @@
 package com.kendoxion.kx3ag.ui.theme
 
+import android.app.Activity
 import android.app.ActivityManager
+import android.content.Context
+import android.content.ContextWrapper
 import android.os.Build
 import android.os.PowerManager
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -10,10 +13,13 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.data.settings.InterfaceSettings
@@ -64,6 +70,17 @@ fun AssistantTheme(
         )
     }
 
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val activity = context.findActivity() ?: return@SideEffect
+            val window = activity.window ?: return@SideEffect
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
     CompositionLocalProvider(
         LocalLiteEffects provides liteEffects,
         LocalProgressBarStyle provides ui.progressBarStyle,
@@ -79,4 +96,10 @@ fun AssistantTheme(
             content = content,
         )
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

@@ -8,6 +8,7 @@ import android.os.Build
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
+import androidx.annotation.RequiresApi
 import com.kendoxion.kx3ag.assistant.AssistantPresence
 
 internal class ScreenReader(private val context: Context, private val assistant: AssistantPresence) {
@@ -46,7 +47,7 @@ internal class ScreenReader(private val context: Context, private val assistant:
     }
 
     fun state(service: AccessibilityService): String? {
-        val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         val keyboard = service.windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
         val notes = listOfNotNull(LOCKED_NOTE.takeIf { locked }, KEYBOARD_NOTE.takeIf { keyboard })
         return notes.takeIf { it.isNotEmpty() }?.joinToString(" ", prefix = "State: ")
@@ -66,7 +67,12 @@ internal class ScreenReader(private val context: Context, private val assistant:
 
     private fun cutouts(service: AccessibilityService): List<ScreenBox> {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptyList()
-        val cutout = service.getSystemService(WindowManager::class.java).maximumWindowMetrics.windowInsets.displayCutout
+        return cutoutsApi30(service)
+    }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun cutoutsApi30(service: AccessibilityService): List<ScreenBox> {
+        val cutout = service.getSystemService(WindowManager::class.java)?.maximumWindowMetrics?.windowInsets?.displayCutout
         return cutout?.boundingRects.orEmpty().map(ScreenBox::of)
     }
 }

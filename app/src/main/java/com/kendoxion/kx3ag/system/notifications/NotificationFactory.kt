@@ -51,8 +51,10 @@ class NotificationFactory(private val context: Context) {
             .build()
 
     fun live(content: LiveContent, lockScreen: LockScreenDetail): Notification {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) {
+            return liveBuilder(content, lockScreen).build()
+        }
         val optIn = liveBuilder(content, lockScreen).setRequestPromotedOngoing(true).build()
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return optIn
         if (NotificationCompat.hasPromotableCharacteristics(optIn)) return optIn.also { note(PromotionRule.OPT_IN) }
         val colorized = liveBuilder(content, lockScreen).setColorized(true).build()
         return if (NotificationCompat.hasPromotableCharacteristics(colorized)) colorized.also { note(PromotionRule.COLORIZED) } else optIn.also { note(PromotionRule.NONE) }
@@ -130,7 +132,11 @@ class NotificationFactory(private val context: Context) {
             .setContentTitle(content.title)
             .setContentText(content.text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(content.details))
-            .setShortCriticalText(content.chip)
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    setShortCriticalText(content.chip)
+                }
+            }
             .setContentIntent(AppNotifications.openChatIntent(context, content.chatId, NotificationIds.OPEN_APP_REQUEST))
             .apply {
                 if (content.finished) return@apply
@@ -155,7 +161,11 @@ class NotificationFactory(private val context: Context) {
         NotificationCompat.Builder(context, AppChannel.APPROVALS.id)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
-            .apply { chip?.let { setShortCriticalText(it) } }
+            .apply {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA) {
+                    chip?.let { setShortCriticalText(it) }
+                }
+            }
             .build()
 
     private fun directButtons(question: UserQuestion): Int =

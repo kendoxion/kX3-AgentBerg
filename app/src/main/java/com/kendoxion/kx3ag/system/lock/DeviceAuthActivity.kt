@@ -51,7 +51,12 @@ class DeviceAuthActivity : Activity() {
     }
 
     private fun requestUnlock() {
-        getSystemService(KeyguardManager::class.java).requestDismissKeyguard(
+        val manager = getSystemService(KeyguardManager::class.java)
+        if (manager == null) {
+            conclude(false)
+            return
+        }
+        manager.requestDismissKeyguard(
             this,
             object : KeyguardManager.KeyguardDismissCallback() {
                 override fun onDismissSucceeded() = conclude(true)

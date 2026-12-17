@@ -21,9 +21,9 @@ android {
     defaultConfig {
         applicationId = "com.kendoxion.kx3ag"
         minSdk = 29
-        targetSdk = 36
-        versionCode = 15
-        versionName = "10.0.0"
+        targetSdk = 35
+        versionCode = 16
+        versionName = "10.0.1"
 
         ndk { abiFilters += "arm64-v8a" }
 

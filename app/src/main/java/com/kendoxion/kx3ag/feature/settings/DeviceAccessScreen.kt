@@ -1,7 +1,6 @@
 package com.kendoxion.kx3ag.feature.settings
 
 import android.Manifest
-import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -124,6 +123,11 @@ internal fun rememberPermissionActions(
         notificationsDenied = !granted
         refresh()
     }
+    var legacyStorageDenied by rememberSaveable { mutableStateOf(false) }
+    val askLegacyStorage = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { results ->
+        legacyStorageDenied = results.values.any { !it }
+        refresh()
+    }
     val askTermux = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { refresh() }
 
     return { permission, status ->
@@ -140,7 +144,20 @@ internal fun rememberPermissionActions(
                 PermissionAction(R.string.access_action_grant) { askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS) }
             }
             DevicePermission.BACKGROUND_WORK -> PermissionAction(R.string.access_action_grant) { context.requestUnrestrictedBackground() }
-            DevicePermission.ALL_FILES -> PermissionAction(R.string.access_action_open_settings) { context.openAllFilesAccess() }.takeIf { status != AccessStatus.UNAVAILABLE }
+            DevicePermission.ALL_FILES -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                PermissionAction(R.string.access_action_open_settings) { context.openAllFilesAccess() }.takeIf { status != AccessStatus.UNAVAILABLE }
+            } else if (legacyStorageDenied) {
+                PermissionAction(R.string.access_action_open_settings) { context.openAppDetails() }
+            } else {
+                PermissionAction(R.string.access_action_grant) {
+                    askLegacyStorage.launch(
+                        arrayOf(
+                            Manifest.permission.READ_EXTERNAL_STORAGE,
+                            Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                        ),
+                    )
+                }
+            }
             DevicePermission.PHONE_CONTROL -> PermissionAction(R.string.access_action_open_settings) { context.openAccessibilitySettings() }
             DevicePermission.TERMUX -> when (status) {
                 AccessStatus.NOT_INSTALLED -> PermissionAction(R.string.access_action_install) { context.openUrl(TERMUX_URL) }
@@ -469,39 +486,48 @@ internal val FileScope.title: Int
     get() = presentation.title
 
 private fun Context.openAllFilesAccess() {
-    val forApp = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:$packageName".toUri())
-    try {
-        startActivity(forApp)
-    } catch (e: ActivityNotFoundException) {
-        startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+        openAppDetails()
+        return
     }
+    val forApp = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, "package:$packageName".toUri())
+    runCatching { startActivity(forApp) }
+        .recoverCatching { startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+        .recoverCatching { openAppDetails() }
 }
 
 private fun Context.openAccessibilitySettings() {
     val service = ComponentName(this, PhoneControlService::class.java).flattenToString()
     val highlighted = Bundle().apply { putString(SETTINGS_FRAGMENT_ARG, service) }
-    startActivity(
-        Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-            .putExtra(SETTINGS_FRAGMENT_ARG, service)
-            .putExtra(SETTINGS_FRAGMENT_ARGS, highlighted),
-    )
+    val target = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+        .putExtra(SETTINGS_FRAGMENT_ARG, service)
+        .putExtra(SETTINGS_FRAGMENT_ARGS, highlighted)
+    runCatching { startActivity(target) }
+        .recoverCatching { startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+        .recoverCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
 }
 
 private fun Context.requestUnrestrictedBackground() {
-    try {
-        startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri()))
-    } catch (e: ActivityNotFoundException) {
-        startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
-    }
+    runCatching { startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, "package:$packageName".toUri())) }
+        .recoverCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }
+        .recoverCatching { openAppDetails() }
 }
 
-private fun Context.openNotificationSettings() =
-    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+private fun Context.openNotificationSettings() {
+    runCatching {
+        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }.recoverCatching { openAppDetails() }
+}
 
-private fun Context.openAppDetails() =
-    startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+private fun Context.openAppDetails() {
+    runCatching {
+        startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:$packageName".toUri()))
+    }.recoverCatching { startActivity(Intent(Settings.ACTION_SETTINGS)) }
+}
 
-private fun Context.openUrl(url: String) = startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+private fun Context.openUrl(url: String) {
+    runCatching { startActivity(Intent(Intent.ACTION_VIEW, url.toUri())) }
+}
 
 private fun Context.openShizuku() {
     val launch = packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)

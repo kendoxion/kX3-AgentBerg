@@ -16,8 +16,9 @@ data class Pulse(val primitive: Primitive, val scale: Float, val delayMs: Int = 
 
 class HapticEngine(context: Context) {
     private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+        VibratorApi31.defaultVibrator(context)
     } else {
+        @Suppress("DEPRECATION")
         context.getSystemService(Vibrator::class.java)
     }
     private val composable: Set<Primitive> = supportedPrimitives()
@@ -32,12 +33,18 @@ class HapticEngine(context: Context) {
         if (audible.isEmpty()) return
         lastPlayedAt = SystemClock.uptimeMillis()
         val canCompose = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && audible.all { it.primitive in composable }
-        val effect = if (canCompose) composition(audible) else predefined(audible)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            target.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
-        } else {
-            @Suppress("DEPRECATION")
-            target.vibrate(effect, TOUCH_AUDIO_ATTRIBUTES)
+        val effect = runCatching {
+            if (canCompose) composition(audible) else predefined(audible)
+        }.getOrElse {
+            VibrationEffect.createOneShot(12L, VibrationEffect.DEFAULT_AMPLITUDE)
+        }
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                VibratorApi33.vibrate(target, effect)
+            } else {
+                @Suppress("DEPRECATION")
+                target.vibrate(effect, TOUCH_AUDIO_ATTRIBUTES)
+            }
         }
     }
 
@@ -61,10 +68,14 @@ class HapticEngine(context: Context) {
     private fun supportedPrimitives(): Set<Primitive> {
         val target = vibrator ?: return emptySet()
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return emptySet()
-        return Primitive.entries.filter { primitive ->
-            primitive.minSdk <= Build.VERSION.SDK_INT && target.areAllPrimitivesSupported(primitive.id)
-        }.toSet()
+        return supportedPrimitivesApi30(target)
     }
+
+    @RequiresApi(Build.VERSION_CODES.R)
+    private fun supportedPrimitivesApi30(target: Vibrator): Set<Primitive> =
+        Primitive.entries.filter { primitive ->
+            primitive.minSdk <= Build.VERSION.SDK_INT && runCatching { target.areAllPrimitivesSupported(primitive.id) }.getOrDefault(false)
+        }.toSet()
 
     private val Primitive.id: Int
         get() = when (this) {
@@ -82,5 +93,18 @@ class HapticEngine(context: Context) {
             .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
             .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
             .build()
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+private object VibratorApi31 {
+    fun defaultVibrator(context: Context): Vibrator? =
+        context.getSystemService(VibratorManager::class.java)?.defaultVibrator
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private object VibratorApi33 {
+    fun vibrate(target: Vibrator, effect: VibrationEffect) {
+        target.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_TOUCH))
     }
 }

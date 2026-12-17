@@ -4,18 +4,33 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.core.content.ContextCompat
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.coroutines.resume
+
+/**
+ * Explicit non-exported broadcast receiver for Termux RUN_COMMAND callbacks.
+ * Using an explicit ComponentName satisfies Android 14+ (API 34+) requirement that
+ * mutable PendingIntents must target an explicit Intent component.
+ */
+class TermuxResultReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val token = intent.getStringExtra(EXTRA_TOKEN) ?: return
+        pendingResults.remove(token)?.complete(intent.getBundleExtra(EXTRA_RESULT))
+    }
+
+    internal companion object {
+        const val EXTRA_TOKEN = "kx3_termux_token"
+        private const val EXTRA_RESULT = "result"
+        val pendingResults = ConcurrentHashMap<String, CompletableDeferred<Bundle?>>()
+    }
+}
 
 class TermuxShell(private val context: Context) : Shell {
     private val requestCodes = AtomicInteger()
@@ -35,32 +50,35 @@ class TermuxShell(private val context: Context) : Shell {
         return withTimeoutOrNull(timeoutMs) { awaitResult(command) } ?: ShellResult(null, "", "", timedOut = true)
     }
 
-    private suspend fun awaitResult(command: String): ShellResult = withContext(Dispatchers.Main) {
-        suspendCancellableCoroutine { continuation ->
-            val action = "${context.packageName}.TERMUX_RESULT.${UUID.randomUUID()}"
-            val registered = AtomicBoolean(true)
-            val receiver = object : BroadcastReceiver() {
-                override fun onReceive(receiverContext: Context, intent: Intent) {
-                    if (registered.getAndSet(false)) context.unregisterReceiver(this)
-                    continuation.resume(parseResult(intent.getBundleExtra(EXTRA_RESULT)))
-                }
+    private suspend fun awaitResult(command: String): ShellResult {
+        val token = UUID.randomUUID().toString()
+        val deferred = CompletableDeferred<Bundle?>()
+        TermuxResultReceiver.pendingResults[token] = deferred
+        try {
+            val callbackIntent = Intent(context, TermuxResultReceiver::class.java)
+                .setAction("${context.packageName}.TERMUX_RESULT.$token")
+                .putExtra(TermuxResultReceiver.EXTRA_TOKEN, token)
+            val callbackFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT
+            } else {
+                PendingIntent.FLAG_ONE_SHOT
             }
-            ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
-            continuation.invokeOnCancellation { if (registered.getAndSet(false)) context.unregisterReceiver(receiver) }
             val callback = PendingIntent.getBroadcast(
                 context,
                 requestCodes.incrementAndGet(),
-                Intent(action).setPackage(context.packageName),
-                PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_ONE_SHOT,
+                callbackIntent,
+                callbackFlags,
             )
             try {
                 context.startService(runIntent(command, callback))
-            } catch (e: IllegalStateException) {
-                context.startForegroundService(runIntent(command, callback))
+            } catch (_: IllegalStateException) {
+                ContextCompat.startForegroundService(context, runIntent(command, callback))
             } catch (e: SecurityException) {
-                if (registered.getAndSet(false)) context.unregisterReceiver(receiver)
-                continuation.resumeWith(Result.failure(IllegalStateException("Termux refused the command: ${e.message}")))
+                throw IllegalStateException("Termux refused the command: ${e.message}", e)
             }
+            return parseResult(deferred.await())
+        } finally {
+            TermuxResultReceiver.pendingResults.remove(token)
         }
     }
 
@@ -85,9 +103,14 @@ class TermuxShell(private val context: Context) : Shell {
     }
 
     private fun isInstalled(): Boolean = try {
-        context.packageManager.getPackageInfo(PACKAGE, 0)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.packageManager.getPackageInfo(PACKAGE, PackageManager.PackageInfoFlags.of(0L))
+        } else {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(PACKAGE, 0)
+        }
         true
-    } catch (e: PackageManager.NameNotFoundException) {
+    } catch (_: PackageManager.NameNotFoundException) {
         false
     }
 
@@ -102,7 +125,6 @@ class TermuxShell(private val context: Context) : Shell {
         private const val EXTRA_WORKDIR = "com.termux.RUN_COMMAND_WORKDIR"
         private const val EXTRA_BACKGROUND = "com.termux.RUN_COMMAND_BACKGROUND"
         private const val EXTRA_PENDING_INTENT = "com.termux.RUN_COMMAND_PENDING_INTENT"
-        private const val EXTRA_RESULT = "result"
         private const val RESULT_STDOUT = "stdout"
         private const val RESULT_STDERR = "stderr"
         private const val RESULT_EXIT_CODE = "exitCode"

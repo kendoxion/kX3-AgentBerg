@@ -15,24 +15,29 @@ import com.kendoxion.kx3ag.system.notifications.AppChannel
 import com.kendoxion.kx3ag.system.notifications.AppNotifications
 
 class ReminderAlarms(private val context: Context) {
-    private val alarms = context.getSystemService(AlarmManager::class.java)
+    private val alarms: AlarmManager? = context.getSystemService(AlarmManager::class.java)
 
     val canScheduleExact: Boolean
-        get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms.canScheduleExactAlarms()
+        get() = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarms?.canScheduleExactAlarms() == true
 
     val canNotify: Boolean get() = AppNotifications.canPost(context)
 
     fun schedule(reminder: ReminderEntity) {
+        val manager = alarms ?: return
         val trigger = firePendingIntent(reminder.id)
         if (canScheduleExact) {
-            alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAt, trigger)
-        } else {
-            alarms.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAt, trigger)
+            try {
+                manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAt, trigger)
+                return
+            } catch (_: SecurityException) {
+                // Fall back to inexact alarm on Android 12-15 if exact alarm permission was revoked mid-flight.
+            }
         }
+        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, reminder.triggerAt, trigger)
     }
 
     fun cancel(reminderId: String) {
-        alarms.cancel(firePendingIntent(reminderId))
+        alarms?.cancel(firePendingIntent(reminderId))
         NotificationManagerCompat.from(context).cancel(reminderId, NOTIFICATION_ID)
     }
 

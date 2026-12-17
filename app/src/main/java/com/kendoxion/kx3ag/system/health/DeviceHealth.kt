@@ -15,16 +15,16 @@ class DeviceHealth(
     private val appVisible: () -> Boolean,
     private val workerAlive: () -> Boolean,
 ) {
-    private val power = context.getSystemService(PowerManager::class.java)
-    private val usage = context.getSystemService(UsageStatsManager::class.java)
+    private val power: PowerManager? = context.getSystemService(PowerManager::class.java)
+    private val usage: UsageStatsManager? = context.getSystemService(UsageStatsManager::class.java)
 
-    fun isUnrestricted(): Boolean = power.isIgnoringBatteryOptimizations(context.packageName)
+    fun isUnrestricted(): Boolean = power?.isIgnoringBatteryOptimizations(context.packageName) == true
 
     fun describe(): String = listOf(
         "unrestricted=${isUnrestricted()}",
-        "idle=${power.isDeviceIdleMode}",
-        "powerSave=${power.isPowerSaveMode}",
-        "bucket=${bucketName(usage.appStandbyBucket)}",
+        "idle=${power?.isDeviceIdleMode}",
+        "powerSave=${power?.isPowerSaveMode}",
+        "bucket=${usage?.appStandbyBucket?.let(::bucketName) ?: "unknown"}",
         "worker=${workerAlive()}",
         "visible=${appVisible()}",
         network.summary(),

@@ -1,6 +1,9 @@
 package com.kendoxion.kx3ag
 
+import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
 import com.kendoxion.kx3ag.data.files.ChatSentFiles
 import com.kendoxion.kx3ag.data.files.FileLibrary
 import com.kendoxion.kx3ag.data.files.RemovalFallback
@@ -232,7 +235,16 @@ class AppContainer(context: Context) {
     val screenContext = ScreenContextStore()
     val shellAccess = ShellAccess(appContext)
     private val uploads = File(appContext.filesDir, UPLOADS_DIR)
-    val deviceFiles = DeviceFiles(shellAccess.workspace, attachments.directory, File(appContext.cacheDir, FILE_STAGING_DIR), uploads)
+    val deviceFiles = DeviceFiles(
+        workspace = shellAccess.workspace,
+        attachments = attachments.directory,
+        staging = File(appContext.cacheDir, FILE_STAGING_DIR),
+        uploads = uploads,
+        hasLegacyStorageAccess = {
+            ContextCompat.checkSelfPermission(appContext, Manifest.permission.READ_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(appContext, Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED
+        },
+    )
     private val revisionBlobs = RevisionBlobs(File(appContext.filesDir, REVISIONS_DIR))
     private val fileSnapshots = FileSnapshots(deviceFiles)
     val fileHistory = FileHistory(database.revisionDao(), revisionBlobs, fileSnapshots)

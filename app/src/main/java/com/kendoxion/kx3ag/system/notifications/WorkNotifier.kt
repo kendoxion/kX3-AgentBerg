@@ -219,7 +219,7 @@ class WorkNotifier(
 
     private fun overlayWillAsk(): Boolean {
         if (settings.approvals != ApprovalSurface.OVERLAY) return false
-        val locked = context.getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val locked = context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
         return container.phoneControl.isReady() && !locked
     }
 
@@ -230,6 +230,7 @@ class WorkNotifier(
         Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && manager.canPostPromotedNotifications()
 
     private fun reportPromotion(manager: NotificationManager) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.BAKLAVA) return
         val posted = manager.activeNotifications.firstOrNull { it.id == NotificationIds.WORK }?.notification ?: return
         val promoted = posted.flags and Notification.FLAG_PROMOTED_ONGOING != 0
         if (promoted == promotedReported) return

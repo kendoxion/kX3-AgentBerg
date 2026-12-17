@@ -6,8 +6,12 @@ import android.app.NotificationManager
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import androidx.core.app.ServiceCompat
+import androidx.core.content.ContextCompat
 import com.kendoxion.kx3ag.App
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.settings.SecretCipher
@@ -212,10 +216,33 @@ class TelegramBridgeService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
-        startForeground(NOTIFICATION_ID, buildNotification("InvokerKX3 Telegram Bridge active"))
+        val started = runCatching {
+            val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE
+            } else {
+                0
+            }
+            ServiceCompat.startForeground(
+                this,
+                NOTIFICATION_ID,
+                buildNotification("InvokerKX3 Telegram Bridge active"),
+                type,
+            )
+        }.onFailure { err ->
+            runCatching {
+                (application as App).container.telegramBridge.updateStatus {
+                    it.copy(running = false, lastError = err.message ?: "Foreground service blocked by OS")
+                }
+            }
+        }.isSuccess
+        if (!started) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         startPolling()
         return START_STICKY
     }
@@ -300,20 +327,23 @@ class TelegramBridgeService : Service() {
     override fun onDestroy() {
         pollJob?.cancel()
         serviceScope.cancel()
+        runCatching { ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE) }
         runCatching { (application as App).container.telegramBridge.updateStatus { it.copy(running = false) } }
         super.onDestroy()
     }
 
     private fun buildNotification(text: String): Notification {
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        nm.createNotificationChannel(
+        val nm = getSystemService(NotificationManager::class.java)
+        nm?.createNotificationChannel(
             NotificationChannel(CHANNEL_ID, "Telegram Remote Bridge", NotificationManager.IMPORTANCE_LOW),
         )
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("InvokerKX3 Telegram Bridge")
             .setContentText(text)
             .setOngoing(true)
+            .setSilent(true)
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
             .build()
     }
 
@@ -323,11 +353,21 @@ class TelegramBridgeService : Service() {
         private const val ACTION_STOP = "com.kendoxion.kx3ag.telegram.STOP"
 
         fun start(context: Context) {
-            context.startForegroundService(Intent(context, TelegramBridgeService::class.java))
+            runCatching {
+                ContextCompat.startForegroundService(context, Intent(context, TelegramBridgeService::class.java))
+            }.onFailure { err ->
+                runCatching {
+                    (context.applicationContext as? App)?.container?.telegramBridge?.updateStatus {
+                        it.copy(running = false, lastError = err.message ?: "Could not start foreground service")
+                    }
+                }
+            }
         }
 
         fun stop(context: Context) {
-            context.startService(Intent(context, TelegramBridgeService::class.java).setAction(ACTION_STOP))
+            runCatching {
+                context.stopService(Intent(context, TelegramBridgeService::class.java))
+            }
         }
     }
 }

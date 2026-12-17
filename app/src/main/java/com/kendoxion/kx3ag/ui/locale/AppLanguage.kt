@@ -41,7 +41,7 @@ object AppLocale {
 
     fun isAuto(context: Context): Boolean =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            context.getSystemService(LocaleManager::class.java).applicationLocales.isEmpty
+            context.getSystemService(LocaleManager::class.java)?.applicationLocales?.isEmpty ?: true
         } else {
             preferences(context).getString(KEY_LANGUAGE, null) == null
         }
@@ -59,7 +59,7 @@ object AppLocale {
     fun useSystem(activity: Activity) {
         if (isAuto(activity)) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.getEmptyLocaleList()
+            activity.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.getEmptyLocaleList()
         } else {
             preferences(activity).edit().remove(KEY_LANGUAGE).apply()
             activity.recreate()
@@ -68,7 +68,7 @@ object AppLocale {
 
     private fun store(activity: Activity, language: AppLanguage) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            activity.getSystemService(LocaleManager::class.java).applicationLocales = LocaleList.forLanguageTags(language.tag)
+            activity.getSystemService(LocaleManager::class.java)?.applicationLocales = LocaleList.forLanguageTags(language.tag)
         } else {
             preferences(activity).edit().putString(KEY_LANGUAGE, language.tag).apply()
             activity.recreate()

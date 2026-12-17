@@ -20,13 +20,20 @@ class DeviceFiles(
     uploads: File,
     private val sharedStorage: File = Environment.getExternalStorageDirectory(),
     private val root: RootFileStreams = RootFileStreams(),
+    private val hasLegacyStorageAccess: () -> Boolean = { false },
+    private val sdkInt: () -> Int = { Build.VERSION.SDK_INT },
 ) {
     val workspace: File by lazy { workspace.apply { mkdirs() }.canonicalFile }
     val attachments: File by lazy { attachments.canonicalFile }
     val uploads: File by lazy { uploads.apply { mkdirs() }.canonicalFile }
     val sharedStoragePath: String get() = sharedStorage.path
 
-    fun hasSharedStorageAccess(): Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()
+    fun hasSharedStorageAccess(): Boolean =
+        if (sdkInt() >= Build.VERSION_CODES.R) {
+            Environment.isExternalStorageManager()
+        } else {
+            hasLegacyStorageAccess()
+        }
 
     fun resolve(raw: String): File {
         val path = raw.trim().ifEmpty { "." }

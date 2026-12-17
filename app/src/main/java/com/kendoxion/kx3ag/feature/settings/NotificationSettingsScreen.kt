@@ -192,10 +192,16 @@ private fun <T> ChoiceSettingCard(
 }
 
 private fun Context.liveUpdatesBlocked(): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA && !getSystemService(NotificationManager::class.java).canPostPromotedNotifications()
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+        getSystemService(NotificationManager::class.java)?.canPostPromotedNotifications() == false
 
-private fun Context.openNotificationSettings() =
-    startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+private fun Context.openNotificationSettings() {
+    runCatching {
+        startActivity(Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, packageName))
+    }.recoverCatching {
+        startActivity(Intent(Settings.ACTION_SETTINGS))
+    }
+}
 
 private val APPROVAL_CHOICES = listOf(
     Choice(ApprovalSurface.NOTIFICATION, R.string.notifications_approvals_notification),

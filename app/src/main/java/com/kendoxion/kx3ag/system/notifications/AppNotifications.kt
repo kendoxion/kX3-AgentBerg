@@ -70,7 +70,11 @@ object AppNotifications {
             .putExtra(EXTRA_CHAT_ID, chatId)
             .putExtra(EXTRA_PROMPT_ID, promptId)
             .apply { option?.let { putExtra(EXTRA_ANSWER, it) } }
-        val mutability = if (option == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else PendingIntent.FLAG_IMMUTABLE
+        val mutability = when {
+            option != null -> PendingIntent.FLAG_IMMUTABLE
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> PendingIntent.FLAG_MUTABLE
+            else -> 0
+        }
         return PendingIntent.getBroadcast(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or mutability)
     }
 

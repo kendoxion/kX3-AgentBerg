@@ -10,14 +10,41 @@ class VoiceRecorder(private val context: Context) {
     private var recorder: MediaRecorder? = null
     private var output: File? = null
 
+    @Volatile
+    var lastMimeType: String = MIME_TYPE
+        private set
+
     fun start() {
         cancel()
-        val file = File.createTempFile(FILE_PREFIX, FILE_SUFFIX, context.cacheDir)
+        try {
+            startWithFormat(
+                suffix = FILE_SUFFIX,
+                outputFormat = MediaRecorder.OutputFormat.OGG,
+                audioEncoder = MediaRecorder.AudioEncoder.OPUS,
+                mime = MIME_TYPE,
+            )
+        } catch (_: RuntimeException) {
+            // Fallback for Android 10 OEM devices where OGG/OPUS MediaRecorder muxer fails at prepare()/start().
+            try {
+                startWithFormat(
+                    suffix = FALLBACK_SUFFIX,
+                    outputFormat = MediaRecorder.OutputFormat.MPEG_4,
+                    audioEncoder = MediaRecorder.AudioEncoder.AAC,
+                    mime = FALLBACK_MIME_TYPE,
+                )
+            } catch (e: RuntimeException) {
+                throw IOException(MICROPHONE_UNAVAILABLE, e)
+            }
+        }
+    }
+
+    private fun startWithFormat(suffix: String, outputFormat: Int, audioEncoder: Int, mime: String) {
+        val file = File.createTempFile(FILE_PREFIX, suffix, context.cacheDir)
         val created = newMediaRecorder()
         try {
             created.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-            created.setOutputFormat(MediaRecorder.OutputFormat.OGG)
-            created.setAudioEncoder(MediaRecorder.AudioEncoder.OPUS)
+            created.setOutputFormat(outputFormat)
+            created.setAudioEncoder(audioEncoder)
             created.setAudioChannels(1)
             created.setAudioSamplingRate(SAMPLE_RATE_HZ)
             created.setAudioEncodingBitRate(BIT_RATE_BPS)
@@ -27,10 +54,11 @@ class VoiceRecorder(private val context: Context) {
         } catch (e: RuntimeException) {
             created.release()
             file.delete()
-            throw IOException(MICROPHONE_UNAVAILABLE, e)
+            throw e
         }
         recorder = created
         output = file
+        lastMimeType = mime
     }
 
     fun level(): Float = (recorder?.maxAmplitude ?: 0).toFloat() / MAX_AMPLITUDE
@@ -66,8 +94,10 @@ class VoiceRecorder(private val context: Context) {
 
     companion object {
         const val MIME_TYPE = "audio/ogg"
+        const val FALLBACK_MIME_TYPE = "audio/mp4"
         private const val FILE_PREFIX = "dictation-"
         private const val FILE_SUFFIX = ".ogg"
+        private const val FALLBACK_SUFFIX = ".m4a"
         private const val SAMPLE_RATE_HZ = 16_000
         private const val BIT_RATE_BPS = 24_000
         private const val MAX_AMPLITUDE = 32_767f

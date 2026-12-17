@@ -4,7 +4,6 @@ import android.Manifest
 import com.kendoxion.kx3ag.system.notifications.AppNotifications
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -125,11 +124,8 @@ class DeviceAccessViewModel(
         if (_permissions.value[DevicePermission.ROOT] != AccessStatus.READY) checkRoot()
     }
 
-    private fun allFilesStatus(): AccessStatus = when {
-        Build.VERSION.SDK_INT < Build.VERSION_CODES.R -> AccessStatus.UNAVAILABLE
-        files.hasSharedStorageAccess() -> AccessStatus.READY
-        else -> AccessStatus.NEEDS_PERMISSION
-    }
+    private fun allFilesStatus(): AccessStatus =
+        if (files.hasSharedStorageAccess()) AccessStatus.READY else AccessStatus.NEEDS_PERMISSION
 
     private fun phoneControlStatus(): AccessStatus = when {
         phoneControl.isReady() -> AccessStatus.READY

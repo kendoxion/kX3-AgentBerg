@@ -5,6 +5,7 @@ import android.os.Build
 import android.view.RoundedCorner
 import android.view.View
 import android.view.animation.PathInterpolator
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Easing
@@ -117,8 +118,22 @@ private fun scrimPeak(surface: Color) = if (surface.luminance() < DARK_SURFACE_L
 
 private fun View.displayCornerRadius(): Float {
     if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 0f
-    val insets = rootWindowInsets ?: return 0f
-    return DISPLAY_CORNERS.maxOf { insets.getRoundedCorner(it)?.radius?.toFloat() ?: 0f }
+    return DisplayCornerApi31.radius(this)
+}
+
+@RequiresApi(Build.VERSION_CODES.S)
+private object DisplayCornerApi31 {
+    private val CORNERS = intArrayOf(
+        RoundedCorner.POSITION_TOP_LEFT,
+        RoundedCorner.POSITION_TOP_RIGHT,
+        RoundedCorner.POSITION_BOTTOM_RIGHT,
+        RoundedCorner.POSITION_BOTTOM_LEFT,
+    )
+
+    fun radius(view: View): Float {
+        val insets = view.rootWindowInsets ?: return 0f
+        return CORNERS.maxOf { insets.getRoundedCorner(it)?.radius?.toFloat() ?: 0f }
+    }
 }
 
 private fun emphasizedEasing(): Easing {
@@ -131,12 +146,6 @@ private fun emphasizedEasing(): Easing {
     return Easing { interpolator.getInterpolation(it) }
 }
 
-private val DISPLAY_CORNERS = intArrayOf(
-    RoundedCorner.POSITION_TOP_LEFT,
-    RoundedCorner.POSITION_TOP_RIGHT,
-    RoundedCorner.POSITION_BOTTOM_RIGHT,
-    RoundedCorner.POSITION_BOTTOM_LEFT,
-)
 private const val MIN_CARD_SCALE = 0.01f
 private const val DARK_SURFACE_LUMINANCE = 0.5f
 private const val SCRIM_DARK = 0.8f

@@ -21,7 +21,7 @@ class DeviceLock(
     private val mode: () -> LockGuard,
     private val clock: () -> Long = SystemClock::elapsedRealtime,
 ) : ToolGate {
-    private val keyguard = appContext.getSystemService(KeyguardManager::class.java)
+    private val keyguard: KeyguardManager? = appContext.getSystemService(KeyguardManager::class.java)
     private val prompting = Mutex()
 
     @Volatile
@@ -68,7 +68,7 @@ class DeviceLock(
 
     private fun requirement(toolName: String): LockRequirement = LockPolicy.requirement(mode(), lockedAndSecure(), confirmed(), toolName)
 
-    private fun lockedAndSecure(): Boolean = keyguard.isDeviceSecure && keyguard.isKeyguardLocked
+    private fun lockedAndSecure(): Boolean = keyguard?.isDeviceSecure == true && keyguard.isKeyguardLocked
 
     private fun confirmed(): Boolean = clock() < confirmedUntil
 
