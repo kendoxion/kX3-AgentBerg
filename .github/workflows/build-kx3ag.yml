@@ -90,7 +90,7 @@ jobs:
           if (gh release view "$env:GITHUB_REF_NAME" 2>$null) {
             gh release upload "$env:GITHUB_REF_NAME" desktop/release/*.exe --clobber
           } else {
-            gh release create "$env:GITHUB_REF_NAME" desktop/release/*.exe --title "InvokerKX3 $env:GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" --notes "InvokerKX3 Android APK v9.0.0 + Windows x64 Desktop Workstation" --verify-tag
+            gh release create "$env:GITHUB_REF_NAME" desktop/release/*.exe --title "InvokerKX3 $env:GITHUB_REF_NAME — Ultimate All-in-One Multitool, Local LLM & Linux PTY Edition" --notes "InvokerKX3 Android APK v10.0.0 + Windows x64 Desktop Workstation" --verify-tag
             if ($LASTEXITCODE -ne 0) {
               gh release upload "$env:GITHUB_REF_NAME" desktop/release/*.exe --clobber
             }
@@ -236,24 +236,22 @@ jobs:
             digest=$("$apksigner" verify --print-certs dist/InvokerKX3.apk | awk '/certificate SHA-256 digest:/ && !found {found = $NF} END {print found}' || true)
           fi
           cat > release-notes.md <<EOF
-          ## InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Full System Bootstrap Edition
+          ## InvokerKX3 $GITHUB_REF_NAME — Ultimate All-in-One Multitool, Local LLM & Linux PTY Edition
 
           ### Downloads
-          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`, Android **v${APP_VERSION}**, \`versionCode = 14\`, \`arm64-v8a\`) — Full Global Edition APK with bundled native **\`llama.cpp\` (ARM64 KleidiAI CPU + Vulkan GPU \`libggml-vulkan.so\`)**, built-in **Hugging Face GGUF Browser & Resumable Downloader**, local \`.gguf\` import, **First-Launch v9 Global Setup Wizard** (All Files, Root \`su\`, Shizuku, Notifications, Unrestricted Battery, Microphone, Accessibility, embedded Alpine Linux \`proot\` + Core Dev Libraries bootstrap), Obsidian Glass UI, Code & Workspace Studio, Aether Agent Engines, 37+ tools, Python 3.13, Dota 2 Hero HUD, and 3-mode Cloudflare engine.
-          - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`, Android **v${APP_VERSION}**) — Play Protect friendly Global Edition APK with full Local AI (\`llama.cpp\` Vulkan/CPU + Hugging Face), Linux bootstrap, and v9 Setup Wizard without \`AccessibilityService\`.
-          - **Windows x64 Desktop (\`InvokerKX3.Setup.7.0.0.exe\` & Portable \`InvokerKX3.7.0.0.exe\`)** — Electron + React 19 + native Rust \`kx3-core.exe\` workstation (Desktop v7.0.0 bundled alongside APK v${APP_VERSION}).
-          - **\`source.code.zip\`** — Complete source snapshot (Android + C++/NDK \`llama.cpp\` bridge + Desktop + Cloudflare Workers gateway).
+          - **\`InvokerKX3.apk\`** (\`com.kendoxion.kx3ag\`, Android **v${APP_VERSION}**, \`versionCode = 15\`, \`arm64-v8a\`) — Complete All-in-One Multitool Android APK combining: **Bug-Fixed Multi-Mirror Alpine Linux \`proot\` + Native C++ PTY Terminal (\`libkx3_pty.so\`)**, **Native \`llama.cpp\` (ARM64 KleidiAI CPU + Vulkan GPU \`libggml-vulkan.so\`) + Hugging Face GGUF Hub**, **Live Web Artifacts Sandbox & Embedded Browser**, **Encrypted SSH Remote Server Manager (\`JSch\`)**, **Telegram Remote Bot Bridge Service**, **Scheduled Cron Automations**, **Git / GitHub API / Android Logcat / Network & TLS Diagnostics / Workspace Checkpoints / Subagent Spawner** (50+ native agent tools), **First-Launch Global Setup Wizard**, Python 3.13, Dota 2 Hero HUD, and 3-mode Cloudflare engine.
+          - **\`InvokerKX3-lite.apk\`** (\`com.kendoxion.kx3ag.lite\`, Android **v${APP_VERSION}**) — Play Protect friendly All-in-One Multitool APK without \`AccessibilityService\`.
+          - **Windows x64 Desktop (\`InvokerKX3.Setup.7.0.0.exe\` & Portable \`InvokerKX3.7.0.0.exe\`)** — Electron + React 19 + native Rust \`kx3-core.exe\` workstation.
+          - **\`source.code.zip\`** — Complete source snapshot (Android + C++/NDK \`llama.cpp\` & \`kx3_pty\` + Desktop + Cloudflare Workers gateway).
 
-          ### What's New in InvokerKX3 v9.0.0 (Android APK)
-          - **Bundled Native \`llama.cpp\` Engine (KleidiAI ARM64 CPU + Vulkan GPU):** Compiled with NDK 27.2.12479018 & CMake (\`libkx3_local.so\`, \`libggml-cpu.so\`, \`libggml-vulkan.so\`, 16 KB page-size aligned). Supports automatic Vulkan GPU offload with seamless fallback to ARM64 KleidiAI CPU, KV-cache prefix reuse across turns, \`<think>\` reasoning stream parsing, and native tool-calling grammar.
-          - **Hugging Face GGUF Hub & Local \`.gguf\` Import (\`LocalModelsScreen\`):** Search live Hugging Face GGUF repositories or paste any HF URL, inspect all \`.gguf\` quantizations with RAM-fit telemetry, download with HTTP Range resume & live MB/s progress, pick from 8 curated mobile starter models (Llama 3.2 1B/3B, Qwen 2.5 1.5B/3B/Coder 3B, DeepSeek-R1 1.5B, Gemma 3 4B, SmolLM2 1.7B), or import any local \`.gguf\` file via Android SAF. Seamless offline routing via built-in \`Local AI (GGUF)\` provider (also usable inside \`fallbackChain\`).
-          - **First-Launch v9 Global Setup Wizard (\`GlobalSetupWizardScreen\`):** Immediately on fresh install (and re-runnable anytime from Settings), guides you through:
-            1. **Welcome & Hardware Probe** (Language EN/RU/UK, RAM/Vulkan GPU detection, \`.kx3backup.zip\` restore).
-            2. **Upfront System Access & Permissions** (All Files \`MANAGE_EXTERNAL_STORAGE\`, Root \`su\` probe + 1-tap Root Mode, Shizuku, Notifications, Unrestricted Battery, Microphone, Accessibility).
-            3. **Embedded Linux Environment & Libraries Bootstrap** (live progress Alpine 3.25 \`proot\` installer + selectable \`apk\` library packs: Base CLI & Git, Python 3 + pip, Node.js + npm, C/C++ Build Tools & OpenSSH).
-            4. **AI Brain Setup** (Download/import offline Hugging Face GGUF right inside onboarding or connect Cloud API keys).
-            5. **Tactical Readiness Checklist & Studio Launch.**
-          - **Complete EN / RU / UK Localization & Automated Tests:** 99 new localized strings across English, Russian, and Ukrainian plus \`LocalLlmAndSetupV9Test\` covering GGUF binary header parsing, Hugging Face API parsing & quantization ranking, local chat/tool payload formatting, and Linux package bootstrap logic.
+          ### What's New in InvokerKX3 v10.0.0 (All-in-One Multitool)
+          - **Bug-Fixed Embedded Linux Environment (\`LinuxShell\`):** Fixed dead Alpine \`v3.25.0\` URL -> live \`latest-releases.yaml\` discovery on **Alpine v3.22** (verified \`3.22.8\` SHA-256 fallback) across **6 parallel latency-ranked mirrors**; replaced brittle vendor \`/system/bin/tar\` with pure-JVM Apache \`commons-compress\` tar+gzip preserving symlinks (\`Os.symlink\`) & POSIX permissions (\`Os.chmod\`); added \`PROOT_NO_SECCOMP=1\` (fixes Android 12–16 \`SIGSYS\` crashes), \`/etc/apk/repositories\` mirror sync, and automatic \`/sdcard\` bind-mount.
+          - **Native C++ PTY Interactive Terminal (\`libkx3_pty.so\` + \`InteractiveTerminalScreen\`):** Real \`/dev/ptmx\` pseudo-terminal with Linux/Sandbox/Root shell switcher, hardware quick-keys bar (\`ESC\`, \`TAB\`, \`Ctrl+C\`, \`Ctrl+D\`, \`↑\`, \`↓\`, \`|\`, \`/\`, \`~\`), inline \`apk add\` package installer, plus \`pkg_install\`, \`bg_shell\` (long-running background servers/watchers), and \`env_status\` agent tools.
+          - **Live Web Artifacts Sandbox & Embedded Agent Browser (\`WebSandboxScreen\`):** Live sandboxed Android \`WebView\` rendering for AI-generated HTML/CSS/JS/SVG apps (\`render_artifact\`) with JS console log capture, plus interactive built-in browser (\`web_browser\`) supporting \`http://127.0.0.1:PORT\` local dev servers.
+          - **Remote SSH Multitool (\`SshServersScreen\` + \`ssh_exec\`):** Encrypted SSH/VPS server profiles (\`SecretCipher\` + \`JSch\`) supporting passwords & PEM private keys with 1-tap quick command execution and AI remote ops.
+          - **Telegram Remote Bot Bridge (\`TelegramBridgeScreen\` + \`TelegramBridgeService\`):** Foreground long-polling Telegram bot with encrypted token & Chat ID allowlist — control your InvokerKX3 phone agent (Local GGUF or Cloud AI) remotely from Telegram!
+          - **Scheduled Cron Automations (\`AutomationsScreen\` + \`schedule_automation\`):** Persistent recurring Linux shell scripts & AI prompts with interval execution and instant \`Run Now\`.
+          - **Developer & System Multitool Suite:** Unified \`MultitoolHubScreen\` Command Center + \`git_tool\`, \`github_api\` (encrypted PAT), \`logcat_read\`, \`net_diag\` (DNS / TCP port / TLS cert / LAN info), \`workspace_checkpoint\` (zip snapshot & rollback), and \`spawn_subagent\`.
 
           **APK Signing Certificate SHA-256:** \`${digest:-verified}\` (\`${SIGNING_MODE:-unknown}\`)
           EOF
@@ -261,14 +259,14 @@ jobs:
             printf '\n> **Warning:** Built without `KEYSTORE_BASE64` GitHub Secret (ephemeral signing key). Add the 4 secrets from `keystore/github-secrets.local.txt` in GitHub Settings → Secrets → Actions so future releases update smoothly without package conflicts.\n' >> release-notes.md
           fi
           if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
-            gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" --notes-file release-notes.md
+            gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Ultimate All-in-One Multitool, Local LLM & Linux PTY Edition" --notes-file release-notes.md
             gh release upload "$GITHUB_REF_NAME" dist/* --clobber
           else
             if ! gh release create "$GITHUB_REF_NAME" dist/* \
-              --title "InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" \
+              --title "InvokerKX3 $GITHUB_REF_NAME — Ultimate All-in-One Multitool, Local LLM & Linux PTY Edition" \
               --notes-file release-notes.md \
               --verify-tag; then
-              gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Global Local-AI (llama.cpp Vulkan/CPU) & Linux Studio Edition" --notes-file release-notes.md
+              gh release edit "$GITHUB_REF_NAME" --title "InvokerKX3 $GITHUB_REF_NAME — Ultimate All-in-One Multitool, Local LLM & Linux PTY Edition" --notes-file release-notes.md
               gh release upload "$GITHUB_REF_NAME" dist/* --clobber
             fi
           fi

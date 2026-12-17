@@ -90,8 +90,12 @@ if(TARGET llama)
     target_link_options(llama PRIVATE "-Wl,-z,max-page-size=16384")
 endif()
 
+add_library(kx3_pty SHARED kx3_pty.cpp)
+target_link_options(kx3_pty PRIVATE "-Wl,-z,max-page-size=16384")
+
 add_library(kx3_local SHARED kx3_local_jni.cpp)
 target_link_libraries(kx3_local PRIVATE llama llama-common)
+add_dependencies(kx3_local kx3_pty)
 
 if(TARGET ggml-cpu)
     add_dependencies(kx3_local ggml-cpu)

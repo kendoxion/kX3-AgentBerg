@@ -65,6 +65,12 @@ import androidx.compose.ui.Modifier
 import com.kendoxion.kx3ag.feature.home.ChatFilter
 import com.kendoxion.kx3ag.feature.home.HomeScreen
 import com.kendoxion.kx3ag.feature.local.LocalModelsScreen
+import com.kendoxion.kx3ag.feature.multitool.AutomationsScreen
+import com.kendoxion.kx3ag.feature.multitool.MultitoolHubScreen
+import com.kendoxion.kx3ag.feature.multitool.SshServersScreen
+import com.kendoxion.kx3ag.feature.multitool.TelegramBridgeScreen
+import com.kendoxion.kx3ag.feature.multitool.WebSandboxScreen
+import com.kendoxion.kx3ag.feature.terminal.InteractiveTerminalScreen
 import com.kendoxion.kx3ag.feature.chat.lightbox.LocalShowInChat
 import androidx.compose.runtime.CompositionLocalProvider
 
@@ -130,6 +136,7 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
                 settingsDestinations = SettingsDestinations(
                     models = { navController.navigate(ModelsRoute) },
                     localModels = { navController.navigate(LocalModelsRoute) },
+                    multitool = { navController.navigate(MultitoolHubRoute) },
                     setupWizard = { navController.navigate(GlobalSetupRoute(replay = true)) },
                     appearance = { navController.navigate(AppearanceRoute) },
                     chat = { navController.navigate(ChatSettingsRoute) },
@@ -278,6 +285,23 @@ private fun AppNavGraph(start: Any, chatToOpen: String?, onChatOpened: () -> Uni
                 onOpenChat = { navController.navigate(ChatRoute()) },
             )
         }
+        screen<MultitoolHubRoute>(backMotion) {
+            MultitoolHubScreen(
+                onBack = navController::popBackStack,
+                onOpenLocalModels = { navController.navigate(LocalModelsRoute) },
+                onOpenTerminal = { navController.navigate(InteractiveTerminalRoute) },
+                onOpenWebSandbox = { navController.navigate(WebSandboxRoute) },
+                onOpenSsh = { navController.navigate(SshServersRoute) },
+                onOpenTelegram = { navController.navigate(TelegramBridgeRoute) },
+                onOpenAutomations = { navController.navigate(AutomationsRoute) },
+                onOpenSetupWizard = { navController.navigate(GlobalSetupRoute(replay = true)) },
+            )
+        }
+        screen<InteractiveTerminalRoute>(backMotion) { InteractiveTerminalScreen(onBack = navController::popBackStack) }
+        screen<WebSandboxRoute>(backMotion) { WebSandboxScreen(onBack = navController::popBackStack) }
+        screen<SshServersRoute>(backMotion) { SshServersScreen(onBack = navController::popBackStack) }
+        screen<TelegramBridgeRoute>(backMotion) { TelegramBridgeScreen(onBack = navController::popBackStack) }
+        screen<AutomationsRoute>(backMotion) { AutomationsScreen(onBack = navController::popBackStack) }
         screen<AppearanceRoute>(backMotion) { AppearanceScreen(onBack = navController::popBackStack) }
         screen<ChatSettingsRoute>(backMotion) { ChatSettingsScreen(onBack = navController::popBackStack) }
         screen<AboutRoute>(backMotion) {

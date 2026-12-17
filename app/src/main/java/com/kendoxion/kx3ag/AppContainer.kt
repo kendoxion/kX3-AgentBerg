@@ -6,6 +6,25 @@ import com.kendoxion.kx3ag.data.files.FileLibrary
 import com.kendoxion.kx3ag.data.files.RemovalFallback
 import com.kendoxion.kx3ag.data.chat.SearchHistory
 import com.kendoxion.kx3ag.ui.haptics.HapticEngine
+import com.kendoxion.kx3ag.artifacts.ArtifactStore
+import com.kendoxion.kx3ag.automation.AutomationManager
+import com.kendoxion.kx3ag.automation.ScheduleAutomationTool
+import com.kendoxion.kx3ag.ssh.SshExecTool
+import com.kendoxion.kx3ag.ssh.SshManager
+import com.kendoxion.kx3ag.telegram.TelegramBridgeManager
+import com.kendoxion.kx3ag.terminal.TerminalSessionManager
+import com.kendoxion.kx3ag.tools.multitool.AgentBrowserTool
+import com.kendoxion.kx3ag.tools.multitool.BgShellTool
+import com.kendoxion.kx3ag.tools.multitool.EnvStatusTool
+import com.kendoxion.kx3ag.tools.multitool.GitHubApiTool
+import com.kendoxion.kx3ag.tools.multitool.GitHubTokenStore
+import com.kendoxion.kx3ag.tools.multitool.GitTool
+import com.kendoxion.kx3ag.tools.multitool.LogcatTool
+import com.kendoxion.kx3ag.tools.multitool.NetDiagTool
+import com.kendoxion.kx3ag.tools.multitool.PkgInstallTool
+import com.kendoxion.kx3ag.tools.multitool.RenderArtifactTool
+import com.kendoxion.kx3ag.tools.multitool.SubagentSpawnTool
+import com.kendoxion.kx3ag.tools.multitool.WorkspaceCheckpointTool
 import com.kendoxion.kx3ag.assistant.AssistantPresence
 import com.kendoxion.kx3ag.assistant.ScreenContextStore
 import com.kendoxion.kx3ag.conversation.BackgroundWorkService
@@ -150,7 +169,8 @@ class AppContainer(context: Context) {
     val visibility = AppVisibility()
     val assistant = AssistantPresence()
 
-    val settings = SettingsRepository(context, SecretCipher(), applicationScope)
+    private val secretCipher = SecretCipher()
+    val settings = SettingsRepository(context, secretCipher, applicationScope)
     val mode = ModeController(settings)
     val assistantSettings: StateFlow<AssistantSettings?> = settings.settings.map { it.assistant }.distinctUntilChanged()
         .stateIn(applicationScope, SharingStarted.Eagerly, null)
@@ -248,6 +268,20 @@ class AppContainer(context: Context) {
 
     val doctorTool = DoctorTool(settings, gateway, python, shellAccess, mcp, chats, memories, isRedactionEnabled)
 
+    val terminals = TerminalSessionManager(shellAccess, applicationScope)
+    val artifacts = ArtifactStore(File(appContext.filesDir, ARTIFACTS_DIR))
+    val sshManager = SshManager(File(appContext.filesDir, SSH_PROFILES_FILE), secretCipher)
+    val telegramBridge = TelegramBridgeManager(File(appContext.filesDir, TELEGRAM_CONFIG_FILE), secretCipher, httpClients)
+    val githubTokens = GitHubTokenStore(File(appContext.filesDir, GITHUB_TOKEN_FILE), secretCipher)
+    val automations = AutomationManager(
+        storeFile = File(appContext.filesDir, AUTOMATIONS_FILE),
+        shellAccess = shellAccess,
+        settings = settings,
+        completions = completions,
+        scope = applicationScope,
+        isRedactionEnabled = isRedactionEnabled,
+    )
+
     val tools = ToolRegistry(
         listOf(
             WebSearchTool(WebSearcher(httpClients)),
@@ -293,6 +327,19 @@ class AppContainer(context: Context) {
             ReadChatTool(chats),
             SearchMessagesTool(chats),
             ExportChatTool(chats, deviceFiles, isRedactionEnabled),
+            PkgInstallTool(shellAccess, isRedactionEnabled),
+            BgShellTool(terminals, isRedactionEnabled),
+            EnvStatusTool(shellAccess, localModels, localEngine, terminals),
+            RenderArtifactTool(artifacts),
+            AgentBrowserTool(httpClients, artifacts, isRedactionEnabled),
+            SshExecTool(sshManager, isRedactionEnabled),
+            ScheduleAutomationTool(automations),
+            GitTool(shellAccess, isRedactionEnabled),
+            GitHubApiTool(httpClients, githubTokens, isRedactionEnabled),
+            LogcatTool(shellAccess, isRedactionEnabled),
+            NetDiagTool(),
+            WorkspaceCheckpointTool(shellAccess.workspace, File(appContext.filesDir, CHECKPOINTS_DIR)),
+            SubagentSpawnTool(settings, completions),
         ),
         sources = listOf(mcp),
         overflow = ToolOutputOverflow(File(shellAccess.workspace, ToolOutputOverflow.DIRECTORY)),
@@ -392,5 +439,11 @@ class AppContainer(context: Context) {
         const val GOALS_DIR = "goals"
         const val MEMORY_META_FILE = "memory_meta.json"
         const val INCOGNITO_DIR = "incognito"
+        const val ARTIFACTS_DIR = "artifacts"
+        const val CHECKPOINTS_DIR = "checkpoints"
+        const val SSH_PROFILES_FILE = "ssh_profiles.enc"
+        const val TELEGRAM_CONFIG_FILE = "telegram_config.enc"
+        const val GITHUB_TOKEN_FILE = "github_token.enc"
+        const val AUTOMATIONS_FILE = "automations.json"
     }
 }

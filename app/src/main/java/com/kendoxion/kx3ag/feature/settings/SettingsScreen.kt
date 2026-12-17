@@ -51,6 +51,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.composables.icons.materialsymbols.MaterialSymbols
 import com.composables.icons.materialsymbols.rounded.Bolt
+import com.composables.icons.materialsymbols.rounded.Build
 import com.composables.icons.materialsymbols.rounded.Check_circle
 import com.composables.icons.materialsymbols.rounded.Error
 import com.composables.icons.materialsymbols.rounded.Hub
@@ -103,6 +104,7 @@ import kotlinx.coroutines.launch
 data class SettingsDestinations(
     val models: () -> Unit,
     val localModels: () -> Unit = {},
+    val multitool: () -> Unit = {},
     val setupWizard: () -> Unit = {},
     val appearance: () -> Unit,
     val chat: () -> Unit,
@@ -208,6 +210,40 @@ fun SettingsScreen(destinations: SettingsDestinations) {
                         },
                         modifier = Modifier.padding(bottom = 8.dp),
                     )
+                }
+                item(key = "multitool-hub-banner") {
+                    Kx3GlassSurface(
+                        onClick = destinations.multitool,
+                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Icon(
+                                MaterialSymbols.Rounded.Build,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    stringResource(R.string.mt_hub_title),
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    stringResource(R.string.mt_hub_settings_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
                 }
                 item(key = "local-ai-hub-banner") {
                     val localCount by container.localModels.models.collectAsStateWithLifecycle()

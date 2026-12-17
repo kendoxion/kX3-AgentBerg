@@ -157,6 +157,15 @@
         </service>
 
         <service
+            android:name=".telegram.TelegramBridgeService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps the user-configured Telegram remote AI bot bridge connected" />
+        </service>
+
+        <service
             android:name=".system.tiles.NewChatTile"
             android:exported="true"
             android:icon="@drawable/ic_tile_new_chat"

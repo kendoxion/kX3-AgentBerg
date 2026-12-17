@@ -58,6 +58,24 @@ data object ModelsRoute
 data object LocalModelsRoute
 
 @Serializable
+data object MultitoolHubRoute
+
+@Serializable
+data object InteractiveTerminalRoute
+
+@Serializable
+data object WebSandboxRoute
+
+@Serializable
+data object SshServersRoute
+
+@Serializable
+data object TelegramBridgeRoute
+
+@Serializable
+data object AutomationsRoute
+
+@Serializable
 data object AboutRoute
 
 @Serializable
