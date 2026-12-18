@@ -52,6 +52,7 @@ import {
   isHiggsfieldMcpServer,
   McpManager,
 } from "./mcp/mcpManager";
+import { RobloxStudioWatcher } from "./mcp/robloxWatcher";
 import { SkillManager } from "./mcp/skillManager";
 import { VpnManager } from "./network/vpnManager";
 import { SshManager } from "./ssh/sshManager";
@@ -68,6 +69,7 @@ let tray: Tray | null = null;
 let ptyManager: PtyManager | null = null;
 let schedulerService: SchedulerService | null = null;
 let mcpManager: McpManager | null = null;
+let robloxWatcher: RobloxStudioWatcher | null = null;
 let lspManager: LspManager | null = null;
 let nativeCore: NativeCoreBridge | null = null;
 let rpcServer: LocalRpcServer | null = null;
@@ -595,6 +597,14 @@ if (!gotLock) {
         });
         mcpManager?.setStatesListener((states) => sendToRenderer("mcp:statesChanged", states));
         void mcpManager?.syncServers(settings.get().tools.mcpServers);
+        if (mcpManager) {
+          robloxWatcher = new RobloxStudioWatcher({
+            settings,
+            mcp: mcpManager,
+            emit: (e) => sendToRenderer("roblox:studioEvent", e),
+          });
+          robloxWatcher.start();
+        }
       });
 
       // Global Quick-Summon Hotkey (default Alt+Space)
@@ -654,6 +664,7 @@ if (!gotLock) {
     }, 15_000);
 
     app.on("before-quit", () => {
+  robloxWatcher?.stop();
       if (reminderInterval) clearInterval(reminderInterval);
       runner.cancelAll();
       schedulerService?.stop();

@@ -23,6 +23,7 @@ const SettingsView = React.lazy(() => import("./components/views/SettingsView").
 const SkillsMcpView = React.lazy(() => import("./components/views/SkillsMcpView").then((m) => ({ default: m.SkillsMcpView })));
 const RightWorkbench = React.lazy(() => import("./components/workbench/RightWorkbench").then((m) => ({ default: m.RightWorkbench })));
 import { useWorkstationStore } from "./store/useWorkstationStore";
+import { RobloxStudioPopup } from "./components/layout/RobloxStudioPopup";
 
 export const FONT_STACKS: Record<UiFontPreset, string> = {
   onest: '"Onest", "Golos Text", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
@@ -297,6 +298,8 @@ export const App: React.FC = () => {
           </div>
         </div>
       )}
+
+      <RobloxStudioPopup />
 
       {/* Action Toast with optional 1-click Undo button */}
       {toast && (

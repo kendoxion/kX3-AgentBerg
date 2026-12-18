@@ -181,6 +181,7 @@ const api: Kx3DesktopApi = {
     getFirecrawlStatus: () => ipcRenderer.invoke("mcp:getFirecrawlStatus"),
     connectFirecrawl: () => ipcRenderer.invoke("mcp:connectFirecrawl"),
     getRobloxStatus: () => ipcRenderer.invoke("mcp:getRobloxStatus"),
+    onRobloxStudioEvent: (cb) => subscribe("roblox:studioEvent", cb),
     connectRoblox: (kind) => ipcRenderer.invoke("mcp:connectRoblox", kind),
     installRobloxPlugin: () => ipcRenderer.invoke("mcp:installRobloxPlugin"),
     authorizeOAuth: (serverId, forceReauth) => ipcRenderer.invoke("mcp:authorizeOAuth", serverId, forceReauth),

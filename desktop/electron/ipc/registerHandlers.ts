@@ -39,8 +39,8 @@ import type { SettingsStore } from "../db/settingsStore";
 import type { ConversationRunner } from "../harness/conversationRunner";
 import { prepareAttachment } from "../harness/documentExtractor";
 import { compareVersions, pickWindowsAsset } from "../updater/updateUtils";
+import { connectRobloxServer } from "../mcp/robloxWatcher";
 import {
-  buildRobloxMcpConfig,
   detectRobloxEnvironment,
   pickRobloxPluginAsset,
   robloxHint,
@@ -920,26 +920,9 @@ export function registerIpcHandlers(svc: IpcServices): void {
     };
     return { env, official: info("official", ROBLOX_OFFICIAL_ID), community: info("community", ROBLOX_COMMUNITY_ID) };
   });
-  ipcMain.handle("mcp:connectRoblox", async (_, kind: "official" | "community") => {
-    const env = detectRobloxEnvironment();
-    const wanted = buildRobloxMcpConfig(kind, env.officialLauncherPath);
-    const cur = svc.settings.get();
-    const has = cur.tools.mcpServers.some((s) => s.id === wanted.id);
-    const nextServers = has
-      ? cur.tools.mcpServers.map((s) => (s.id === wanted.id ? { ...s, ...wanted } : s))
-      : [...cur.tools.mcpServers, wanted];
-    const saved = svc.settings.save({ ...cur, tools: { ...cur.tools, mcpServers: nextServers } });
-    await svc.mcp.disconnect(wanted.id);
-    const states = await svc.mcp.syncServers(saved.tools.mcpServers);
-    const st = states.find((m) => m.serverId === wanted.id);
-    return {
-      ok: st?.status === "connected",
-      status: st?.status ?? "error",
-      toolCount: st?.toolCount ?? 0,
-      error: st?.error,
-      hint: st?.status === "connected" ? undefined : robloxHint(kind, env, st?.error),
-    };
-  });
+  ipcMain.handle("mcp:connectRoblox", (_, kind: "official" | "community") =>
+    connectRobloxServer(kind, { settings: svc.settings, mcp: svc.mcp }),
+  );
   ipcMain.handle("mcp:installRobloxPlugin", async () => {
     try {
       const res = await svc.http.fetchWithTimeout(ROBLOX_COMMUNITY_RELEASES_API, {

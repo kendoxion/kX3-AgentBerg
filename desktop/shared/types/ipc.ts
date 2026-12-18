@@ -315,6 +315,7 @@ export interface Kx3DesktopApi {
       hint?: string;
     }>;
     installRobloxPlugin: () => Promise<{ ok: boolean; path?: string; error?: string }>;
+    onRobloxStudioEvent: (cb: (e: RobloxStudioEventPayload) => void) => () => void;
     connectFirecrawl: () => Promise<{
       ok: boolean;
       authenticated: boolean;
@@ -719,4 +720,11 @@ export interface RobloxMcpInfo {
   toolCount: number;
   error?: string;
   hint?: string;
+}
+
+export interface RobloxStudioEventPayload {
+  running: boolean;
+  kind: "official" | "community" | null;
+  result?: { ok: boolean; status: string; toolCount: number; error?: string; hint?: string };
+  env: { studioInstalled: boolean; officialLauncherFound: boolean; communityPluginInstalled: boolean };
 }
