@@ -777,4 +777,5 @@
     <string name="mt_github_title">GitHub API та токен</string>
     <string name="mt_github_subtitle">Збережи зашифрований GitHub PAT, щоб github_api читав приватні репо, PR, CI та створював Issues.</string>
     <string name="mt_quick_diag_title">Швидкі системні та мережеві проби</string>
+    <string name="chat_done">Готово</string>
 </resources>

@@ -794,3 +794,10 @@ html[data-kx-amoled="true"] .kx-surface-card {
 .kx-aether-pill-sweep {
   animation: kx-pill-sweep 1.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
+
+/* Bottom orange completion indicator */
+@keyframes kxDoneIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes kxDonePulse { 0%,100% { box-shadow: 0 0 6px 1px rgba(249,115,22,.55); } 50% { box-shadow: 0 0 12px 3px rgba(255,107,0,.85); } }
+.kx-done-bar { animation: kxDoneIn .35s ease-out both; border: 1px solid rgba(249,115,22,.45); background: linear-gradient(0deg, rgba(249,115,22,.16), rgba(249,115,22,.05)); box-shadow: 0 6px 22px -8px rgba(255,107,0,.55), inset 0 -1px 0 rgba(255,107,0,.6); }
+.kx-done-dot { animation: kxDonePulse 1.8s ease-in-out infinite; background: #F97316; }
+@media (prefers-reduced-motion: reduce) { .kx-done-bar, .kx-done-dot { animation: none; } }

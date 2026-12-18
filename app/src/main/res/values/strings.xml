@@ -1860,4 +1860,5 @@
     <string name="mt_github_title">GitHub API &amp; Token</string>
     <string name="mt_github_subtitle">Store an encrypted GitHub PAT so github_api can inspect private repos, PRs, CI runs, and open issues.</string>
     <string name="mt_quick_diag_title">Instant System &amp; Network Probes</string>
+    <string name="chat_done">Done</string>
 </resources>

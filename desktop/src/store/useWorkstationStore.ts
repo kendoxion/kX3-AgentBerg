@@ -56,7 +56,7 @@ interface WorkstationState {
   activeStreamingChatIds: string[];
   streamingStartedAt: Record<string, number>;
   pendingChats: Record<string, { startedAt: number; label: string }>;
-  completedChats: Record<string, { finishedAt: number; unread: boolean }>;
+  completedChats: Record<string, { finishedAt: number; unread: boolean; durationMs?: number }>;
   pendingApprovals: ApprovalRequest[];
   pendingAsks: AskUserRequest[];
   artifacts: ArtifactPayload[];
@@ -163,6 +163,7 @@ interface WorkstationState {
   setDoctorReport: (report: WorkstationState["doctorReport"]) => void;
   setPendingDeepLink: (link: string | null) => void;
   showToast: (msg: string) => void;
+  dismissCompleted: (chatId: string) => void;
   pushUndoAction: (label: string, undo: () => Promise<void>) => void;
   runUndoAction: () => Promise<void>;
   markChatPending: (chatId: string, label?: string) => void;
@@ -228,7 +229,12 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
           }
           if (nextCompleted === s.completedChats) nextCompleted = { ...s.completedChats };
           if (upd.status === "done" && upd.errorText !== "Cancelled") {
-            nextCompleted[upd.chatId] = { finishedAt: Date.now(), unread: upd.chatId !== s.activeChatId };
+            const startedAt = s.streamingStartedAt[upd.chatId];
+            nextCompleted[upd.chatId] = {
+              finishedAt: Date.now(),
+              unread: upd.chatId !== s.activeChatId,
+              durationMs: startedAt ? Date.now() - startedAt : undefined,
+            };
           } else {
             delete nextCompleted[upd.chatId];
           }
@@ -621,6 +627,13 @@ export const useWorkstationStore = create<WorkstationState>((set, get) => {
   setGoalModalOpen: (goalModalOpen) => set({ goalModalOpen }),
   setDoctorReport: (doctorReport) => set({ doctorReport }),
   setPendingDeepLink: (pendingDeepLink) => set({ pendingDeepLink }),
+  dismissCompleted: (chatId) =>
+    set((s) => {
+      if (!s.completedChats[chatId]) return s;
+      const next = { ...s.completedChats };
+      delete next[chatId];
+      return { completedChats: next };
+    }),
   showToast: (msg) => {
     set({ toast: msg });
     setTimeout(() => {

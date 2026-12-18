@@ -200,6 +200,12 @@ fun ChatScreen(
     }
     val pickAttachment = rememberAttachPicker(viewModel::attach)
     val composerFocus = remember { FocusRequester() }
+    var showDone by remember { mutableStateOf(false) }
+    var wasStreaming by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(state.isStreaming) {
+        showDone = wasStreaming && !state.isStreaming
+        wasStreaming = state.isStreaming
+    }
     LaunchedEffect(editingId) {
         if (editingId != null) runCatching { composerFocus.requestFocus() }
     }
@@ -555,6 +561,7 @@ fun ChatScreen(
                                         }
                                     }
                                     state.compactOffer?.let { used -> CompactOffer(used, onCompact = viewModel::compact, onDismiss = viewModel::dismissCompactOffer) }
+                                    if (showDone && !state.isStreaming) DoneBar(onDismiss = { showDone = false })
                                     if (editingId != null) EditBanner(onCancel = finishEdit)
                                     ChatInput(
                                         text = input,

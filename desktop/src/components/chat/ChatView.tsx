@@ -22,6 +22,7 @@ export const ChatView: React.FC = () => {
   const revisions = useWorkstationStore((s) => s.revisions);
   const streamingDraft = useWorkstationStore((s) => (s.activeChatId ? s.streamingDrafts[s.activeChatId] : undefined));
   const pendingChat = useWorkstationStore((s) => (s.activeChatId ? s.pendingChats[s.activeChatId] : undefined));
+  const dismissCompleted = useWorkstationStore((s) => s.dismissCompleted);
   const completedInfo = useWorkstationStore((s) => (s.activeChatId ? s.completedChats[s.activeChatId] : undefined));
   const allApprovals = useWorkstationStore((s) => s.pendingApprovals);
   const allAsks = useWorkstationStore((s) => s.pendingAsks);
@@ -274,18 +275,6 @@ export const ChatView: React.FC = () => {
         </div>
       )}
 
-      {/* Completed Session Green Banner */}
-      {!isBusy && completedInfo && messages.length > 0 && (
-        <div className="flex items-center justify-between border-b border-emerald-500/25 bg-emerald-500/[0.08] px-5 py-1.5 text-xs text-emerald-200">
-          <div className="flex items-center gap-2">
-            <CheckCircle2 size={13} className="text-emerald-400" />
-            <span className="font-medium">{locale === "en" ? "Task completed" : "Агент завершил работу"}</span>
-          </div>
-          <span className="rounded-full border border-emerald-400/45 bg-emerald-500/20 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-300">
-            {locale === "en" ? "Ready" : "Готово"}
-          </span>
-        </div>
-      )}
 
       {/* Revisions & 1-Click Undo Ribbon */}
       {revisions.length > 0 && (
@@ -486,6 +475,34 @@ export const ChatView: React.FC = () => {
         locale={locale}
         onOpenGoal={() => setGoalModalOpen(true)}
       />
+
+      {/* Bottom orange completion indicator */}
+      {!isBusy && completedInfo && messages.length > 0 && (
+        <div className="mx-auto mb-1.5 w-full max-w-[980px] px-3">
+          <div role="status" className="kx-done-bar flex items-center justify-between rounded-xl px-3 py-1.5 text-xs text-orange-100">
+            <div className="flex items-center gap-2">
+              <span className="kx-done-dot h-2 w-2 rounded-full" />
+              <CheckCircle2 size={13} className="text-orange-400" />
+              <span className="font-semibold text-orange-300">{locale === "en" ? "Done" : "Готово"}</span>
+              {completedInfo.durationMs ? (
+                <span className="font-mono text-[10.5px] text-orange-200/70">
+                  {completedInfo.durationMs >= 60_000
+                    ? `${Math.floor(completedInfo.durationMs / 60_000)}m ${Math.round((completedInfo.durationMs % 60_000) / 1000)}s`
+                    : `${Math.max(1, Math.round(completedInfo.durationMs / 1000))}s`}
+                </span>
+              ) : null}
+            </div>
+            <button
+              type="button"
+              onClick={() => activeChatId && dismissCompleted(activeChatId)}
+              className="flex h-5 w-5 items-center justify-center rounded-md text-orange-200/70 transition hover:bg-orange-500/20 hover:text-orange-100"
+              aria-label={locale === "en" ? "Dismiss" : "Закрыть"}
+            >
+              ×
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Bottom Floating Composer */}
       <Composer />

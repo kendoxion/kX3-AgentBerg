@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { effectiveEngineMode } from "@shared/domain/engineModeSwitcher";
 import { t } from "@/i18n/dict";
+import { UpdateButton } from "./UpdateButton";
 import { type MainViewId, useWorkstationStore, type WorkbenchTabId } from "@/store/useWorkstationStore";
 
 export const TopBar: React.FC = () => {
@@ -201,6 +202,9 @@ export const TopBar: React.FC = () => {
           <Search size={11} />
           <span className="hidden font-mono text-[10px] xl:inline">Ctrl+K</span>
         </button>
+
+        {/* 1-Click GitHub update */}
+        <UpdateButton />
 
         {canUndo && (
           <button

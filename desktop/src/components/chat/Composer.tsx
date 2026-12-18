@@ -73,6 +73,7 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
   const showToast = useWorkstationStore((s) => s.showToast);
 
   const [text, setText] = useState("");
+  const [dragOver, setDragOver] = useState(false);
   const [modelPickerOpen, setModelPickerOpen] = useState(false);
   const [thinkingPickerOpen, setThinkingPickerOpen] = useState(false);
   const [orchestratorOpen, setOrchestratorOpen] = useState(false);
@@ -472,6 +473,28 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
     }
   };
 
+  /** Single entry point for drop / paste / picker: uses disk path when available, raw bytes otherwise. */
+  const ingestFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    try {
+      const withPath: string[] = [];
+      const buffers: Array<{ name: string; mimeType: string; bytes: Uint8Array }> = [];
+      for (const f of files) {
+        const p = window.kx3.window.getPathForFile(f);
+        if (p) withPath.push(p);
+        else buffers.push({ name: f.name, mimeType: f.type, bytes: new Uint8Array(await f.arrayBuffer()) });
+      }
+      const atts = [
+        ...(withPath.length ? await window.kx3.chats.prepareAttachments(withPath) : []),
+        ...(buffers.length ? await window.kx3.chats.prepareAttachmentBuffers(buffers) : []),
+      ];
+      if (atts.length < files.length) showToast(`Не удалось прикрепить файлов: ${files.length - atts.length} (пустой или слишком большой)`);
+      if (atts.length) addDraftAttachments(atts);
+    } catch (err) {
+      showToast(`Ошибка вложения: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+
   const handleAttachFiles = async () => {
     const paths = await window.kx3.window.pickFiles();
     if (paths.length === 0) return;
@@ -677,14 +700,24 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
 
       {/* Familiar Compact Obsidian Composer Card */}
       <div
-        className="mx-auto w-full max-w-[980px] rounded-2xl border border-white/[0.11] bg-[var(--kx-surface-2)] transition focus-within:border-white/[0.24]"
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={async (e) => {
+        className={`mx-auto w-full max-w-[980px] rounded-2xl border bg-[var(--kx-surface-2)] transition focus-within:border-white/[0.24] ${dragOver ? "border-[var(--kx-primary)]" : "border-white/[0.11]"}`}
+        onDragOver={(e) => {
           e.preventDefault();
-          const files = Array.from(e.dataTransfer.files)
-            .map((f) => (f as File & { path?: string }).path)
-            .filter((p): p is string => Boolean(p));
-          if (files.length > 0) addDraftAttachments(await window.kx3.chats.prepareAttachments(files));
+          if (!dragOver) setDragOver(true);
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragOver(false);
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          void ingestFiles(Array.from(e.dataTransfer.files));
+        }}
+        onPaste={(e) => {
+          const files = Array.from(e.clipboardData.files);
+          if (files.length === 0) return;
+          e.preventDefault();
+          void ingestFiles(files);
         }}
       >
         <ComposerAttachments attachments={draftAttachments} onRemove={removeDraftAttachment} />
@@ -712,6 +745,8 @@ export const Composer: React.FC<{ onSendOverride?: (text: string) => void }> = (
           onChange={(e) => {
             setText(e.target.value);
             setPopupIndex(0);
+            const cid = useWorkstationStore.getState().activeChatId;
+            if (cid) useWorkstationStore.getState().dismissCompleted(cid);
           }}
           onKeyDown={handleKeyDown}
           rows={2}

@@ -86,6 +86,9 @@ export interface Kx3DesktopApi {
       downloadUrl?: string | null;
       error?: string;
     }>;
+    downloadAndInstallUpdate: (url: string) => Promise<{ ok: boolean; kind?: "portable" | "installer"; error?: string }>;
+    onUpdateProgress: (cb: (p: { received: number; total: number }) => void) => () => void;
+    getPathForFile: (file: File) => string;
   };
   settings: {
     get: () => Promise<AppSettings>;
@@ -144,6 +147,7 @@ export interface Kx3DesktopApi {
     cancelStream: (chatId: string) => Promise<void>;
     compactChat: (chatId: string, incognito?: boolean) => Promise<{ ok: boolean; error?: string }>;
     prepareAttachments: (filePaths: string[]) => Promise<Attachment[]>;
+    prepareAttachmentBuffers: (files: Array<{ name: string; mimeType: string; bytes: Uint8Array }>) => Promise<Attachment[]>;
     onStreamUpdate: (cb: (update: StreamDraftUpdate) => void) => () => void;
     onChatChanged: (cb: (chatId: string) => void) => () => void;
     onApprovalRequest: (cb: (req: ApprovalRequest) => void) => () => void;

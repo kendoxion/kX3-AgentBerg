@@ -20,7 +20,8 @@ const TEXT_EXTS = new Set([
   ".txt", ".md", ".json", ".jsonc", ".yaml", ".yml", ".toml", ".xml", ".csv", ".tsv",
   ".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".kt", ".kts", ".java", ".py", ".rs",
   ".go", ".c", ".cpp", ".h", ".hpp", ".cs", ".html", ".css", ".scss", ".sql", ".sh",
-  ".ps1", ".bat", ".env", ".gitignore", ".dockerfile",
+  ".ps1", ".bat", ".env", ".gitignore", ".dockerfile", ".log", ".ini", ".cfg", ".conf", ".properties",
+  ".gradle", ".rb", ".php", ".swift", ".vue", ".svelte", ".lua", ".r", ".tex", ".rst", ".svg", ".lock",
 ]);
 
 function extractDocxXmlText(filePath: string): string {

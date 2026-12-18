@@ -38,6 +38,7 @@ import type { RevisionStore } from "../db/revisionStore";
 import type { SettingsStore } from "../db/settingsStore";
 import type { ConversationRunner } from "../harness/conversationRunner";
 import { prepareAttachment } from "../harness/documentExtractor";
+import { compareVersions, pickWindowsAsset } from "../updater/updateUtils";
 import {
   cleanupWorktree,
   commitWorktree,
@@ -509,6 +510,26 @@ export function registerIpcHandlers(svc: IpcServices): void {
   );
   ipcMain.handle("chats:cancelStream", (_, chatId: string) => svc.runner.cancel(chatId));
   ipcMain.handle("chats:compactChat", (_, chatId: string, incognito?: boolean) => svc.runner.compact(chatId, incognito));
+  ipcMain.handle("chats:prepareAttachmentBuffers", async (_, files: Array<{ name: string; mimeType?: string; bytes: Uint8Array }>) => {
+    const MAX = 64 * 1024 * 1024;
+    const dir = path.join(svc.paths.uploads, "_incoming");
+    fs.mkdirSync(dir, { recursive: true });
+    const out = [];
+    for (const f of files.slice(0, 20)) {
+      if (!f.bytes || f.bytes.byteLength === 0 || f.bytes.byteLength > MAX) continue;
+      const mimeExt = ({ "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" } as Record<string, string>)[f.mimeType ?? ""] ?? "";
+      let base = path.basename(f.name || "pasted").replace(/[^\w.\- ]/g, "_") || "pasted";
+      if (!path.extname(base)) base += mimeExt;
+      const tmp = path.join(dir, `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}_${base}`);
+      fs.writeFileSync(tmp, Buffer.from(f.bytes));
+      try {
+        out.push(await prepareAttachment(tmp, svc.paths.uploads));
+      } finally {
+        fs.rmSync(tmp, { force: true });
+      }
+    }
+    return out;
+  });
   ipcMain.handle("chats:prepareAttachments", async (_, filePaths: string[]) =>
     Promise.all(filePaths.map((fp) => prepareAttachment(fp, svc.paths.uploads))),
   );
@@ -568,18 +589,11 @@ export function registerIpcHandlers(svc: IpcServices): void {
         assets?: Array<{ name?: string; browser_download_url?: string }>;
       };
       const latestTag = (data.tag_name ?? "").replace(/^v/i, "").trim();
-      const cmp = (a: string, b: string) => {
-        const pa = a.split(".").map((n) => Number.parseInt(n, 10) || 0);
-        const pb = b.split(".").map((n) => Number.parseInt(n, 10) || 0);
-        for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-          if ((pa[i] ?? 0) !== (pb[i] ?? 0)) return (pa[i] ?? 0) - (pb[i] ?? 0);
-        }
-        return 0;
-      };
-      if (!latestTag || cmp(latestTag, currentVersion) <= 0) {
+      if (!latestTag || compareVersions(latestTag, currentVersion) <= 0) {
         return { status: "up_to_date" as const, currentVersion, latestVersion: latestTag || currentVersion };
       }
-      const exeAsset = (data.assets ?? []).find((a) => /\.exe$/i.test(a.name ?? ""));
+      const picked = pickWindowsAsset(data.assets ?? [], Boolean(process.env.PORTABLE_EXECUTABLE_DIR));
+      const exeAsset = picked?.asset;
       return {
         status: "available" as const,
         currentVersion,
@@ -593,6 +607,47 @@ export function registerIpcHandlers(svc: IpcServices): void {
         currentVersion,
         error: err instanceof Error ? err.message : String(err),
       };
+    }
+  });
+  ipcMain.handle("app:downloadAndInstallUpdate", async (_, downloadUrl: string) => {
+    const fail = (error: string) => ({ ok: false as const, error });
+    try {
+      const url = new URL(downloadUrl);
+      if (url.protocol !== "https:" || !/(^|\.)github(usercontent)?\.com$/i.test(url.hostname)) {
+        return fail("Untrusted update URL");
+      }
+      const portable = Boolean(process.env.PORTABLE_EXECUTABLE_DIR);
+      const dir = path.join(app.getPath("temp"), "InvokerKX3-update");
+      fs.mkdirSync(dir, { recursive: true });
+      const fileName = decodeURIComponent(path.basename(url.pathname)).replace(/[^\w.\- ]/g, "_") || "InvokerKX3-update.exe";
+      const dest = path.join(dir, fileName);
+      const res = await fetch(downloadUrl, { headers: { "User-Agent": `InvokerKX3-Desktop/${app.getVersion()}` }, redirect: "follow" });
+      if (!res.ok || !res.body) return fail(`HTTP ${res.status}`);
+      const total = Number(res.headers.get("content-length") ?? 0);
+      const out = fs.createWriteStream(dest);
+      let received = 0;
+      let lastEmit = 0;
+      const reader = res.body.getReader();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        received += value.length;
+        if (!out.write(value)) await new Promise<void>((r) => out.once("drain", () => r()));
+        const now = Date.now();
+        if (now - lastEmit > 150) {
+          lastEmit = now;
+          svc.getMainWindow()?.webContents.send("app:updateProgress", { received, total });
+        }
+      }
+      await new Promise<void>((r, j) => out.end((e?: Error | null) => (e ? j(e) : r())));
+      if (total > 0 && received !== total) return fail("Download incomplete");
+      svc.getMainWindow()?.webContents.send("app:updateProgress", { received, total: total || received });
+      const child = spawn(dest, [], { detached: true, stdio: "ignore", cwd: dir });
+      child.unref();
+      setTimeout(() => app.quit(), 600);
+      return { ok: true as const, kind: portable ? "portable" : "installer" };
+    } catch (err) {
+      return fail(err instanceof Error ? err.message : String(err));
     }
   });
   ipcMain.handle(

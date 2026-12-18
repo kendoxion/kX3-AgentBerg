@@ -50,6 +50,7 @@ import com.composables.icons.materialsymbols.rounded.System_update
 import com.kendoxion.kx3ag.BuildConfig
 import com.kendoxion.kx3ag.R
 import com.kendoxion.kx3ag.data.updates.UpdateChecker
+import kotlinx.coroutines.launch
 import com.kendoxion.kx3ag.data.updates.UpdateStatus
 import com.kendoxion.kx3ag.ui.components.SettingsScaffold
 import com.kendoxion.kx3ag.ui.components.ShapeBadge
@@ -61,6 +62,7 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
     val viewModel = appViewModel { AboutViewModel(it.updates) }
     val check by viewModel.check.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val installScope = androidx.compose.runtime.rememberCoroutineScope()
     var showingBackup by rememberSaveable { mutableStateOf(false) }
     val updateUrl = ((check as? UpdateCheck.Done)?.status as? UpdateStatus.Available)?.let { it.apkUrl ?: it.pageUrl }
     val links = listOf(
@@ -93,7 +95,21 @@ fun AboutScreen(onBack: () -> Unit, onSecret: () -> Unit) {
                 )
             }
             SegmentedListItem(
-                onClick = { if (updateUrl != null) context.openUrl(updateUrl) else viewModel.checkForUpdates() },
+                onClick = {
+                    val offer = (check as? UpdateCheck.Done)?.status as? UpdateStatus.Available
+                    if (offer == null) {
+                        viewModel.checkForUpdates()
+                    } else if (offer.apkUrl == null) {
+                        context.openUrl(offer.pageUrl)
+                    } else {
+                        val apk = offer.apkUrl
+                        installScope.launch {
+                            val http = (context.applicationContext as com.kendoxion.kx3ag.App).container.httpClients
+                            val result = com.kendoxion.kx3ag.data.updates.ApkInstaller.downloadAndInstall(context, http, apk) {}
+                            if (result is com.kendoxion.kx3ag.data.updates.ApkInstaller.Result.Failed) context.openUrl(apk)
+                        }
+                    }
+                },
                 shapes = ListItemDefaults.segmentedShapes(1, total),
                 colors = groupedListColors(),
                 leadingContent = { ShapeBadge(MaterialSymbols.Rounded.System_update) },

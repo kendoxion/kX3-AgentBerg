@@ -27,6 +27,15 @@ const api: Kx3DesktopApi = {
     onQuickSummon: (cb) => subscribe("app:quickSummon", cb),
     onDeepLink: (cb) => subscribe("app:deepLink", cb),
     checkForUpdates: () => ipcRenderer.invoke("app:checkForUpdates"),
+    downloadAndInstallUpdate: (url) => ipcRenderer.invoke("app:downloadAndInstallUpdate", url),
+    onUpdateProgress: (cb) => subscribe("app:updateProgress", cb),
+    getPathForFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return "";
+      }
+    },
   },
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
@@ -74,6 +83,7 @@ const api: Kx3DesktopApi = {
     cancelStream: (chatId) => ipcRenderer.invoke("chats:cancelStream", chatId),
     compactChat: (chatId, incognito) => ipcRenderer.invoke("chats:compactChat", chatId, incognito),
     prepareAttachments: (fps) => ipcRenderer.invoke("chats:prepareAttachments", fps),
+    prepareAttachmentBuffers: (files) => ipcRenderer.invoke("chats:prepareAttachmentBuffers", files),
     onStreamUpdate: (cb) => subscribe("chat:streamUpdate", cb),
     onChatChanged: (cb) => subscribe("chat:changed", cb),
     onApprovalRequest: (cb) => subscribe("chat:approvalRequest", cb),
