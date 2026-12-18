@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, Download, FileArchive, Flame, FolderInput, GitBranch, KeyRound, Layers, Plug, Plus, RefreshCw, Search, Terminal, Trash2 } from "lucide-react";
+import { CheckCircle2, ChevronDown, ChevronRight, Clapperboard, Download, FileArchive, Flame, FolderInput, Gamepad2, GitBranch, KeyRound, Layers, Plug, Plus, RefreshCw, Search, Terminal, Trash2 } from "lucide-react";
 import {
   catalogEntryToServerConfig,
   filterMcpCatalog,
@@ -30,6 +30,8 @@ export const SkillsMcpView: React.FC = () => {
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
 
   // Firecrawl status
+  const [rbStatus, setRbStatus] = useState<Awaited<ReturnType<typeof window.kx3.mcp.getRobloxStatus>> | null>(null);
+  const [connectingRb, setConnectingRb] = useState<"official" | "community" | "plugin" | null>(null);
   const [fcStatus, setFcStatus] = useState<{
     authenticated: boolean;
     configured: boolean;
@@ -77,6 +79,7 @@ export const SkillsMcpView: React.FC = () => {
 
   const loadIntegrationStatuses = (forceHfModels = false) => {
     void window.kx3.mcp.getFirecrawlStatus().then(setFcStatus);
+    void window.kx3.mcp.getRobloxStatus().then(setRbStatus).catch(() => undefined);
     void window.kx3.mcp.getHiggsfieldStatus().then(setHfStatus);
     void window.kx3.mcp.listHiggsfieldModels(forceHfModels).then(setHfModels).catch(() => undefined);
   };
@@ -109,6 +112,34 @@ export const SkillsMcpView: React.FC = () => {
     await window.kx3.mcp.syncServers(nextServers);
     await refreshSkillsMcp();
     loadIntegrationStatuses();
+  };
+
+  const connectRobloxNow = async (kind: "official" | "community") => {
+    setConnectingRb(kind);
+    try {
+      const res = await window.kx3.mcp.connectRoblox(kind);
+      await useWorkstationStore.getState().refreshSettings();
+      await refreshSkillsMcp();
+      loadIntegrationStatuses();
+      showToast(
+        res.ok
+          ? `Roblox Studio MCP подключён (${res.toolCount} инстр.)`
+          : `Roblox Studio MCP: ${res.hint ?? res.error ?? res.status}`,
+      );
+    } finally {
+      setConnectingRb(null);
+    }
+  };
+
+  const installRobloxPluginNow = async () => {
+    setConnectingRb("plugin");
+    try {
+      const res = await window.kx3.mcp.installRobloxPlugin();
+      loadIntegrationStatuses();
+      showToast(res.ok ? `Плагин установлен: ${res.path}. Перезапустите Studio.` : `Плагин: ${res.error}`);
+    } finally {
+      setConnectingRb(null);
+    }
   };
 
   const connectFirecrawlNow = async () => {
@@ -437,6 +468,67 @@ export const SkillsMcpView: React.FC = () => {
               </span>
             </button>
           </div>
+        </div>
+      </div>
+
+      {/* Roblox Studio MCP (official built-in + community bridge) */}
+      <div className="kx-surface-card mb-4 flex max-w-[1040px] flex-col gap-3 rounded-xl px-4 py-3">
+        <div className="flex items-start gap-3">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+            <Gamepad2 size={17} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="text-[13px] font-semibold text-[var(--kx-text)]">Roblox Studio MCP</span>
+              <span className={`rounded-md px-1.5 py-0.5 text-[10.5px] font-medium ${rbStatus?.env.studioInstalled ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.06] text-[var(--kx-text-muted)]"}`}>
+                {rbStatus?.env.studioInstalled ? "Studio найдена" : "Studio не найдена"}
+              </span>
+              {rbStatus?.official.status === "connected" && (
+                <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-300">
+                  Official · {rbStatus.official.toolCount} tools
+                </span>
+              )}
+              {rbStatus?.community.status === "connected" && (
+                <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10.5px] text-emerald-300">
+                  Community · {rbStatus.community.toolCount} tools
+                </span>
+              )}
+            </div>
+            <div className="mt-1 text-[11.5px] leading-snug text-[var(--kx-text-muted)]">
+              <b>Official</b> — встроенный MCP Roblox Studio (<code className="font-mono text-[10.5px]">mcp.bat</code>): включите в Studio → Assistant → Manage MCP Servers. <b>Community</b> — <code className="font-mono text-[10.5px]">robloxstudio-mcp</code> через npx + плагин Studio (нужен Enable HTTP Requests).
+            </div>
+            {[rbStatus?.official, rbStatus?.community].map((i, idx) =>
+              i?.hint && i.status !== "connected" ? (
+                <div key={idx} className="mt-1 text-[11px] text-amber-300">{i.hint}</div>
+              ) : null,
+            )}
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            onClick={() => void connectRobloxNow("official")}
+            disabled={connectingRb !== null}
+            className="kx-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-zinc-100 disabled:opacity-45"
+          >
+            <Gamepad2 size={12} className="text-sky-400" />
+            {connectingRb === "official" ? "Подключение…" : "Подключить Official"}
+          </button>
+          <button
+            onClick={() => void connectRobloxNow("community")}
+            disabled={connectingRb !== null}
+            className="kx-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-zinc-100 disabled:opacity-45"
+          >
+            <Plug size={12} className="text-sky-400" />
+            {connectingRb === "community" ? "Подключение…" : "Подключить Community"}
+          </button>
+          <button
+            onClick={() => void installRobloxPluginNow()}
+            disabled={connectingRb !== null}
+            className="kx-btn flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[11.5px] font-medium text-zinc-100 disabled:opacity-45"
+          >
+            <Download size={12} className="text-sky-400" />
+            {connectingRb === "plugin" ? "Установка…" : rbStatus?.env.communityPluginInstalled ? "Обновить плагин" : "Плагин Studio"}
+          </button>
         </div>
       </div>
 

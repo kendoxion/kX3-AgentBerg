@@ -40,6 +40,16 @@ import type { ConversationRunner } from "../harness/conversationRunner";
 import { prepareAttachment } from "../harness/documentExtractor";
 import { compareVersions, pickWindowsAsset } from "../updater/updateUtils";
 import {
+  buildRobloxMcpConfig,
+  detectRobloxEnvironment,
+  pickRobloxPluginAsset,
+  robloxHint,
+  robloxPluginsDir,
+  ROBLOX_COMMUNITY_ID,
+  ROBLOX_COMMUNITY_RELEASES_API,
+  ROBLOX_OFFICIAL_ID,
+} from "../mcp/robloxMcp";
+import {
   cleanupWorktree,
   commitWorktree,
   createGitWorktree,
@@ -893,6 +903,64 @@ export function registerIpcHandlers(svc: IpcServices): void {
       firecrawlSkillsCount: fcSkills.length,
       error: st?.error,
     };
+  });
+  ipcMain.handle("mcp:getRobloxStatus", () => {
+    const env = detectRobloxEnvironment();
+    const states = svc.mcp.listStates();
+    const servers = svc.settings.get().tools.mcpServers;
+    const info = (kind: "official" | "community", id: string) => {
+      const st = states.find((s) => s.serverId === id);
+      return {
+        configured: servers.some((s) => s.id === id),
+        status: st?.status ?? ("not_configured" as const),
+        toolCount: st?.toolCount ?? 0,
+        error: st?.error,
+        hint: robloxHint(kind, env, st?.error),
+      };
+    };
+    return { env, official: info("official", ROBLOX_OFFICIAL_ID), community: info("community", ROBLOX_COMMUNITY_ID) };
+  });
+  ipcMain.handle("mcp:connectRoblox", async (_, kind: "official" | "community") => {
+    const env = detectRobloxEnvironment();
+    const wanted = buildRobloxMcpConfig(kind, env.officialLauncherPath);
+    const cur = svc.settings.get();
+    const has = cur.tools.mcpServers.some((s) => s.id === wanted.id);
+    const nextServers = has
+      ? cur.tools.mcpServers.map((s) => (s.id === wanted.id ? { ...s, ...wanted } : s))
+      : [...cur.tools.mcpServers, wanted];
+    const saved = svc.settings.save({ ...cur, tools: { ...cur.tools, mcpServers: nextServers } });
+    await svc.mcp.disconnect(wanted.id);
+    const states = await svc.mcp.syncServers(saved.tools.mcpServers);
+    const st = states.find((m) => m.serverId === wanted.id);
+    return {
+      ok: st?.status === "connected",
+      status: st?.status ?? "error",
+      toolCount: st?.toolCount ?? 0,
+      error: st?.error,
+      hint: st?.status === "connected" ? undefined : robloxHint(kind, env, st?.error),
+    };
+  });
+  ipcMain.handle("mcp:installRobloxPlugin", async () => {
+    try {
+      const res = await svc.http.fetchWithTimeout(ROBLOX_COMMUNITY_RELEASES_API, {
+        method: "GET",
+        headers: { Accept: "application/vnd.github+json", "User-Agent": "InvokerKX3-Desktop" },
+        timeoutMs: 15_000,
+      });
+      if (!res.ok) return { ok: false as const, error: `HTTP ${res.status}` };
+      const data = (await res.json()) as { assets?: Array<{ name?: string; browser_download_url?: string }> };
+      const asset = pickRobloxPluginAsset(data.assets ?? []);
+      if (!asset) return { ok: false as const, error: "Plugin asset not found in latest release" };
+      const file = await fetch(asset.url, { redirect: "follow" });
+      if (!file.ok) return { ok: false as const, error: `HTTP ${file.status}` };
+      const dir = robloxPluginsDir();
+      fs.mkdirSync(dir, { recursive: true });
+      const dest = path.join(dir, path.basename(asset.name));
+      fs.writeFileSync(dest, Buffer.from(await file.arrayBuffer()));
+      return { ok: true as const, path: dest };
+    } catch (err) {
+      return { ok: false as const, error: err instanceof Error ? err.message : String(err) };
+    }
   });
   ipcMain.handle("mcp:connectFirecrawl", async () => {
     const auth = svc.mcp.detectFirecrawlCliAuth();

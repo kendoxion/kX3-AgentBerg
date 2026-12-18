@@ -296,6 +296,25 @@ export interface Kx3DesktopApi {
       firecrawlSkillsCount: number;
       error?: string;
     }>;
+    getRobloxStatus: () => Promise<{
+      env: {
+        studioInstalled: boolean;
+        officialLauncherPath: string;
+        officialLauncherFound: boolean;
+        pluginsDir: string;
+        communityPluginInstalled: boolean;
+      };
+      official: RobloxMcpInfo;
+      community: RobloxMcpInfo;
+    }>;
+    connectRoblox: (kind: "official" | "community") => Promise<{
+      ok: boolean;
+      status: McpRuntimeState["status"] | "error";
+      toolCount: number;
+      error?: string;
+      hint?: string;
+    }>;
+    installRobloxPlugin: () => Promise<{ ok: boolean; path?: string; error?: string }>;
     connectFirecrawl: () => Promise<{
       ok: boolean;
       authenticated: boolean;
@@ -692,4 +711,12 @@ declare global {
   interface Window {
     kx3: Kx3DesktopApi;
   }
+}
+
+export interface RobloxMcpInfo {
+  configured: boolean;
+  status: McpRuntimeState["status"] | "not_configured";
+  toolCount: number;
+  error?: string;
+  hint?: string;
 }
