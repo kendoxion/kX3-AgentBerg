@@ -1,6 +1,6 @@
 {
   "name": "invokerkx3-desktop",
-  "version": "10.1.0",
+  "version": "10.2.0",
   "description": "InvokerKX3 Desktop Workstation v10.0 — Full APK Parity: Native Local LLM (llama.cpp + HF GGUF), Alpine v3.22 WSL2 Linux Env, 5-Step Setup Wizard, Telegram Bridge, Multitool Hub, Aether Obsidian Glass, PTY/kx3 TUI, SSH/SFTP, Built-in VPN & Media/3D Studio",
   "license": "GPL-3.0",
   "private": true,

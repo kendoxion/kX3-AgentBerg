@@ -22,8 +22,8 @@ android {
         applicationId = "com.kendoxion.kx3ag"
         minSdk = 29
         targetSdk = 35
-        versionCode = 17
-        versionName = "10.1.0"
+        versionCode = 18
+        versionName = "10.2.0"
 
         ndk { abiFilters += "arm64-v8a" }
 
