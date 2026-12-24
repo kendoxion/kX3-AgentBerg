@@ -12,6 +12,8 @@ export function App() {
   const bootstrap = useAppStore((s) => s.bootstrap);
   const handleStreamEvent = useAppStore((s) => s.handleStreamEvent);
   const refreshExtensions = useAppStore((s) => s.refreshExtensions);
+  const checkForUpdates = useAppStore((s) => s.checkForUpdates);
+  const setUpdateProgress = useAppStore((s) => s.setUpdateProgress);
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
@@ -26,6 +28,7 @@ export function App() {
     void bootstrap();
     let unlisten: (() => void) | undefined;
     let unlistenExt: (() => void) | undefined;
+    let unlistenUpd: (() => void) | undefined;
     void tauriBridge.chat
       .onStreamEvent((ev) => handleStreamEvent(ev))
       .then((u) => {
@@ -40,11 +43,29 @@ export function App() {
         unlistenExt = u;
       })
       .catch(() => {});
+    void tauriBridge.updater
+      .onProgress((ev) => setUpdateProgress(ev.percent))
+      .then((u) => {
+        unlistenUpd = u;
+      })
+      .catch(() => {});
+
+    // Silent GitHub Releases check 3s after launch + every 15 minutes
+    const startupTimer = window.setTimeout(() => {
+      void checkForUpdates(true);
+    }, 3000);
+    const pollInterval = window.setInterval(() => {
+      void checkForUpdates(true);
+    }, 15 * 60 * 1000);
+
     return () => {
+      window.clearTimeout(startupTimer);
+      window.clearInterval(pollInterval);
       unlisten?.();
       unlistenExt?.();
+      unlistenUpd?.();
     };
-  }, [bootstrap, handleStreamEvent, refreshExtensions]);
+  }, [bootstrap, handleStreamEvent, refreshExtensions, checkForUpdates, setUpdateProgress]);
 
   // Global keyboard shortcuts matching T3 Code
   useEffect(() => {

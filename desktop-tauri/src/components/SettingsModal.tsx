@@ -201,6 +201,13 @@ export function SettingsModal() {
   const deleteThread = useAppStore((s) => s.deleteThread);
   const refreshExtras = useAppStore((s) => s.refreshExtras);
   const refreshGit = useAppStore((s) => s.refreshGit);
+  const updateInfo = useAppStore((s) => s.updateInfo);
+  const updateChecking = useAppStore((s) => s.updateChecking);
+  const updateDownloading = useAppStore((s) => s.updateDownloading);
+  const updateProgress = useAppStore((s) => s.updateProgress);
+  const checkForUpdates = useAppStore((s) => s.checkForUpdates);
+  const downloadUpdate = useAppStore((s) => s.downloadUpdate);
+  const restartToUpdate = useAppStore((s) => s.restartToUpdate);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const searchRef = useRef<HTMLInputElement | null>(null);
@@ -1403,15 +1410,61 @@ export function SettingsModal() {
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(`KX3 Code v${diagnostics?.appVersion ?? "1.0.0"} (Tauri v2 + Rust)`);
+                      void navigator.clipboard.writeText(`KX3 Code v${diagnostics?.appVersion ?? "10.8.0"} (Tauri v2 + Rust)`);
                       setCopiedVersion(true);
                       setTimeout(() => setCopiedVersion(false), 1500);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111114] px-3 py-1 font-mono text-[12px] text-foreground hover:bg-white/[0.08]"
                   >
                     {copiedVersion ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : null}
-                    <span>v{diagnostics?.appVersion ?? "1.0.0"}</span>
+                    <span>v{diagnostics?.appVersion ?? "10.8.0"}</span>
                   </button>
+                </SettingRow>
+                <SettingRow
+                  title="GitHub Releases Auto-Updater"
+                  description={
+                    updateInfo?.updateAvailable
+                      ? updateInfo.downloaded
+                        ? `v${updateInfo.latestVersion} is downloaded and ready to install.`
+                        : updateDownloading
+                          ? `Downloading v${updateInfo.latestVersion} (${updateProgress ?? 0}%)…`
+                          : `New release v${updateInfo.latestVersion} is available on github.com/kendoxion/kX3-AgentBerg.`
+                      : updateInfo
+                        ? `Up to date (latest on GitHub: v${updateInfo.latestVersion}).`
+                        : "Checks github.com/kendoxion/kX3-AgentBerg/releases/latest automatically."
+                  }
+                >
+                  <div className="flex items-center gap-2">
+                    {updateInfo?.updateAvailable && updateInfo.downloaded ? (
+                      <button
+                        type="button"
+                        onClick={() => void restartToUpdate()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-medium text-white hover:opacity-90"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        <span>Restart to update</span>
+                      </button>
+                    ) : updateInfo?.updateAvailable && updateInfo.downloadUrl ? (
+                      <button
+                        type="button"
+                        disabled={updateDownloading}
+                        onClick={() => void downloadUpdate()}
+                        className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-medium text-white disabled:opacity-50"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        <span>{updateDownloading ? `${updateProgress ?? 0}%` : `Download v${updateInfo.latestVersion}`}</span>
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      disabled={updateChecking}
+                      onClick={() => void checkForUpdates(false)}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111114] px-3 text-[12px] text-foreground hover:bg-white/[0.08] disabled:opacity-50"
+                    >
+                      <RefreshCw className={`h-3.5 w-3.5 ${updateChecking ? "animate-spin" : ""}`} />
+                      <span>{updateChecking ? "Checking…" : "Check for updates"}</span>
+                    </button>
+                  </div>
                 </SettingRow>
                 {diagnostics && (
                   <>

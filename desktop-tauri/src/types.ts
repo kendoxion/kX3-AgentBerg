@@ -594,3 +594,24 @@ export interface McpConnectReport {
   missingEnvHints: string[];
   message: string;
 }
+
+export interface UpdateCheckResult {
+  currentVersion: string;
+  latestVersion: string;
+  updateAvailable: boolean;
+  downloaded: boolean;
+  stagedPath: string | null;
+  assetName: string | null;
+  downloadUrl: string | null;
+  assetSize: number | null;
+  releaseUrl: string;
+  releaseNotes: string;
+  publishedAt: string | null;
+}
+
+export interface UpdateProgressEvent {
+  version: string;
+  downloadedBytes: number;
+  totalBytes: number | null;
+  percent: number;
+}

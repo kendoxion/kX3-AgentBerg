@@ -25,6 +25,7 @@ import type {
   SnapshotEntry,
   SystemDiagnostics,
   ThreadEntity,
+  UpdateCheckResult,
   UsageStats,
 } from "@/types";
 
@@ -62,6 +63,10 @@ interface AppState {
   marketplace: MarketplaceItem[];
   mcpServers: McpServerState[];
   extensionsState: ExtensionsStateFile | null;
+  updateInfo: UpdateCheckResult | null;
+  updateChecking: boolean;
+  updateDownloading: boolean;
+  updateProgress: number | null;
 
   // Navigation history (<- / -> buttons in sidebar header)
   historyStack: string[];
@@ -139,6 +144,10 @@ interface AppState {
   refreshGit: () => Promise<void>;
   refreshExtras: () => Promise<void>;
   refreshExtensions: () => Promise<void>;
+  checkForUpdates: (silent?: boolean) => Promise<void>;
+  downloadUpdate: () => Promise<void>;
+  restartToUpdate: () => Promise<void>;
+  setUpdateProgress: (percent: number | null) => void;
 }
 
 function applyThemeToDom(settings: AppSettings) {
@@ -187,6 +196,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   marketplace: [],
   mcpServers: [],
   extensionsState: null,
+  updateInfo: null,
+  updateChecking: false,
+  updateDownloading: false,
+  updateProgress: null,
 
   historyStack: [],
   historyIndex: -1,
@@ -751,6 +764,78 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ skills, plugins, marketplace, mcpServers, extensionsState });
     } catch {
       // ignore non-critical refresh errors
+    }
+  },
+
+  setUpdateProgress: (percent) => set({ updateProgress: percent }),
+
+  checkForUpdates: async (silent = false) => {
+    if (get().updateChecking) return;
+    set({ updateChecking: true });
+    try {
+      const info = await tauriBridge.updater.check();
+      set({ updateInfo: info, updateChecking: false });
+      if (info.updateAvailable && info.downloadUrl && !info.downloaded) {
+        // Auto-download in background so "Restart to update" appears ready to click
+        void get().downloadUpdate();
+      } else if (!silent) {
+        if (info.updateAvailable) {
+          get().pushToast(
+            `Update v${info.latestVersion} available`,
+            info.downloaded
+              ? "Ready! Click Restart to update in the top bar."
+              : "Release published on GitHub (waiting for Windows binary asset).",
+            "info",
+          );
+        } else {
+          get().pushToast("Up to date", `KX3 Code v${info.currentVersion} is the latest release.`, "success");
+        }
+      }
+    } catch (err) {
+      set({ updateChecking: false });
+      if (!silent) {
+        get().pushToast("Update check failed", String(err), "error");
+      }
+    }
+  },
+
+  downloadUpdate: async () => {
+    const info = get().updateInfo;
+    if (!info || !info.downloadUrl || get().updateDownloading) return;
+    set({ updateDownloading: true, updateProgress: 0 });
+    try {
+      const stagedPath = await tauriBridge.updater.download(info.latestVersion, info.downloadUrl);
+      set((s) => ({
+        updateDownloading: false,
+        updateProgress: 100,
+        updateInfo: s.updateInfo
+          ? { ...s.updateInfo, downloaded: true, stagedPath }
+          : null,
+      }));
+      get().pushToast(
+        `KX3 Code v${info.latestVersion} ready`,
+        "Click Restart to update in the top bar to apply.",
+        "success",
+      );
+    } catch (err) {
+      set({ updateDownloading: false, updateProgress: null });
+      get().pushToast("Update download failed", String(err), "error");
+    }
+  },
+
+  restartToUpdate: async () => {
+    const info = get().updateInfo;
+    if (!info) return;
+    if (info.downloaded && info.stagedPath) {
+      try {
+        await tauriBridge.updater.restartAndApply(info.stagedPath);
+      } catch (err) {
+        get().pushToast("Restart update failed", String(err), "error");
+      }
+    } else if (info.downloadUrl) {
+      await get().downloadUpdate();
+    } else {
+      await tauriBridge.extras.openUrl(info.releaseUrl);
     }
   },
 }));

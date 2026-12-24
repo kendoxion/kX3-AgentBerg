@@ -13,6 +13,7 @@ use crate::llm::{self, HarnessCoordinator, ModelInfo, ProviderTestResult};
 use crate::mcp::{McpConnectReport, McpManager, McpServerConfig, McpServerState};
 use crate::pty::{PtyManager, PtySpawnResult};
 use crate::settings::{find_legacy_kx3_userdata_dir, AppSettings, HeaderEntry, ProviderProfile};
+use crate::updater::{self, UpdateCheckResult};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1278,5 +1279,53 @@ pub fn mcp_save_raw_config(
 ) -> AppResult<()> {
     state.mcp.save_raw_config_json(&raw)?;
     let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+// ---- GitHub Releases Auto-Updater Commands ----
+
+#[tauri::command]
+pub async fn updater_check(state: State<'_, AppState>) -> AppResult<UpdateCheckResult> {
+    let settings = state.db.get_settings()?;
+    updater::check_for_update(&settings).await
+}
+
+#[tauri::command]
+pub async fn updater_download(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    version: String,
+    download_url: String,
+) -> AppResult<String> {
+    let settings = state.db.get_settings()?;
+    updater::download_update(&app, &settings, &version, &download_url).await
+}
+
+#[tauri::command]
+pub fn updater_restart_and_apply(app: AppHandle, staged_path: String) -> AppResult<()> {
+    updater::restart_and_apply_update(&app, &staged_path)
+}
+
+#[tauri::command]
+pub fn shell_open_url(url: String) -> AppResult<()> {
+    let clean = url.trim();
+    if !(clean.starts_with("https://") || clean.starts_with("http://")) {
+        return Err(AppError::msg("Only http(s) URLs can be opened."));
+    }
+    #[cfg(windows)]
+    {
+        Command::new("cmd.exe")
+            .args(["/C", "start", "", clean])
+            .creation_flags(CREATE_NO_WINDOW)
+            .spawn()?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").arg(clean).spawn()?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        Command::new("xdg-open").arg(clean).spawn()?;
+    }
     Ok(())
 }

@@ -8,6 +8,7 @@ pub mod llm;
 pub mod mcp;
 pub mod pty;
 pub mod settings;
+pub mod updater;
 
 use commands::AppState;
 use db::Database;
@@ -122,6 +123,11 @@ pub fn run() {
             commands::mcp_call_tool,
             commands::mcp_read_raw_config,
             commands::mcp_save_raw_config,
+            // GitHub Releases Auto-Updater (Restart to update)
+            commands::updater_check,
+            commands::updater_download,
+            commands::updater_restart_and_apply,
+            commands::shell_open_url,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent KX3 Tauri application");

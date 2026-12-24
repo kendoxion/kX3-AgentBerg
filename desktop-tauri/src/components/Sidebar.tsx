@@ -65,6 +65,8 @@ export function Sidebar() {
   const usageStats = useAppStore((s) => s.usageStats);
   const cliStatuses = useAppStore((s) => s.cliStatuses);
   const mcpServers = useAppStore((s) => s.mcpServers);
+  const updateInfo = useAppStore((s) => s.updateInfo);
+  const restartToUpdate = useAppStore((s) => s.restartToUpdate);
   const usagePopoverOpen = useAppStore((s) => s.usagePopoverOpen);
   const setUsagePopoverOpen = useAppStore((s) => s.setUsagePopoverOpen);
 
@@ -591,11 +593,30 @@ export function Sidebar() {
         <div className="flex items-center gap-1">
           <button
             type="button"
-            onClick={() => openSettings("about")}
-            title="Check updates / About KX3 Code"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+            onClick={() => {
+              if (updateInfo?.updateAvailable && updateInfo.downloaded) {
+                void restartToUpdate();
+              } else {
+                openSettings("about");
+              }
+            }}
+            title={
+              updateInfo?.updateAvailable
+                ? updateInfo.downloaded
+                  ? `Restart to update to v${updateInfo.latestVersion}`
+                  : `Update v${updateInfo.latestVersion} available on GitHub`
+                : "Check updates / About KX3 Code"
+            }
+            className={`relative flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] ${
+              updateInfo?.updateAvailable
+                ? "text-primary hover:text-white"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
           >
             <ArrowUpCircle className="h-3.5 w-3.5" />
+            {updateInfo?.updateAvailable && (
+              <span className="absolute right-1 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+            )}
           </button>
           <button
             type="button"

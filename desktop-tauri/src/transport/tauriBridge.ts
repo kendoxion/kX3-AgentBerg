@@ -33,6 +33,8 @@ import type {
   SnapshotEntry,
   SystemDiagnostics,
   ThreadEntity,
+  UpdateCheckResult,
+  UpdateProgressEvent,
   UsageStats,
 } from "@/types";
 
@@ -221,6 +223,18 @@ export const tauriBridge = {
     vacuumDb: () => invoke<{ reclaimedBytes: number; dbSizeBytes: number }>("maintenance_vacuum_db"),
     clearArchived: () => invoke<number>("maintenance_clear_archived"),
     openInExplorer: (path: string) => invoke<void>("shell_open_in_explorer", { path }),
+    openUrl: (url: string) => invoke<void>("shell_open_url", { url }),
+  },
+
+  // GitHub Releases Auto-Updater
+  updater: {
+    check: () => invoke<UpdateCheckResult>("updater_check"),
+    download: (version: string, downloadUrl: string) =>
+      invoke<string>("updater_download", { version, downloadUrl }),
+    restartAndApply: (stagedPath: string) =>
+      invoke<void>("updater_restart_and_apply", { stagedPath }),
+    onProgress: (handler: (ev: UpdateProgressEvent) => void): Promise<UnlistenFn> =>
+      listen<UpdateProgressEvent>("updater:progress", (e) => handler(e.payload)),
   },
 
   // Antigravity-style Skills, Plugins, Marketplace & Live MCP Servers

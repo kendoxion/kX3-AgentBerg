@@ -2,14 +2,17 @@ import { useEffect, useState } from "react";
 import {
   ChevronDown,
   Copy,
+  Download,
   FileText,
   Folder,
   FolderOpen,
   GitCompare,
+  Loader2,
   Minus,
   PanelLeft,
   Play,
   Plus,
+  RotateCw,
   Server,
   Square,
   Terminal,
@@ -34,6 +37,11 @@ export function TitleBar() {
   const updateThread = useAppStore((s) => s.updateThread);
   const pickAndAddProject = useAppStore((s) => s.pickAndAddProject);
   const gitSummary = useAppStore((s) => s.gitSummary);
+  const updateInfo = useAppStore((s) => s.updateInfo);
+  const updateDownloading = useAppStore((s) => s.updateDownloading);
+  const updateProgress = useAppStore((s) => s.updateProgress);
+  const downloadUpdate = useAppStore((s) => s.downloadUpdate);
+  const restartToUpdate = useAppStore((s) => s.restartToUpdate);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [maximized, setMaximized] = useState(false);
@@ -177,8 +185,55 @@ export function TitleBar() {
         </div>
       </div>
 
-      {/* Right workbench icons + Quick Actions Popover + Windows frameless controls */}
+      {/* Right workbench icons + Restart to update button + Windows frameless controls */}
       <div className="no-drag flex items-center gap-1">
+        {updateInfo?.updateAvailable && (
+          updateDownloading ? (
+            <div
+              title={`Downloading KX3 Code v${updateInfo.latestVersion} from GitHub Releases`}
+              className="mr-1.5 inline-flex h-[26px] items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.06] px-2.5 text-[11.5px] font-medium text-foreground/85"
+            >
+              <Loader2 className="h-3 w-3 animate-spin text-primary" />
+              <span className="tabular-nums">
+                Updating v{updateInfo.latestVersion}
+                {updateProgress != null ? ` · ${updateProgress}%` : "…"}
+              </span>
+            </div>
+          ) : updateInfo.downloaded ? (
+            <button
+              type="button"
+              onClick={() => void restartToUpdate()}
+              title={`Restart KX3 Code to apply v${updateInfo.latestVersion}`}
+              className="mr-1.5 inline-flex h-[26px] items-center gap-1.5 rounded-lg border border-primary/55 bg-primary/20 px-2.5 text-[11.5px] font-medium text-white shadow-[0_0_16px_rgba(184,22,91,0.25)] transition-colors hover:bg-primary/35"
+            >
+              <RotateCw className="h-3 w-3" />
+              <span>Restart to update</span>
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => {
+                if (updateInfo.downloadUrl) {
+                  void downloadUpdate();
+                } else {
+                  void tauriBridge.extras.openUrl(updateInfo.releaseUrl);
+                }
+              }}
+              title={
+                updateInfo.downloadUrl
+                  ? `Download KX3 Code v${updateInfo.latestVersion} from GitHub`
+                  : `v${updateInfo.latestVersion} published on GitHub (open release)`
+              }
+              className="mr-1.5 inline-flex h-[26px] items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-2.5 text-[11.5px] font-medium text-emerald-200 transition-colors hover:bg-emerald-500/25"
+            >
+              <Download className="h-3 w-3" />
+              <span>
+                {updateInfo.downloadUrl ? `Update v${updateInfo.latestVersion}` : `v${updateInfo.latestVersion} on GitHub`}
+              </span>
+            </button>
+          )
+        )}
+
         <button
           type="button"
           onClick={() => setQuickMenuOpen((v) => !v)}
