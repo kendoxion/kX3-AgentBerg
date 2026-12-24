@@ -189,13 +189,16 @@ function FilesPanel({ rootPath }: { rootPath: string | null }) {
               dangerouslySetInnerHTML={{ __html: renderedMd }}
             />
           ) : (
-            <div className="min-h-0 flex-1 overflow-auto bg-[#0b090e] p-2 font-mono text-[11.5px] leading-5 text-foreground/90">
+            <div
+              style={{ fontSize: "var(--font-size-code, 13px)" }}
+              className="min-h-0 flex-1 overflow-auto bg-[#0b090e] p-2 font-mono leading-5 text-foreground/90"
+            >
               {(selectedFile.content ?? "").split("\n").map((line, idx) => (
                 <div key={idx} className="flex gap-3 px-1 hover:bg-white/[0.03]">
                   <span className="w-9 shrink-0 select-none text-right text-muted-foreground/45 tabular-nums">
                     {idx + 1}
                   </span>
-                  <span className="whitespace-pre">{line || " "}</span>
+                  <span className="kx3-code-wrap whitespace-pre">{line || " "}</span>
                 </div>
               ))}
             </div>
@@ -422,7 +425,11 @@ function DiffPanel({ rootPath }: { rootPath: string | null }) {
                             ? "text-indigo-400"
                             : "text-foreground/75";
                     return (
-                      <div key={i} className={`whitespace-pre px-1.5 ${cls}`}>
+                      <div
+                        key={i}
+                        style={{ fontSize: "var(--font-size-code, 13px)" }}
+                        className={`kx3-code-wrap whitespace-pre px-1.5 ${cls}`}
+                      >
                         {line || " "}
                       </div>
                     );
@@ -759,6 +766,28 @@ function TerminalPanel({ rootPath }: { rootPath: string | null }) {
   const activeIdRef = useRef<string | null>(null);
   activeIdRef.current = activeId;
 
+  const effectiveTerminalFont =
+    (settings?.appearance.separateFonts ?? true)
+      ? settings?.appearance.terminalFont || "Consolas, JetBrains Mono, monospace"
+      : settings?.appearance.codeFont || "Consolas, JetBrains Mono, monospace";
+  const effectiveTerminalSize =
+    (settings?.appearance.separateFonts ?? true)
+      ? settings?.appearance.terminalFontSizePx ?? 12
+      : settings?.appearance.codeFontSizePx ?? 13;
+
+  // Live update open xterm instances when Terminal font or size changes in Appearance Settings
+  useEffect(() => {
+    termsRef.current.forEach(({ term, fit }) => {
+      term.options.fontFamily = effectiveTerminalFont;
+      term.options.fontSize = effectiveTerminalSize;
+      try {
+        fit.fit();
+      } catch {
+        // ignore resize race
+      }
+    });
+  }, [effectiveTerminalFont, effectiveTerminalSize]);
+
   const spawnTab = async () => {
     try {
       const shell = settings?.threads.defaultShell ?? "pwsh";
@@ -770,8 +799,8 @@ function TerminalPanel({ rootPath }: { rootPath: string | null }) {
       });
       const term = new XTerm({
         cursorBlink: true,
-        fontFamily: settings?.appearance.terminalFont || "JetBrains Mono, Cascadia Code, Consolas, monospace",
-        fontSize: 12.5,
+        fontFamily: effectiveTerminalFont,
+        fontSize: effectiveTerminalSize,
         theme: {
           background: "#000000",
           foreground: "#f5f5f5",

@@ -134,17 +134,83 @@ pub struct AppearanceSettings {
     pub theme_id: String,
     pub appearance_mode: String,
     pub interface_font: String,
+    #[serde(default = "default_prompt_font")]
+    pub prompt_font: String,
     pub code_font: String,
     pub terminal_font: String,
     pub font_size_px: f32,
+    #[serde(default = "default_prompt_font_size")]
+    pub prompt_font_size_px: f32,
+    #[serde(default = "default_code_font_size")]
+    pub code_font_size_px: f32,
+    #[serde(default = "default_terminal_font_size")]
+    pub terminal_font_size_px: f32,
+    #[serde(default = "default_true")]
+    pub word_wrap: bool,
+    #[serde(default = "default_true")]
+    pub separate_fonts: bool,
+    #[serde(default = "default_effort_display")]
+    pub effort_display: String, // "word" | "bars"
+    #[serde(default)]
+    pub render_math: bool,
+    #[serde(default = "default_true")]
+    pub panel_animations: bool,
+    #[serde(default)]
+    pub show_dota_sidebar_badge: bool,
+    #[serde(default = "default_true")]
+    pub sidebar_show_project: bool,
+    #[serde(default = "default_true")]
+    pub sidebar_show_hostname: bool,
+    #[serde(default = "default_true")]
+    pub sidebar_show_provider: bool,
+    #[serde(default = "default_true")]
+    pub sidebar_show_drafts: bool,
+    #[serde(default = "default_thread_details_items")]
+    pub thread_details_items: Vec<String>,
     pub font_smoothing: bool,
     pub show_nightly_glow: bool,
     #[serde(default = "default_landing_3d")]
     pub landing_3d_preset: String,
 }
 
+fn default_prompt_font() -> String {
+    "Inter Variable".to_string()
+}
+
+fn default_prompt_font_size() -> f32 {
+    14.0
+}
+
+fn default_code_font_size() -> f32 {
+    13.0
+}
+
+fn default_terminal_font_size() -> f32 {
+    12.0
+}
+
+fn default_effort_display() -> String {
+    "word".to_string()
+}
+
+fn default_thread_details_items() -> Vec<String> {
+    vec![
+        "host".into(),
+        "open_explorer".into(),
+        "project_scripts".into(),
+        "git_branch".into(),
+        "provider_model".into(),
+        "reasoning_effort".into(),
+        "permission_mode".into(),
+        "context_usage".into(),
+        "mcp_servers".into(),
+        "active_skills".into(),
+        "worktree_path".into(),
+    ]
+}
+
 fn default_landing_3d() -> String {
-    "astra_core".to_string()
+    "off".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -336,10 +402,25 @@ impl Default for AppSettings {
             appearance: AppearanceSettings {
                 theme_id: "t3-chat".to_string(),
                 appearance_mode: "dark".to_string(),
-                interface_font: "Inter, Segoe UI, system-ui, sans-serif".to_string(),
-                code_font: "JetBrains Mono, Cascadia Code, Consolas, monospace".to_string(),
-                terminal_font: "JetBrains Mono, Cascadia Code, Consolas, monospace".to_string(),
-                font_size_px: 13.5,
+                interface_font: "Inter Variable".to_string(),
+                prompt_font: "Inter Variable".to_string(),
+                code_font: "Consolas".to_string(),
+                terminal_font: "Consolas".to_string(),
+                font_size_px: 16.0,
+                prompt_font_size_px: 14.0,
+                code_font_size_px: 13.0,
+                terminal_font_size_px: 12.0,
+                word_wrap: true,
+                separate_fonts: true,
+                effort_display: "word".to_string(),
+                render_math: false,
+                panel_animations: true,
+                show_dota_sidebar_badge: false,
+                sidebar_show_project: true,
+                sidebar_show_hostname: true,
+                sidebar_show_provider: true,
+                sidebar_show_drafts: true,
+                thread_details_items: default_thread_details_items(),
                 font_smoothing: true,
                 show_nightly_glow: true,
                 landing_3d_preset: "off".to_string(),
@@ -656,4 +737,34 @@ pub fn find_legacy_kx3_userdata_dir() -> Option<PathBuf> {
     candidates
         .into_iter()
         .find(|d| d.join("settings.json").exists() || d.join("assistant.db").exists())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn appearance_settings_backward_compatible_defaults() {
+        let legacy_json = r#"{
+            "themeId": "t3-chat",
+            "appearanceMode": "dark",
+            "interfaceFont": "Inter Variable",
+            "codeFont": "Consolas",
+            "terminalFont": "Consolas",
+            "fontSizePx": 16,
+            "fontSmoothing": true,
+            "showNightlyGlow": true
+        }"#;
+        let parsed: AppearanceSettings = serde_json::from_str(legacy_json).expect("legacy json");
+        assert_eq!(parsed.prompt_font, "Inter Variable");
+        assert_eq!(parsed.prompt_font_size_px, 14.0);
+        assert_eq!(parsed.code_font_size_px, 13.0);
+        assert_eq!(parsed.terminal_font_size_px, 12.0);
+        assert!(parsed.word_wrap);
+        assert!(parsed.separate_fonts);
+        assert_eq!(parsed.effort_display, "word");
+        assert!(!parsed.render_math);
+        assert!(!parsed.show_dota_sidebar_badge);
+        assert_eq!(parsed.thread_details_items.len(), 11);
+    }
 }

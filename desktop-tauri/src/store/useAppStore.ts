@@ -83,6 +83,9 @@ interface AppState {
   settingsOpen: boolean;
   settingsSection: SettingsSectionId;
   settingsSearch: string;
+  settingsHighlightId: string | null;
+  settingsHighlightNonce: number;
+  draftsByThread: Record<string, string>;
   usagePopoverOpen: boolean;
   commandPaletteOpen: boolean;
   toasts: ToastNotice[];
@@ -103,6 +106,9 @@ interface AppState {
   closeSettings: () => void;
   setSettingsSection: (section: SettingsSectionId) => void;
   setSettingsSearch: (q: string) => void;
+  jumpToSetting: (section: SettingsSectionId, settingId: string) => void;
+  clearSettingsHighlight: () => void;
+  setThreadDraft: (threadId: string, text: string) => void;
   setUsagePopoverOpen: (open: boolean) => void;
   setCommandPaletteOpen: (open: boolean) => void;
 
@@ -153,26 +159,64 @@ interface AppState {
   setUpdateProgress: (percent: number | null) => void;
 }
 
+function resolveFontStack(name: string | undefined, kind: "ui" | "mono"): string {
+  const raw = (name ?? "").trim();
+  if (!raw) {
+    return kind === "mono"
+      ? `Consolas, "JetBrains Mono", "Cascadia Code", monospace`
+      : `"Inter Variable", "Inter", "Segoe UI", system-ui, sans-serif`;
+  }
+  if (raw.includes(",")) return raw;
+  const quoted = /\s/.test(raw) ? `"${raw}"` : raw;
+  return kind === "mono"
+    ? `${quoted}, Consolas, "JetBrains Mono", monospace`
+    : `${quoted}, "Inter Variable", "Segoe UI", system-ui, sans-serif`;
+}
+
 function applyThemeToDom(settings: AppSettings) {
-  const { themeId, appearanceMode, fontSizePx, interfaceFont, codeFont } = settings.appearance;
+  const ap = settings.appearance;
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
-  const isDark = appearanceMode === "system" ? prefersDark : appearanceMode === "dark";
+  const isDark = ap.appearanceMode === "system" ? prefersDark : ap.appearanceMode === "dark";
   document.documentElement.classList.toggle("dark", isDark);
-  if (themeId && themeId !== "dark" && themeId !== "light") {
-    document.documentElement.dataset.themeId = themeId;
+  if (ap.themeId && ap.themeId !== "dark" && ap.themeId !== "light") {
+    document.documentElement.dataset.themeId = ap.themeId;
   } else {
     delete document.documentElement.dataset.themeId;
   }
-  document.documentElement.style.fontSize = `${Math.max(11, Math.min(18, fontSizePx || 13.5))}px`;
-  if (interfaceFont?.trim()) {
-    document.documentElement.style.setProperty("--font-ui", `"Inter Variable", ${interfaceFont}`);
-  }
-  if (codeFont?.trim()) {
-    document.documentElement.style.setProperty("--font-mono", codeFont);
-  }
+
+  const rootStyle = document.documentElement.style;
+  const uiPx = Math.max(12, Math.min(18, ap.fontSizePx || 16));
+  // Keep Tailwind rem scaling crisp at 16px while adapting UI base font size smoothly
+  const scaledBodyPx = Number((13.5 * (uiPx / 16)).toFixed(2));
+  const separate = ap.separateFonts ?? true;
+  const codeFont = resolveFontStack(ap.codeFont, "mono");
+  const codePx = Math.max(10, Math.min(18, ap.codeFontSizePx ?? 13));
+  const promptFont = separate
+    ? resolveFontStack(ap.promptFont ?? ap.interfaceFont, "ui")
+    : codeFont;
+  const promptPx = separate
+    ? Math.max(11, Math.min(18, ap.promptFontSizePx ?? 14))
+    : codePx;
+  const termFont = separate
+    ? resolveFontStack(ap.terminalFont, "mono")
+    : codeFont;
+  const termPx = separate
+    ? Math.max(10, Math.min(18, ap.terminalFontSizePx ?? 12))
+    : codePx;
+
+  rootStyle.setProperty("--font-ui", resolveFontStack(ap.interfaceFont, "ui"));
+  rootStyle.setProperty("--font-prompt", promptFont);
+  rootStyle.setProperty("--font-mono", codeFont);
+  rootStyle.setProperty("--font-terminal", termFont);
+  rootStyle.setProperty("--font-size-ui", `${scaledBodyPx}px`);
+  rootStyle.setProperty("--font-size-prompt", `${promptPx}px`);
+  rootStyle.setProperty("--font-size-code", `${codePx}px`);
+  rootStyle.setProperty("--font-size-terminal", `${termPx}px`);
+  document.documentElement.dataset.wordWrap = (ap.wordWrap ?? true) ? "on" : "off";
+  document.documentElement.dataset.fontSmoothing = ap.fontSmoothing ? "on" : "off";
   try {
-    localStorage.setItem("kx3:theme-id", themeId);
-    localStorage.setItem("kx3:appearance-mode", appearanceMode);
+    localStorage.setItem("kx3:theme-id", ap.themeId);
+    localStorage.setItem("kx3:appearance-mode", ap.appearanceMode);
   } catch {
     // ignore storage errors
   }
@@ -222,6 +266,9 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsOpen: false,
   settingsSection: "general",
   settingsSearch: "",
+  settingsHighlightId: null,
+  settingsHighlightNonce: 0,
+  draftsByThread: {},
   usagePopoverOpen: false,
   commandPaletteOpen: false,
   toasts: [],
@@ -249,10 +296,26 @@ export const useAppStore = create<AppState>((set, get) => ({
       settingsOpen: true,
       settingsSection: section ?? s.settingsSection,
       settingsSearch: "",
+      settingsHighlightId: null,
     })),
-  closeSettings: () => set({ settingsOpen: false }),
-  setSettingsSection: (section) => set({ settingsSection: section }),
+  closeSettings: () => set({ settingsOpen: false, settingsHighlightId: null }),
+  setSettingsSection: (section) => set({ settingsSection: section, settingsHighlightId: null }),
   setSettingsSearch: (q) => set({ settingsSearch: q }),
+  jumpToSetting: (section, settingId) =>
+    set((s) => ({
+      settingsOpen: true,
+      settingsSection: section,
+      settingsHighlightId: settingId,
+      settingsHighlightNonce: s.settingsHighlightNonce + 1,
+    })),
+  clearSettingsHighlight: () => set({ settingsHighlightId: null }),
+  setThreadDraft: (threadId, text) =>
+    set((s) => {
+      const next = { ...s.draftsByThread };
+      if (text.trim()) next[threadId] = text;
+      else delete next[threadId];
+      return { draftsByThread: next };
+    }),
   setUsagePopoverOpen: (open) => set({ usagePopoverOpen: open }),
   setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 

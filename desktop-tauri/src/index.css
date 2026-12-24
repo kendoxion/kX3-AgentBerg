@@ -106,13 +106,29 @@
   --composer-bg: #f8f8fa;
   --code-bg: #f4f4f6;
   --terminal-bg: #0a0a0c;
-  --stage-night-top: oklch(65% 0.12 280 / 0.18);
-  --stage-night-mid: oklch(55% 0.16 264 / 0.1);
-  --stage-night-tertiary: oklch(62% 0.18 305 / 0.12);
+  --stage-night-base-top: oklch(28.3792% 0.117327 297.201);
+  --stage-night-base-mid: oklch(22.7147% 0.086086 277.99);
+  --stage-night-base-bottom: oklch(20.0528% 0.055699 261.216);
+  --stage-night-top: oklch(65% 0.12 280 / 0.25);
+  --stage-night-mid: oklch(55% 0.16 264 / 0.16);
+  --stage-night-bottom: oklch(50% 0.12 260 / 0.08);
+  --stage-night-highlight: oklch(70.7246% 0.157418 252.091);
+  --stage-night-secondary: oklch(60.0473% 0.182225 277.296);
+  --stage-night-tertiary: oklch(62.583% 0.210886 305.994);
+  --stage-night-line: oklch(93.8794% 0.029114 273.103);
+  --stage-night-glow-highlight: oklch(55.3749% 0.176543 271.958);
+  --stage-night-glow-secondary: oklch(34.5571% 0.117466 273.568);
+  --stage-night-sparkle: oklch(88.0867% 0.057747 269.011);
   --app-scrollbar-thumb: rgba(0, 0, 0, 0.18);
   --app-scrollbar-thumb-hover: rgba(0, 0, 0, 0.32);
   --font-ui: "Inter Variable", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
-  --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, monospace;
+  --font-prompt: "Inter Variable", "Inter", "Segoe UI", -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  --font-mono: Consolas, "JetBrains Mono", "Cascadia Code", "Fira Code", monospace;
+  --font-terminal: Consolas, "JetBrains Mono", "Cascadia Code", "Fira Code", monospace;
+  --font-size-ui: 13.5px;
+  --font-size-prompt: 14px;
+  --font-size-code: 13px;
+  --font-size-terminal: 12px;
 }
 
 :root.dark {
@@ -147,15 +163,25 @@
   --composer-bg: #0c0c0e;
   --code-bg: #09090b;
   --terminal-bg: #000000;
-  --stage-night-top: oklch(28.3792% 0.117327 297.201);
-  --stage-night-mid: oklch(22.7147% 0.086086 277.99);
-  --stage-night-glow: oklch(55.3749% 0.176543 271.958);
+  --stage-night-base-top: oklch(28.3792% 0.117327 297.201);
+  --stage-night-base-mid: oklch(22.7147% 0.086086 277.99);
+  --stage-night-base-bottom: oklch(20.0528% 0.055699 261.216);
+  --stage-night-top: var(--stage-night-base-top);
+  --stage-night-mid: var(--stage-night-base-mid);
+  --stage-night-bottom: var(--stage-night-base-bottom);
+  --stage-night-highlight: oklch(70.7246% 0.157418 252.091);
+  --stage-night-secondary: oklch(60.0473% 0.182225 277.296);
   --stage-night-tertiary: oklch(62.583% 0.210886 305.994);
+  --stage-night-line: oklch(93.8794% 0.029114 273.103);
+  --stage-night-glow: oklch(55.3749% 0.176543 271.958);
+  --stage-night-glow-highlight: oklch(55.3749% 0.176543 271.958);
+  --stage-night-glow-secondary: oklch(34.5571% 0.117466 273.568);
+  --stage-night-sparkle: oklch(88.0867% 0.057747 269.011);
   --app-scrollbar-thumb: rgba(255, 255, 255, 0.15);
   --app-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 }
 
-/* Built-in T3 Code / KX3 Code OKLCH Themes */
+/* Built-in T3 Code / KX3 Code OKLCH Themes (reverse-engineered exact tokens) */
 html[data-theme-id="t3-chat"].dark {
   --background: #18131a;
   --sidebar: #140f16;
@@ -173,9 +199,25 @@ html[data-theme-id="t3-chat"].dark {
   --ring: oklch(0.55 0.21 356);
   --sidebar-border: rgba(255, 255, 255, 0.075);
   --sidebar-active: #27202b;
-  --stage-night-top: oklch(0.35 0.14 330);
-  --stage-night-glow: oklch(0.58 0.19 325);
-  --stage-night-tertiary: oklch(0.52 0.16 295);
+  --stage-art-top: oklch(54.0689% 0.143665 347.587);
+  --stage-art-mid: oklch(39.6586% 0.126592 347.6);
+  --stage-art-bottom: oklch(24.9959% 0.079694 340.523);
+  --stage-art-highlight: oklch(92.1297% 0.051708 343.229);
+  --stage-art-secondary: oklch(66.7398% 0.165674 352.549);
+  --stage-art-tertiary: oklch(60.9315% 0.163722 306.315);
+  --stage-art-line: oklch(94.5349% 0.036045 341.433);
+  --stage-night-top: color-mix(in oklch, var(--stage-art-top) 38%, var(--stage-night-base-top));
+  --stage-night-mid: color-mix(in oklch, var(--stage-art-mid) 38%, var(--stage-night-base-mid));
+  --stage-night-bottom: color-mix(in oklch, var(--stage-art-bottom) 38%, var(--stage-night-base-bottom));
+  --stage-night-highlight: var(--stage-art-highlight);
+  --stage-night-secondary: color-mix(in oklch, var(--stage-art-secondary) 55%, var(--stage-night-mid));
+  --stage-night-tertiary: color-mix(in oklch, var(--stage-art-tertiary) 60%, var(--stage-night-top));
+  --stage-night-line: color-mix(in oklch, var(--stage-art-line) 82%, oklch(100% 0 0));
+  --stage-night-glow: var(--stage-night-highlight);
+  --stage-night-glow-highlight: var(--stage-night-highlight);
+  --stage-night-glow-secondary: var(--stage-night-secondary);
+  --stage-night-sparkle: var(--stage-night-line);
+  --surface-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 128 128' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.02745'/%3E%3C/svg%3E");
 }
 
 html[data-theme-id="grove"].dark {
@@ -269,11 +311,18 @@ body,
   padding: 0;
   overflow: hidden;
   background-color: var(--background);
+  background-image: var(--surface-grain, none);
+  background-size: 128px 128px;
   color: var(--foreground);
   font-family: var(--font-ui);
-  font-size: 13.5px;
+  font-size: var(--font-size-ui, 13.5px);
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
+}
+
+html[data-font-smoothing="off"],
+html[data-font-smoothing="off"] body {
+  -webkit-font-smoothing: auto;
 }
 
 code,
@@ -282,24 +331,15 @@ pre,
   font-family: var(--font-mono);
 }
 
-/* Signature T3 Code Nightly top-left sidebar atmospheric aurora */
+.kx3-prompt-font {
+  font-family: var(--font-prompt);
+  font-size: var(--font-size-prompt);
+}
+
+/* Signature T3 Code Nightly top-left sidebar container (starfield SVG rendered inside) */
 .kx3-sidebar-aurora {
   position: relative;
   overflow: hidden;
-}
-
-.kx3-sidebar-aurora::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto 0;
-  height: 92px;
-  pointer-events: none;
-  background:
-    radial-gradient(125% 115% at 72% -10%, color-mix(in oklch, var(--stage-night-glow, #6366f1) 46%, transparent) 0%, transparent 68%),
-    radial-gradient(95% 100% at 15% -20%, color-mix(in oklch, var(--stage-night-tertiary, #a855f7) 34%, transparent) 0%, transparent 72%),
-    linear-gradient(180deg, color-mix(in oklch, var(--stage-night-top, #2e1d5e) 55%, transparent) 0%, transparent 100%);
-  opacity: 0.92;
-  z-index: 0;
 }
 
 /* Subtle plum-violet radial orb for the send button matching screenshot 2 */
@@ -385,8 +425,31 @@ pre,
   padding: 0.8rem 0.95rem;
   overflow-x: auto;
   margin: 0.65rem 0;
-  font-size: 12.5px;
+  font-size: var(--font-size-code, 13px);
   line-height: 1.55;
+}
+html[data-word-wrap="on"] .kx3-prose pre,
+html[data-word-wrap="on"] .kx3-code-wrap {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.kx3-math-inline {
+  font-family: "Cambria Math", "Times New Roman", Georgia, serif;
+  font-style: italic;
+  padding: 0 0.18rem;
+  color: color-mix(in oklch, var(--foreground) 94%, var(--primary));
+}
+.kx3-math-block {
+  display: block;
+  margin: 0.65rem 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.025);
+  font-family: "Cambria Math", "Times New Roman", Georgia, serif;
+  font-size: 1.05em;
+  text-align: center;
+  overflow-x: auto;
 }
 .kx3-prose blockquote {
   border-left: 2px solid var(--primary);
@@ -461,6 +524,21 @@ pre,
 
 .kx3-status-pulse {
   animation: status-pulse 1.5s infinite;
+}
+
+/* Exact reverse-engineered T3 Code Settings search target pulse ring */
+@keyframes settings-search-target-pulse {
+  0%, to {
+    box-shadow: inset 0 0 #0000;
+  }
+  50% {
+    box-shadow: inset 0 0 0 2px color-mix(in oklab, var(--primary) 75%, transparent);
+  }
+}
+
+[data-settings-page-scroll] .settings-search-target-pulse {
+  border-radius: 0.75rem;
+  animation: 0.65s ease-in-out 2 settings-search-target-pulse;
 }
 
 /* xterm padding */

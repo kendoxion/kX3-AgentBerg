@@ -40,6 +40,7 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
 import { ProvidersSettingsPanel } from "@/components/ProvidersSettingsPanel";
+import { AppearanceSettingsPanel } from "@/components/AppearanceSettingsPanel";
 import {
   McpSettingsPanel,
   PluginsSettingsPanel,
@@ -95,6 +96,51 @@ const NAV_ITEMS: NavItem[] = [
   { id: "labs", label: "Labs", icon: FlaskConical, group: "Bottom", keywords: "experimental parallel subagents xml tool bridge self healing" },
   { id: "about", label: "About", icon: Info, group: "Bottom", keywords: "version rust tauri diagnostics copy" },
   { id: "archive", label: "Archive", icon: Archive, group: "Bottom", keywords: "archived threads restore clear" },
+];
+
+interface SettingSearchHit {
+  id: string;
+  title: string;
+  section: SettingsSectionId;
+  sectionLabel: string;
+  searchTerms: string;
+}
+
+/* Reverse-engineered granular setting search index matching T3 Code Nightly 1:1 */
+const SETTINGS_SEARCH_INDEX: SettingSearchHit[] = [
+  { id: "appearance-mode", title: "Appearance mode", section: "appearance", sectionLabel: "Appearance", searchTerms: "theme dark light system" },
+  { id: "color-palette", title: "Color palette", section: "appearance", sectionLabel: "Appearance", searchTerms: "theme plum t3-chat obsidian grove ocean ember iris oklch" },
+  { id: "thread-details", title: "Thread details", section: "appearance", sectionLabel: "Appearance", searchTerms: "thread details card explorer scripts git" },
+  { id: "sidebar-row-layout", title: "Sidebar thread rows", section: "appearance", sectionLabel: "Appearance", searchTerms: "customize layout sidebar thread row card hostname provider badge draft dota" },
+  { id: "effort-display", title: "Effort display", section: "appearance", sectionLabel: "Appearance", searchTerms: "reasoning effort thinking bars word label level composer" },
+  { id: "math-rendering", title: "Render math", section: "appearance", sectionLabel: "Appearance", searchTerms: "latex tex katex equations formulas markdown" },
+  { id: "nightly-glow", title: "Nightly starfield sidebar art", section: "appearance", sectionLabel: "Appearance", searchTerms: "nightly glow stars nebula aurora header" },
+  { id: "panel-animations", title: "Panel animations", section: "appearance", sectionLabel: "Appearance", searchTerms: "motion transitions smooth panel" },
+  { id: "font-smoothing", title: "Font smoothing", section: "appearance", sectionLabel: "Appearance", searchTerms: "typography text grayscale anti aliasing font" },
+  { id: "interface-font", title: "Interface font", section: "appearance", sectionLabel: "Appearance", searchTerms: "typography font family size inter manrope golos system sans" },
+  { id: "prompt-font", title: "Prompt font", section: "appearance", sectionLabel: "Appearance", searchTerms: "typography font family size composer input box" },
+  { id: "code-font", title: "Code font", section: "appearance", sectionLabel: "Appearance", searchTerms: "typography font family size monospace consolas jetbrains code blocks diffs previews" },
+  { id: "terminal-font", title: "Terminal font", section: "appearance", sectionLabel: "Appearance", searchTerms: "typography font family size monospace output xterm" },
+  { id: "word-wrap", title: "Word wrap", section: "appearance", sectionLabel: "Appearance", searchTerms: "long lines code blocks diffs file previews wrap" },
+  { id: "separate-fonts", title: "Separate fonts", section: "appearance", sectionLabel: "Appearance", searchTerms: "typography advanced prompt code terminal font family size individually" },
+
+  { id: "general-notifications", title: "Thread notifications", section: "general", sectionLabel: "General", searchTerms: "alerts sound chime toast" },
+  { id: "general-navigation", title: "Navigation entries", section: "general", sectionLabel: "General", searchTerms: "sidebar footer git connections usage" },
+  { id: "general-project-grouping", title: "Project grouping", section: "general", sectionLabel: "General", searchTerms: "combine repositories environments sidebar" },
+  { id: "general-project-order", title: "Project order", section: "general", sectionLabel: "General", searchTerms: "sort projects sidebar manual created recent" },
+  { id: "general-time-format", title: "Time format", section: "general", sectionLabel: "General", searchTerms: "clock relative 24h 12h timestamp" },
+
+  { id: "chat-stream", title: "Response display mode", section: "chat", sectionLabel: "Chat", searchTerms: "stream tokens paragraphs wait" },
+  { id: "chat-reasoning", title: "Show reasoning traces", section: "chat", sectionLabel: "Chat", searchTerms: "thinking chain of thought reasoning" },
+  { id: "providers-cli", title: "Codex & Claude CLI providers", section: "providers", sectionLabel: "Providers", searchTerms: "codex claude openai anthropic api key model" },
+  { id: "skills-library", title: "Skills ($skill library)", section: "skills", sectionLabel: "Skills", searchTerms: "skill.md antigravity prompt workflow" },
+  { id: "plugins-marketplace", title: "Plugins & Marketplace", section: "plugins", sectionLabel: "Plugins", searchTerms: "extensions bundle install marketplace" },
+  { id: "mcp-servers", title: "MCP Servers (Stdio & HTTP)", section: "mcp", sectionLabel: "MCP Servers", searchTerms: "context7 filesystem playwright github mcp_config tools" },
+  { id: "tools-catalog", title: "Harness & MCP Tools", section: "tools", sectionLabel: "Tools", searchTerms: "permissions approval mutating read" },
+  { id: "workflows-templates", title: "Workflows & Playbooks", section: "workflows", sectionLabel: "Workflows", searchTerms: "automation template playbook" },
+  { id: "threads-dota", title: "Dota Hero Arsenal & Rank", section: "threads", sectionLabel: "Threads", searchTerms: "dota rank tier level xp invoker morphling" },
+  { id: "secrets-vault", title: "Secrets Vault", section: "secrets", sectionLabel: "Secrets", searchTerms: "api keys tokens env vault github" },
+  { id: "about-updates", title: "Software updates & About", section: "about", sectionLabel: "About", searchTerms: "version github release restart update" },
 ];
 
 function Toggle({
@@ -194,6 +240,10 @@ export function SettingsModal() {
   const setSection = useAppStore((s) => s.setSettingsSection);
   const search = useAppStore((s) => s.settingsSearch);
   const setSearch = useAppStore((s) => s.setSettingsSearch);
+  const highlightId = useAppStore((s) => s.settingsHighlightId);
+  const highlightNonce = useAppStore((s) => s.settingsHighlightNonce);
+  const jumpToSetting = useAppStore((s) => s.jumpToSetting);
+  const clearSettingsHighlight = useAppStore((s) => s.clearSettingsHighlight);
   const settings = useAppStore((s) => s.settings);
   const saveSettings = useAppStore((s) => s.saveSettings);
   const restoreDefaultSettings = useAppStore((s) => s.restoreDefaultSettings);
@@ -223,6 +273,7 @@ export function SettingsModal() {
   const pushToast = useAppStore((s) => s.pushToast);
 
   const searchRef = useRef<HTMLInputElement | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const [newTaskName, setNewTaskName] = useState("");
   const [newTaskPrompt, setNewTaskPrompt] = useState("");
   const [newTaskCron, setNewTaskCron] = useState("0 9 * * *");
@@ -252,6 +303,34 @@ export function SettingsModal() {
       (i) => i.label.toLowerCase().includes(q) || i.keywords.toLowerCase().includes(q),
     );
   }, [search]);
+
+  const granularHits = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return [];
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return SETTINGS_SEARCH_INDEX.filter((item) => {
+      const hay = `${item.title} ${item.sectionLabel} ${item.searchTerms}`.toLowerCase();
+      return tokens.every((tok) => hay.includes(tok));
+    });
+  }, [search]);
+
+  // Smooth scroll + 2-pulse magenta highlight when jumping to a searched setting
+  useEffect(() => {
+    if (!open || !highlightId) return;
+    const raf = requestAnimationFrame(() => {
+      const target = document.getElementById(`setting-${highlightId}`);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    });
+    const clearTimer = window.setTimeout(() => {
+      clearSettingsHighlight();
+    }, 1500);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.clearTimeout(clearTimer);
+    };
+  }, [open, highlightId, highlightNonce, section, clearSettingsHighlight]);
 
   if (!open || !settings) return null;
 
@@ -322,18 +401,79 @@ export function SettingsModal() {
                 placeholder="Search"
                 className="h-8 w-full rounded-lg bg-white/[0.04] pl-8 pr-7 text-[12.5px] text-foreground placeholder:text-muted-foreground/75 outline-none focus:bg-white/[0.07]"
               />
-              <kbd className="pointer-events-none absolute right-2 rounded border border-white/[0.12] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
-                /
-              </kbd>
+              {search.trim() ? (
+                <button
+                  type="button"
+                  onClick={() => setSearch("")}
+                  aria-label="Clear settings search"
+                  className="absolute right-2 flex h-4 w-4 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              ) : (
+                <kbd className="pointer-events-none absolute right-2 rounded border border-white/[0.12] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                  /
+                </kbd>
+              )}
             </div>
           </div>
 
           <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-            {renderGroup(undefined)}
-            {renderGroup("Agents", "Agents")}
-            {renderGroup("Code", "Code")}
-            {renderGroup("Connections", "Connections")}
-            {renderGroup("Bottom")}
+            {search.trim() ? (
+              <div className="space-y-1">
+                {granularHits.map((hit) => {
+                  const navMeta = NAV_ITEMS.find((n) => n.id === hit.section);
+                  const Icon = navMeta?.icon ?? SlidersHorizontal;
+                  const isHighlighted = highlightId === hit.id && section === hit.section;
+                  return (
+                    <button
+                      key={hit.id}
+                      type="button"
+                      onClick={() => jumpToSetting(hit.section, hit.id)}
+                      className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
+                        isHighlighted
+                          ? "bg-[#2c212f] text-foreground"
+                          : "text-foreground/90 hover:bg-white/[0.05]"
+                      }`}
+                    >
+                      <Icon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                      <div className="min-w-0 flex-1">
+                        <div className="truncate text-[12.5px] font-medium leading-tight text-foreground">
+                          {hit.title}
+                        </div>
+                        <div className="mt-0.5 truncate text-[11px] text-muted-foreground">
+                          {hit.sectionLabel}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+
+                {granularHits.length === 0 && filteredNav.length > 0 && (
+                  <>
+                    {renderGroup(undefined)}
+                    {renderGroup("Agents", "Agents")}
+                    {renderGroup("Code", "Code")}
+                    {renderGroup("Connections", "Connections")}
+                    {renderGroup("Bottom")}
+                  </>
+                )}
+
+                {granularHits.length === 0 && filteredNav.length === 0 && (
+                  <div className="px-3 py-6 text-center text-[12px] text-muted-foreground">
+                    No matching settings
+                  </div>
+                )}
+              </div>
+            ) : (
+              <>
+                {renderGroup(undefined)}
+                {renderGroup("Agents", "Agents")}
+                {renderGroup("Code", "Code")}
+                {renderGroup("Connections", "Connections")}
+                {renderGroup("Bottom")}
+              </>
+            )}
           </nav>
 
           {/* Bottom-left KX3 Code icon badge */}
@@ -381,7 +521,11 @@ export function SettingsModal() {
           </header>
 
           {/* Active Section Content */}
-          <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+          <div
+            ref={scrollContainerRef}
+            data-settings-page-scroll=""
+            className="min-h-0 flex-1 overflow-y-auto px-7 py-6"
+          >
             {section === "general" && (
               <>
                 <SettingCard title="Notifications">
@@ -519,96 +663,12 @@ export function SettingsModal() {
             )}
 
             {section === "appearance" && (
-              <>
-                <SettingCard title="Theme">
-                  <SettingRow title="Appearance mode" description="Choose dark obsidian, light, or follow Windows system theme.">
-                    <SelectBox
-                      value={settings.appearance.appearanceMode}
-                      onChange={(v) => patch((s) => { s.appearance.appearanceMode = v; return s; })}
-                      options={[
-                        { value: "dark", label: "Dark" },
-                        { value: "light", label: "Light" },
-                        { value: "system", label: "System" },
-                      ]}
-                    />
-                  </SettingRow>
-                  <SettingRow title="Color palette" description="Built-in OKLCH palettes ported from T3 Code Nightly.">
-                    <div className="flex flex-wrap justify-end gap-1.5">
-                      {(
-                        [
-                          { id: "dark", label: "Obsidian", swatch: "#000000" },
-                          { id: "t3-chat", label: "Plum", swatch: "#6b2152" },
-                          { id: "grove", label: "Grove", swatch: "#1f6b4b" },
-                          { id: "ocean", label: "Ocean", swatch: "#25578a" },
-                          { id: "ember", label: "Ember", swatch: "#8a4b25" },
-                          { id: "iris", label: "Iris", swatch: "#5e35b1" },
-                        ] as const
-                      ).map((t) => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => patch((s) => { s.appearance.themeId = t.id; return s; })}
-                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] ${
-                            settings.appearance.themeId === t.id
-                              ? "border-primary bg-primary/15 text-foreground"
-                              : "border-white/[0.1] bg-[#111114] text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          <span className="h-2.5 w-2.5 rounded-full border border-white/25" style={{ background: t.swatch }} />
-                          <span>{t.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </SettingRow>
-                  <SettingRow title="Nightly sidebar aurora glow" description="Subtle plum-violet atmospheric glow in the top-left sidebar header.">
-                    <Toggle
-                      checked={settings.appearance.showNightlyGlow}
-                      onChange={(v) => patch((s) => { s.appearance.showNightlyGlow = v; return s; })}
-                    />
-                  </SettingRow>
-                </SettingCard>
-
-                <SettingCard title="Typography">
-                  <SettingRow title="Interface font family" description="Bundled variable fonts from T3 Code (Inter Variable) and InvokerKX3.">
-                    <SelectBox
-                      value={settings.appearance.interfaceFont}
-                      onChange={(v) => patch((s) => { s.appearance.interfaceFont = v; return s; })}
-                      className="w-56"
-                      options={[
-                        { value: "Inter, Segoe UI, system-ui, sans-serif", label: "Inter Variable (T3 Code)" },
-                        { value: "Manrope, Inter, sans-serif", label: "Manrope Variable" },
-                        { value: "'Golos Text', Inter, sans-serif", label: "Golos Text Variable" },
-                        { value: "'IBM Plex Sans', Inter, sans-serif", label: "IBM Plex Sans Variable" },
-                        { value: "Onest, Inter, sans-serif", label: "Onest Variable" },
-                      ]}
-                    />
-                  </SettingRow>
-                  <SettingRow title="Interface font size" description="Base UI font scale in pixels (11–18px).">
-                    <input
-                      type="number"
-                      min={11}
-                      max={18}
-                      value={settings.appearance.fontSizePx}
-                      onChange={(e) => patch((s) => { s.appearance.fontSizePx = Number(e.target.value) || 13.5; return s; })}
-                      className="h-8 w-24 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-right font-mono text-[12.5px] text-foreground outline-none"
-                    />
-                  </SettingRow>
-                  <SettingRow title="Code font" description="Monospace family for code blocks and diffs.">
-                    <input
-                      value={settings.appearance.codeFont}
-                      onChange={(e) => patch((s) => { s.appearance.codeFont = e.target.value; return s; })}
-                      className="h-8 w-56 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
-                    />
-                  </SettingRow>
-                  <SettingRow title="Terminal font" description="Font family used by the embedded portable-pty xterm drawer.">
-                    <input
-                      value={settings.appearance.terminalFont}
-                      onChange={(e) => patch((s) => { s.appearance.terminalFont = e.target.value; return s; })}
-                      className="h-8 w-56 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
-                    />
-                  </SettingRow>
-                </SettingCard>
-              </>
+              <AppearanceSettingsPanel
+                settings={settings}
+                patch={patch}
+                highlightId={highlightId}
+                highlightNonce={highlightNonce}
+              />
             )}
 
             {section === "chat" && (

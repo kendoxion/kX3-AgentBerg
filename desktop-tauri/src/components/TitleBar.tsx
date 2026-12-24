@@ -46,6 +46,7 @@ export function TitleBar() {
   const downloadUpdate = useAppStore((s) => s.downloadUpdate);
   const restartToUpdate = useAppStore((s) => s.restartToUpdate);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const openSettings = useAppStore((s) => s.openSettings);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [maximized, setMaximized] = useState(false);
@@ -238,45 +239,11 @@ export function TitleBar() {
           )
         )}
 
-        <button
-          type="button"
-          onClick={() => setCommandPaletteOpen(true)}
-          title="Command Palette (Ctrl+K)"
-          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
-        >
-          <CommandIcon className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleRightPanel("preview")}
-          title="Live Browser & Artifact Preview"
-          className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-            rightPanel === "preview"
-              ? "bg-white/[0.12] text-foreground"
-              : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
-          }`}
-        >
-          <Globe className="h-3.5 w-3.5" />
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleRightPanel("github")}
-          title="GitHub Pull Requests & Issues"
-          className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-            rightPanel === "github"
-              ? "bg-white/[0.12] text-foreground"
-              : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
-          }`}
-        >
-          <GitPullRequest className="h-3.5 w-3.5" />
-        </button>
-
+        {/* Exact 3-icon workbench cluster matching T3 Code Screenshot 1 */}
         <button
           type="button"
           onClick={() => setQuickMenuOpen((v) => !v)}
-          title="Workspace actions (Open in File Explorer, Scripts)"
+          title="Thread details & workspace actions (Explorer, Scripts, Preview, GitHub, Ctrl+K)"
           className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
             quickMenuOpen
               ? "bg-white/[0.12] text-foreground"
@@ -379,17 +346,70 @@ export function TitleBar() {
             <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
           </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              setQuickMenuOpen(false);
-              toggleRightPanel("files");
-            }}
-            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-[12.5px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
-          >
-            <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-            <span>Browse Files Panel</span>
-          </button>
+          <div className="my-1 border-t border-white/[0.07] pt-1">
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                setCommandPaletteOpen(true);
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <span className="flex items-center gap-2">
+                <CommandIcon className="h-3.5 w-3.5 text-muted-foreground" />
+                <span>Command Palette</span>
+              </span>
+              <kbd className="rounded border border-white/[0.1] px-1 font-mono text-[10px] text-muted-foreground">
+                Ctrl+K
+              </kbd>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                toggleRightPanel("files");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <FileText className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Browse Files Panel</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                toggleRightPanel("preview");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <Globe className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Live Browser & Sandbox Preview</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                toggleRightPanel("github");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <GitPullRequest className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>GitHub PRs & Issues</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                openSettings("appearance");
+              }}
+              className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11.5px] text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+            >
+              <span>Customize thread details…</span>
+              <span className="font-mono text-[10px]">
+                {(settings?.appearance.threadDetailsItems?.length ?? 11)}/16
+              </span>
+            </button>
+          </div>
 
           {projectScripts.length > 0 && (
             <div className="my-1 border-t border-white/[0.07] pt-1">

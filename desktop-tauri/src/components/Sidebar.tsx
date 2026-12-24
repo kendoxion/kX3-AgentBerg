@@ -4,18 +4,17 @@ import {
   Archive,
   ArrowLeft,
   ArrowRight,
-  ArrowUpCircle,
   BarChart2,
   Check,
   ChevronDown,
   ChevronRight,
   CircleDot,
+  Download,
   FolderPlus,
   GitBranch,
   ListFilter,
   PanelLeftClose,
   Pin,
-  PlugZap,
   Search,
   Server,
   Settings,
@@ -25,6 +24,7 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import { evaluateProfile } from "@/domain/profileProgress";
 import { ProviderFormatIcon } from "@/components/ProviderIcons";
+import { NightlyStageArt } from "@/components/NightlyStageArt";
 import type { ThreadEntity } from "@/types";
 
 function formatThreadTimestamp(ts: number, mode: "relative" | "24h" | "12h" = "relative"): string {
@@ -64,9 +64,11 @@ export function Sidebar() {
   const historyStack = useAppStore((s) => s.historyStack);
   const usageStats = useAppStore((s) => s.usageStats);
   const cliStatuses = useAppStore((s) => s.cliStatuses);
-  const mcpServers = useAppStore((s) => s.mcpServers);
+  const draftsByThread = useAppStore((s) => s.draftsByThread);
   const updateInfo = useAppStore((s) => s.updateInfo);
+  const downloadUpdate = useAppStore((s) => s.downloadUpdate);
   const restartToUpdate = useAppStore((s) => s.restartToUpdate);
+  const checkForUpdates = useAppStore((s) => s.checkForUpdates);
   const usagePopoverOpen = useAppStore((s) => s.usagePopoverOpen);
   const setUsagePopoverOpen = useAppStore((s) => s.setUsagePopoverOpen);
 
@@ -133,6 +135,11 @@ export function Sidebar() {
   if (!sidebarOpen) return null;
 
   const showGlow = settings?.appearance.showNightlyGlow ?? true;
+  const showDotaBar = settings?.appearance.showDotaSidebarBadge ?? false;
+  const showProject = settings?.appearance.sidebarShowProject ?? true;
+  const showHostname = settings?.appearance.sidebarShowHostname ?? true;
+  const showProvider = settings?.appearance.sidebarShowProvider ?? true;
+  const showDrafts = settings?.appearance.sidebarShowDrafts ?? true;
   const navEntries = settings?.general.navigationEntries ?? { git: true, connections: true, usage: true };
   const timeFormat = settings?.general.timeFormat ?? "relative";
   const hostName = settings?.devices.deviceName || "LOCAL-HOST";
@@ -142,14 +149,15 @@ export function Sidebar() {
   );
 
   /**
-   * 3-row Active Thread Card matching Screenshots 2 & 4 1:1:
-   * Row 1: [KX] workspace-name...      now
+   * 3-row Active Thread Card matching T3 Code Nightly Screenshots 1 & 7 1:1:
+   * Row 1: [AmberDraftPen?] [KX] workspace-name...      4h
    * Row 2: Thread title (bright white)
    * Row 3: [Server] WIN-HOSTNAME    [ProviderIcon]
    */
   const renderActiveThreadCard = (thread: ThreadEntity) => {
     const isSelected = thread.id === activeThreadId;
     const isStreaming = Boolean(streamingThreadIds[thread.id]);
+    const hasDraft = showDrafts && Boolean(draftsByThread[thread.id]?.trim());
     const proj = projects.find((p) => p.id === thread.projectId) ?? projects[0] ?? null;
     const prov =
       settings?.providers.find((p) => p.id === (thread.providerId ?? settings.activeProviderId)) ??
@@ -166,21 +174,30 @@ export function Sidebar() {
             : "border-transparent bg-transparent text-sidebar-muted hover:border-white/[0.05] hover:bg-white/[0.04] hover:text-sidebar-foreground"
         }`}
       >
-        {/* Row 1: [KX] project name + timestamp */}
+        {/* Row 1: [DraftIcon?] [KX] project name + timestamp */}
         <div className="flex items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-1.5">
-            <span
-              className={`inline-flex h-[18px] shrink-0 items-center justify-center rounded px-1 font-mono text-[9px] font-bold tracking-tight ${
-                isStreaming
-                  ? "animate-pulse bg-primary/25 text-primary"
-                  : "bg-emerald-500/15 text-emerald-400"
-              }`}
-            >
-              KX
-            </span>
-            <span className="truncate text-[12px] text-foreground/85">
-              {proj?.name ?? "agentkx3-workspace"}
-            </span>
+            {hasDraft && (
+              <span title="Unsent draft in composer" className="shrink-0 text-amber-400">
+                <SquarePen className="h-3 w-3" />
+              </span>
+            )}
+            {showProject && (
+              <>
+                <span
+                  className={`inline-flex h-[18px] shrink-0 items-center justify-center rounded px-1 font-mono text-[9px] font-bold tracking-tight ${
+                    isStreaming
+                      ? "animate-pulse bg-primary/25 text-primary"
+                      : "bg-emerald-500/15 text-emerald-400"
+                  }`}
+                >
+                  KX
+                </span>
+                <span className="truncate text-[12px] text-foreground/85">
+                  {proj?.name ?? "agentkx3-workspace"}
+                </span>
+              </>
+            )}
           </div>
 
           <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground/80 group-hover:hidden">
@@ -236,15 +253,23 @@ export function Sidebar() {
         </div>
 
         {/* Row 3: [Server] HOSTNAME + right-aligned Provider logo */}
-        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground/85">
-          <div className="flex min-w-0 items-center gap-1.5 font-mono">
-            <Server className="h-3 w-3 shrink-0 opacity-75" />
-            <span className="truncate">{hostName}</span>
+        {(showHostname || showProvider) && (
+          <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] text-muted-foreground/85">
+            {showHostname ? (
+              <div className="flex min-w-0 items-center gap-1.5 font-mono">
+                <Server className="h-3 w-3 shrink-0 opacity-75" />
+                <span className="truncate">{hostName}</span>
+              </div>
+            ) : (
+              <span />
+            )}
+            {showProvider && (
+              <div className="shrink-0 opacity-80" title={prov?.name ?? "Provider"}>
+                <ProviderFormatIcon format={prov?.format} className="h-3.5 w-3.5" />
+              </div>
+            )}
           </div>
-          <div className="shrink-0 opacity-80" title={prov?.name ?? "Provider"}>
-            <ProviderFormatIcon format={prov?.format} className="h-3.5 w-3.5" />
-          </div>
-        </div>
+        )}
       </div>
     );
   };
@@ -302,7 +327,10 @@ export function Sidebar() {
         showGlow ? "kx3-sidebar-aurora" : ""
       }`}
     >
-      {/* Top Bar matching Screenshot 4 */}
+      {/* Reverse-engineered pixel-exact T3 Code Nightly starfield + plum nebula backdrop */}
+      {showGlow && <NightlyStageArt />}
+
+      {/* Top Bar matching Screenshot 1 & 7 */}
       <div
         data-tauri-drag-region=""
         className="relative z-10 flex h-[38px] items-center justify-between px-3"
@@ -448,9 +476,9 @@ export function Sidebar() {
         </div>
       </div>
 
-      {/* Usage Popover */}
+      {/* Usage & Dota Rank Popover */}
       {usagePopoverOpen && usageStats && (
-        <div className="absolute bottom-24 left-2 right-2 z-40 rounded-xl border border-border bg-popover p-3 shadow-2xl">
+        <div className="absolute bottom-12 left-2 right-2 z-40 rounded-xl border border-border bg-popover p-3 shadow-2xl">
           <div className="mb-2 flex items-center justify-between">
             <span className="text-[12px] font-semibold text-foreground">Session Telemetry</span>
             <button
@@ -461,6 +489,42 @@ export function Sidebar() {
               Close
             </button>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              setUsagePopoverOpen(false);
+              openSettings("threads");
+            }}
+            className="mb-2.5 flex w-full items-center gap-2.5 rounded-lg border border-white/[0.08] bg-card px-2.5 py-2 text-left transition-colors hover:border-primary/40"
+          >
+            <img
+              src={profile.tier.iconUrl}
+              alt={profile.tier.nameEn}
+              className="h-7 w-7 shrink-0 object-contain"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className="truncate text-[11.5px] font-semibold"
+                  style={{ color: profile.tier.secondaryHex }}
+                >
+                  Lvl {profile.level} · {profile.tier.nameEn}
+                </span>
+                <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                  {profile.totalRequests} req
+                </span>
+              </div>
+              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                <div
+                  className="h-full rounded-full"
+                  style={{
+                    width: `${Math.max(4, Math.round(profile.progressFraction * 100))}%`,
+                    background: `linear-gradient(90deg, ${profile.tier.accentHex}, ${profile.tier.secondaryHex})`,
+                  }}
+                />
+              </div>
+            </div>
+          </button>
           <div className="grid grid-cols-2 gap-2 text-[11.5px]">
             <div className="rounded-lg border border-border/70 bg-card p-2">
               <div className="text-muted-foreground">Threads</div>
@@ -490,45 +554,47 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Sleek Dota Tier & Level Badge */}
-      <div className="relative z-10 px-2 pb-2">
-        <button
-          type="button"
-          onClick={() => openSettings("threads")}
-          title="View Dota Rank, Tiers & Hero Agents"
-          className="flex w-full items-center gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] px-2.5 py-1.5 text-left transition-colors hover:border-white/[0.15] hover:bg-white/[0.05]"
-        >
-          <img
-            src={profile.tier.iconUrl}
-            alt={profile.tier.nameEn}
-            className="h-7 w-7 shrink-0 object-contain"
-          />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-1">
-              <span
-                className="truncate text-[11.5px] font-semibold"
-                style={{ color: profile.tier.secondaryHex }}
-              >
-                Lvl {profile.level} · {profile.tier.nameEn}
-              </span>
-              <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
-                {profile.totalRequests} req
-              </span>
+      {/* Optional Dota Tier & Level Badge (toggleable in Appearance → Sidebar thread rows → Customize) */}
+      {showDotaBar && (
+        <div className="relative z-10 px-2 pb-2">
+          <button
+            type="button"
+            onClick={() => openSettings("threads")}
+            title="View Dota Rank, Tiers & Hero Agents"
+            className="flex w-full items-center gap-2.5 rounded-xl border border-white/[0.07] bg-white/[0.025] px-2.5 py-1.5 text-left transition-colors hover:border-white/[0.15] hover:bg-white/[0.05]"
+          >
+            <img
+              src={profile.tier.iconUrl}
+              alt={profile.tier.nameEn}
+              className="h-7 w-7 shrink-0 object-contain"
+            />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-1">
+                <span
+                  className="truncate text-[11.5px] font-semibold"
+                  style={{ color: profile.tier.secondaryHex }}
+                >
+                  Lvl {profile.level} · {profile.tier.nameEn}
+                </span>
+                <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                  {profile.totalRequests} req
+                </span>
+              </div>
+              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                <div
+                  className="h-full rounded-full transition-all duration-300"
+                  style={{
+                    width: `${Math.max(4, Math.round(profile.progressFraction * 100))}%`,
+                    background: `linear-gradient(90deg, ${profile.tier.accentHex}, ${profile.tier.secondaryHex})`,
+                  }}
+                />
+              </div>
             </div>
-            <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
-              <div
-                className="h-full rounded-full transition-all duration-300"
-                style={{
-                  width: `${Math.max(4, Math.round(profile.progressFraction * 100))}%`,
-                  background: `linear-gradient(90deg, ${profile.tier.accentHex}, ${profile.tier.secondaryHex})`,
-                }}
-              />
-            </div>
-          </div>
-        </button>
-      </div>
+          </button>
+        </div>
+      )}
 
-      {/* Bottom utility icon bar matching Screenshot 4 */}
+      {/* Clean Bottom Utility Icon Bar matching Screenshots 1 & 7 1:1 */}
       <div className="relative z-10 flex h-10 shrink-0 items-center justify-between border-t border-sidebar-border/80 px-2.5">
         <div className="flex items-center gap-1">
           <button
@@ -555,30 +621,18 @@ export function Sidebar() {
             <button
               type="button"
               onClick={() => openSettings("environments")}
-              title="Environments & connections"
+              title="Environments, MCP & connections"
               className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
             >
               <CircleDot className="h-3.5 w-3.5" />
             </button>
           )}
 
-          <button
-            type="button"
-            onClick={() => openSettings("mcp")}
-            title="MCP Servers, Plugins & Skills"
-            className="relative flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
-          >
-            <PlugZap className="h-3.5 w-3.5" />
-            {mcpServers.some((m) => m.status === "connected") && (
-              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400" />
-            )}
-          </button>
-
           {navEntries.usage && (
             <button
               type="button"
               onClick={() => setUsagePopoverOpen(!usagePopoverOpen)}
-              title="Usage & telemetry"
+              title="Usage, Telemetry & Dota Rank"
               className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
                 usagePopoverOpen
                   ? "bg-white/[0.08] text-foreground"
@@ -591,46 +645,40 @@ export function Sidebar() {
         </div>
 
         <div className="flex items-center gap-1">
+          {!hasEnabledProvider && (
+            <button
+              type="button"
+              onClick={() => openSettings("providers")}
+              title="No LLM provider ready — click to configure"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-amber-400 transition-colors hover:bg-white/[0.06]"
+            >
+              <AlertTriangle className="h-3.5 w-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
               if (updateInfo?.updateAvailable && updateInfo.downloaded) {
                 void restartToUpdate();
+              } else if (updateInfo?.updateAvailable && updateInfo.downloadUrl) {
+                void downloadUpdate();
               } else {
-                openSettings("about");
+                void checkForUpdates(false);
               }
             }}
             title={
               updateInfo?.updateAvailable
                 ? updateInfo.downloaded
                   ? `Restart to update to v${updateInfo.latestVersion}`
-                  : `Update v${updateInfo.latestVersion} available on GitHub`
-                : "Check updates / About KX3 Code"
+                  : `Download KX3 Code v${updateInfo.latestVersion}`
+                : "Check for updates on GitHub"
             }
-            className={`relative flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] ${
-              updateInfo?.updateAvailable
-                ? "text-primary hover:text-white"
-                : "text-muted-foreground hover:text-foreground"
-            }`}
+            className="relative flex h-7 w-7 items-center justify-center rounded-full bg-white/[0.05] text-foreground/85 transition-colors hover:bg-white/[0.11] hover:text-white"
           >
-            <ArrowUpCircle className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" />
             {updateInfo?.updateAvailable && (
-              <span className="absolute right-1 top-1 h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />
+              <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-white shadow-[0_0_6px_rgba(255,255,255,0.9)]" />
             )}
-          </button>
-          <button
-            type="button"
-            onClick={() => openSettings(hasEnabledProvider ? "maintenance" : "providers")}
-            title={
-              hasEnabledProvider
-                ? "Diagnostics & maintenance"
-                : "No LLM provider ready — click to configure"
-            }
-            className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors hover:bg-white/[0.06] ${
-              hasEnabledProvider ? "text-muted-foreground hover:text-foreground" : "text-amber-400"
-            }`}
-          >
-            <AlertTriangle className="h-3.5 w-3.5" />
           </button>
         </div>
       </div>

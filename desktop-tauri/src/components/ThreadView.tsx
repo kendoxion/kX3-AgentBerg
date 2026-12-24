@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { marked } from "marked";
 import {
   AlertCircle,
+  ArrowUp,
   Brain,
   Check,
   ChevronDown,
@@ -9,12 +10,10 @@ import {
   CircleDot,
   Copy,
   FileCode2,
-  FolderOpen,
   Mic,
   MicOff,
   Package,
   Paperclip,
-  Play,
   Plug,
   PlugZap,
   Search,
@@ -48,6 +47,88 @@ marked.setOptions({
   gfm: true,
   breaks: true,
 });
+
+/** Lightweight LaTeX math formatter when Appearance -> Render math is enabled */
+function formatLatexMath(md: string): string {
+  // Replace display math \[...\] and $$...$$ outside fenced code blocks
+  const segments = md.split(/(```[\s\S]*?```|`[^`\n]+`)/g);
+  return segments
+    .map((seg, i) => {
+      if (i % 2 === 1) return seg;
+      let out = seg
+        .replace(/\\\[([\s\S]+?)\\\]/g, (_m, expr: string) => `<div class="kx3-math-block">${prettyTex(expr)}</div>`)
+        .replace(/\$\$([\s\S]+?)\$\$/g, (_m, expr: string) => `<div class="kx3-math-block">${prettyTex(expr)}</div>`)
+        .replace(/(^|[^\w\\])\$([^\n$]{1,160}?)\$(?!\w)/g, (_m, pre: string, expr: string) => `${pre}<span class="kx3-math-inline">${prettyTex(expr)}</span>`);
+      return out;
+    })
+    .join("");
+}
+
+function prettyTex(raw: string): string {
+  return raw
+    .trim()
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/\\frac\{([^}]+)\}\{([^}]+)\}/g, "($1)/($2)")
+    .replace(/\\sqrt\{([^}]+)\}/g, "√($1)")
+    .replace(/\\sum/g, "∑")
+    .replace(/\\prod/g, "∏")
+    .replace(/\\int/g, "∫")
+    .replace(/\\infty/g, "∞")
+    .replace(/\\pi/g, "π")
+    .replace(/\\alpha/g, "α")
+    .replace(/\\beta/g, "β")
+    .replace(/\\gamma/g, "γ")
+    .replace(/\\delta/g, "δ")
+    .replace(/\\theta/g, "θ")
+    .replace(/\\lambda/g, "λ")
+    .replace(/\\sigma/g, "σ")
+    .replace(/\\omega/g, "ω")
+    .replace(/\\pm/g, "±")
+    .replace(/\\times/g, "×")
+    .replace(/\\cdot/g, "·")
+    .replace(/\\leq/g, "≤")
+    .replace(/\\geq/g, "≥")
+    .replace(/\\neq/g, "≠")
+    .replace(/\\approx/g, "≈")
+    .replace(/\\to|\\rightarrow/g, "→")
+    .replace(/\^\{([^}]+)\}/g, "<sup>$1</sup>")
+    .replace(/\^([0-9a-zA-Z])/g, "<sup>$1</sup>")
+    .replace(/_\{([^}]+)\}/g, "<sub>$1</sub>")
+    .replace(/_([0-9a-zA-Z])/g, "<sub>$1</sub>");
+}
+
+function EffortBars({ effort }: { effort: ReasoningEffort }) {
+  const rankMap: Record<ReasoningEffort, number> = {
+    none: 0,
+    low: 1,
+    medium: 2,
+    high: 3,
+    xhigh: 4,
+    max: 4,
+    ultra: 4,
+    persistent: 4,
+  };
+  const filled = rankMap[effort] ?? 1;
+  return (
+    <span className="inline-flex items-end gap-[2px] h-3" aria-label={`Reasoning effort: ${effort}`}>
+      {[1, 2, 3, 4].map((lvl) => (
+        <span
+          key={lvl}
+          style={{ height: `${4 + lvl * 2}px` }}
+          className={`w-[2.5px] rounded-[1px] transition-colors ${
+            lvl <= filled
+              ? effort === "ultra" || effort === "persistent"
+                ? "bg-primary"
+                : "bg-foreground/85"
+              : "bg-white/20"
+          }`}
+        />
+      ))}
+    </span>
+  );
+}
 
 function ToolCallCard({ tc }: { tc: ToolCallItem }) {
   const [open, setOpen] = useState(tc.status === "error");
@@ -172,6 +253,7 @@ function MessageBubble({
   showReasoning,
   autoExpandReasoning,
   showTokens,
+  renderMath,
   resumedSession,
   onPreviewImage,
 }: {
@@ -179,6 +261,7 @@ function MessageBubble({
   showReasoning: boolean;
   autoExpandReasoning: boolean;
   showTokens: boolean;
+  renderMath: boolean;
   resumedSession: boolean;
   onPreviewImage: (src: string, name: string) => void;
 }) {
@@ -188,11 +271,12 @@ function MessageBubble({
   const renderedHtml = useMemo(() => {
     if (!msg.content) return "";
     try {
-      return marked.parse(msg.content) as string;
+      const source = renderMath ? formatLatexMath(msg.content) : msg.content;
+      return marked.parse(source) as string;
     } catch {
       return msg.content;
     }
-  }, [msg.content]);
+  }, [msg.content, renderMath]);
 
   const copyContent = () => {
     void navigator.clipboard.writeText(msg.content);
@@ -362,6 +446,8 @@ export function ThreadView() {
   const fetchModelsForProvider = useAppStore((s) => s.fetchModelsForProvider);
   const saveSettings = useAppStore((s) => s.saveSettings);
   const refreshExtensions = useAppStore((s) => s.refreshExtensions);
+  const draftsByThread = useAppStore((s) => s.draftsByThread);
+  const setThreadDraft = useAppStore((s) => s.setThreadDraft);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [input, setInput] = useState("");
@@ -425,7 +511,15 @@ export function ThreadView() {
   const currentEffort: ReasoningEffort =
     activeThread?.reasoningEffort ?? settings?.chat.defaultReasoningEffort ?? "low";
   const effortLabel = REASONING_LEVELS.find((e) => e.id === currentEffort)?.shortLabel ?? "Low";
+  const effortDisplay = settings?.appearance.effortDisplay ?? "word";
   const speedMode: SpeedMode = settings?.chat.speedMode ?? "standard";
+
+  // Sync per-thread draft text when switching threads (drives Sidebar amber draft pen icon)
+  useEffect(() => {
+    if (!activeThreadId) return;
+    setInput(draftsByThread[activeThreadId] ?? "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeThreadId]);
 
   const hasProviderReady = readyProviders.length > 0;
   const currentPerm = activeThread?.permissionMode ?? settings?.chat.defaultPermissionMode ?? "full_access";
@@ -535,6 +629,7 @@ export function ThreadView() {
     const text = input;
     const files = attachments;
     setInput("");
+    if (activeThreadId) setThreadDraft(activeThreadId, "");
     setAttachments([]);
     await sendMessage(text, files);
   };
@@ -885,7 +980,11 @@ export function ThreadView() {
           ref={textareaRef}
           value={input}
           onPaste={handlePaste}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            const nextVal = e.target.value;
+            setInput(nextVal);
+            if (activeThreadId) setThreadDraft(activeThreadId, nextVal);
+          }}
           onKeyDown={(e) => {
             const enterToSend = settings?.chat.enterToSend ?? true;
             if (e.key === "Enter" && !e.shiftKey && enterToSend) {
@@ -895,10 +994,10 @@ export function ThreadView() {
           }}
           placeholder="Ask anything. @ files, $ skills, / commands"
           rows={2}
-          className="w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-[13.5px] text-foreground placeholder:text-muted-foreground/70 outline-none"
+          className="kx3-prompt-font w-full resize-none bg-transparent px-4 pt-3.5 pb-1.5 text-foreground placeholder:text-muted-foreground/70 outline-none"
         />
 
-        {/* Exact T3 Code Composer bottom bar matching Screenshot 4 */}
+        {/* Exact T3 Code Composer bottom bar matching Screenshot 1 */}
         <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
           <div className="relative flex items-center gap-1">
             <button
@@ -910,23 +1009,23 @@ export function ThreadView() {
               <Paperclip className="h-4 w-4" />
             </button>
 
-            {/* Compact Antigravity-style MCP / Skills / Plugins Quick Pill */}
+            {/* Discreet Antigravity-style MCP / Skills / Plugins Quick Trigger */}
             <button
               type="button"
               onClick={() => setMcpPopoverOpen((v) => !v)}
               title="MCP Servers, Plugins & Skills"
-              className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] transition-colors ${
+              className={`inline-flex h-7 items-center gap-1 rounded-lg px-1.5 text-[11px] transition-colors ${
                 connectedMcpServers.length > 0
                   ? "bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20"
-                  : "text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
+                  : "text-muted-foreground/55 opacity-70 hover:bg-white/[0.07] hover:text-foreground hover:opacity-100"
               }`}
             >
               <PlugZap className="h-3.5 w-3.5" />
-              <span className="font-mono">
-                {connectedMcpServers.length > 0
-                  ? `MCP ${connectedMcpServers.length} · ${connectedMcpTools}`
-                  : "MCP"}
-              </span>
+              {connectedMcpServers.length > 0 && (
+                <span className="font-mono">
+                  {connectedMcpServers.length}·{connectedMcpTools}
+                </span>
+              )}
             </button>
 
             {threadTotalTokens > 0 && (
@@ -1105,7 +1204,11 @@ export function ThreadView() {
                 <span className="font-medium">
                   {activeModelId ? shortModelLabel(activeModelId) : activeProvider?.name ?? "Select provider"}
                 </span>
-                <span className="text-muted-foreground">{effortLabel}</span>
+                {effortDisplay === "bars" ? (
+                  <EffortBars effort={currentEffort} />
+                ) : (
+                  <span className="text-muted-foreground">{effortLabel}</span>
+                )}
                 {speedMode === "fast" && (
                   <Zap className="h-3 w-3 shrink-0 fill-amber-300 text-amber-300" />
                 )}
@@ -1145,7 +1248,7 @@ export function ThreadView() {
               {listeningVoice ? <MicOff className="h-3.5 w-3.5" /> : <Mic className="h-3.5 w-3.5" />}
             </button>
 
-            {/* Circular violet-plum Play / Stop orb matching Screenshot 4 */}
+            {/* Circular violet-plum ArrowUp / Stop orb matching T3 Code Screenshot 1 */}
             <button
               type="button"
               onClick={() => void handleSubmit()}
@@ -1156,7 +1259,7 @@ export function ThreadView() {
               {isStreaming ? (
                 <Square className="h-3 w-3 fill-current" />
               ) : (
-                <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+                <ArrowUp className="h-4 w-4 stroke-[2.2]" />
               )}
             </button>
           </div>
@@ -1258,7 +1361,6 @@ export function ThreadView() {
           className="mb-7 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[13px] font-medium text-foreground/80 transition-colors hover:bg-white/[0.06] hover:text-foreground"
         >
           <span>{activeProject?.name ?? "agentkx3-workspace"}</span>
-          <FolderOpen className="h-3.5 w-3.5 text-muted-foreground" />
         </button>
 
         {composerElement}
@@ -1315,6 +1417,7 @@ export function ThreadView() {
                 showReasoning={settings?.chat.showReasoning ?? true}
                 autoExpandReasoning={settings?.chat.autoExpandReasoning ?? false}
                 showTokens={settings?.chat.showTokenUsage ?? true}
+                renderMath={settings?.appearance.renderMath ?? false}
                 resumedSession={Boolean(activeThread?.nativeSessionId && m.role === "assistant" && idx > 1)}
                 onPreviewImage={(src, name) => setLightbox({ src, name })}
               />
