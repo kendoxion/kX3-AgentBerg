@@ -1356,22 +1356,7 @@ pub fn shell_open_url(url: String) -> AppResult<()> {
     if !(clean.starts_with("https://") || clean.starts_with("http://")) {
         return Err(AppError::msg("Only http(s) URLs can be opened."));
     }
-    #[cfg(windows)]
-    {
-        Command::new("cmd.exe")
-            .args(["/C", "start", "", clean])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
-    }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open").arg(clean).spawn()?;
-    }
-    #[cfg(all(unix, not(target_os = "macos")))]
-    {
-        Command::new("xdg-open").arg(clean).spawn()?;
-    }
-    Ok(())
+    crate::mcp::oauth::open_system_browser(clean)
 }
 
 // ---- T3 Code Full Parity: @file search, Image Preview, Secrets, Workflows, GitHub PRs/Issues ----

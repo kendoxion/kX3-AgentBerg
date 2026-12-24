@@ -7,17 +7,12 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::PathBuf;
+#[cfg(not(windows))]
 use std::process::Command;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpListener;
 use uuid::Uuid;
-
-#[cfg(windows)]
-use std::os::windows::process::CommandExt;
-
-#[cfg(windows)]
-const CREATE_NO_WINDOW: u32 = 0x08000000;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -515,13 +510,41 @@ async fn register_dynamic_client(
     Ok((client_id, client_secret))
 }
 
-fn open_system_browser(url: &str) -> AppResult<()> {
+pub fn open_system_browser(url: &str) -> AppResult<()> {
     #[cfg(windows)]
     {
-        Command::new("cmd.exe")
-            .args(["/C", "start", "", url])
-            .creation_flags(CREATE_NO_WINDOW)
-            .spawn()?;
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+
+        #[link(name = "shell32")]
+        extern "system" {
+            fn ShellExecuteW(
+                hwnd: *mut std::ffi::c_void,
+                lp_operation: *const u16,
+                lp_file: *const u16,
+                lp_parameters: *const u16,
+                lp_directory: *const u16,
+                n_show_cmd: i32,
+            ) -> isize;
+        }
+
+        let op: Vec<u16> = OsStr::new("open").encode_wide().chain(Some(0)).collect();
+        let file: Vec<u16> = OsStr::new(url).encode_wide().chain(Some(0)).collect();
+        let rc = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                op.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1, // SW_SHOWNORMAL
+            )
+        };
+        if rc <= 32 {
+            return Err(AppError::msg(format!(
+                "Failed to open URL in browser (ShellExecuteW code {rc})."
+            )));
+        }
     }
     #[cfg(target_os = "macos")]
     {
@@ -559,9 +582,15 @@ pub async fn run_oauth_signin(server_name: &str, mcp_url: &str) -> AppResult<Sto
     let (code_verifier, code_challenge) = generate_pkce_s256();
     let state_token = Uuid::new_v4().simple().to_string();
 
+    let sep = if meta.authorization_endpoint.contains('?') {
+        '&'
+    } else {
+        '?'
+    };
     let mut auth_url = format!(
-        "{}?response_type=code&client_id={}&redirect_uri={}&code_challenge={}&code_challenge_method=S256&state={}",
+        "{}{}response_type=code&client_id={}&redirect_uri={}&code_challenge={}&code_challenge_method=S256&state={}",
         meta.authorization_endpoint,
+        sep,
         url_encode_component(&client_id),
         url_encode_component(&redirect_uri),
         url_encode_component(&code_challenge),
