@@ -86,6 +86,8 @@ pub struct McpServerState {
     pub oauth_authenticated: bool,
     #[serde(default)]
     pub oauth_required: bool,
+    #[serde(default)]
+    pub auto_connect: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -240,6 +242,7 @@ impl McpManager {
             .into_iter()
             .map(|(name, source, removable, config)| {
                 let enabled = !config.disabled && !ext_state.disabled_mcp_servers.contains(&name);
+                let auto_connect = ext_state.auto_connect_mcp_servers.contains(&name);
                 let rt = statuses.get(&name);
                 let is_http = config.transport_kind() == "http";
                 let oauth_authenticated =
@@ -273,6 +276,7 @@ impl McpManager {
                     connected_at: rt.and_then(|r| r.connected_at),
                     oauth_authenticated,
                     oauth_required,
+                    auto_connect,
                 }
             })
             .collect();
@@ -310,15 +314,22 @@ impl McpManager {
             if !s.enabled {
                 continue;
             }
-            // Only export KX3 / Workspace / Connected servers so CLI doesn't choke on broken global entries
-            if s.source == "kx3" || s.source == "workspace" || s.status == "connected" {
+            // Export Connected / Auto-Connect / KX3 / Workspace servers with OAuth Bearer tokens included
+            if s.source == "kx3" || s.source == "workspace" || s.status == "connected" || s.auto_connect {
                 let entry = if s.transport == "http" {
+                    let mut headers = s.config.headers.clone();
+                    let has_auth = headers.keys().any(|k| k.eq_ignore_ascii_case("authorization"));
+                    if !has_auth {
+                        if let Some(tok) = oauth::get_stored_access_token_sync(&s.name, s.config.url.as_deref()) {
+                            headers.insert("Authorization".into(), format!("Bearer {tok}"));
+                        }
+                    }
                     let mut obj = json!({
                         "type": "http",
                         "url": s.config.url.clone().unwrap_or_default()
                     });
-                    if !s.config.headers.is_empty() {
-                        obj["headers"] = json!(s.config.headers);
+                    if !headers.is_empty() {
+                        obj["headers"] = json!(headers);
                     }
                     obj
                 } else {
@@ -428,12 +439,31 @@ impl McpManager {
             ext.disabled_mcp_servers.remove(name);
         } else {
             ext.disabled_mcp_servers.insert(name.to_string());
+            ext.auto_connect_mcp_servers.remove(name);
         }
         save_extensions_state(&ext)?;
         if !enabled {
-            self.disconnect_server(name).await;
+            self.disconnect_server_internal(name).await;
         }
         Ok(())
+    }
+
+    pub fn set_server_auto_connect(&self, name: &str, enabled: bool) -> AppResult<()> {
+        let mut ext = load_extensions_state();
+        if enabled {
+            ext.disabled_mcp_servers.remove(name);
+            ext.auto_connect_mcp_servers.insert(name.to_string());
+        } else {
+            ext.auto_connect_mcp_servers.remove(name);
+        }
+        save_extensions_state(&ext)
+    }
+
+    pub fn set_auto_connect_on_prompt(&self, enabled: bool) -> AppResult<crate::extensions::ExtensionsStateFile> {
+        let mut ext = load_extensions_state();
+        ext.auto_connect_on_prompt = enabled;
+        save_extensions_state(&ext)?;
+        Ok(ext)
     }
 
     pub fn read_raw_config_json(&self) -> String {
@@ -472,7 +502,7 @@ impl McpManager {
             .find(|(n, _, _, _)| n == name)
             .ok_or_else(|| AppError::msg(format!("MCP server '{name}' is not configured.")))?;
 
-        self.disconnect_server(name).await;
+        self.disconnect_server_internal(name).await;
         self.statuses.lock().insert(
             name.to_string(),
             RuntimeStatus {
@@ -502,9 +532,10 @@ impl McpManager {
                     .await
                     .insert(name.to_string(), Arc::new(Mutex::new(session)));
 
-                // Ensure enabled
+                // Persist user's manual/live connection so it automatically reconnects on next launch & prompt!
                 let mut ext = load_extensions_state();
                 ext.disabled_mcp_servers.remove(name);
+                ext.auto_connect_mcp_servers.insert(name.to_string());
                 let _ = save_extensions_state(&ext);
 
                 self.list_servers(workspace)
@@ -595,7 +626,8 @@ impl McpManager {
         self.connect_server(name, workspace).await
     }
 
-    pub async fn disconnect_server(&self, name: &str) {
+    /// Internal teardown without clearing persisted `auto_connect_mcp_servers`.
+    async fn disconnect_server_internal(&self, name: &str) {
         let removed = self.sessions.lock().await.remove(name);
         if let Some(arc) = removed {
             let mut guard = arc.lock().await;
@@ -604,6 +636,75 @@ impl McpManager {
             }
         }
         self.statuses.lock().remove(name);
+    }
+
+    /// Manual user disconnect: stops the live session AND persists disconnected state so it won't auto-reconnect.
+    pub async fn disconnect_server(&self, name: &str) {
+        self.disconnect_server_internal(name).await;
+        let mut ext = load_extensions_state();
+        if ext.auto_connect_mcp_servers.remove(name) {
+            let _ = save_extensions_state(&ext);
+        }
+    }
+
+    /// Automatically reconnects all saved `auto_connect_mcp_servers`, plus any already-configured
+    /// enabled MCP servers mentioned in `prompt` when `auto_connect_on_prompt` is enabled.
+    /// Never overwrites `mcp_config.json` and never hijacks the user's prompt!
+    pub async fn ensure_mcp_ready_for_prompt(
+        &self,
+        prompt: &str,
+        workspace: Option<&str>,
+    ) -> Vec<String> {
+        let ext = load_extensions_state();
+        let servers = self.list_servers(workspace);
+        let prompt_low = prompt.to_lowercase();
+
+        let mut to_connect: Vec<String> = Vec::new();
+        for s in servers {
+            if !s.enabled || s.status == "connected" || s.status == "connecting" {
+                continue;
+            }
+            let is_saved_auto = ext.auto_connect_mcp_servers.contains(&s.name);
+            let mentioned = ext.auto_connect_on_prompt
+                && !prompt_low.is_empty()
+                && prompt_mentions_server(&prompt_low, &s.name);
+
+            if !is_saved_auto && !mentioned {
+                continue;
+            }
+            // Skip unauthenticated HTTP servers on heuristic prompt mention so we don't spam 401 errors
+            if mentioned && !is_saved_auto && s.transport == "http" {
+                let has_explicit_hdr = !s.config.headers.is_empty();
+                let is_open_public = s
+                    .config
+                    .url
+                    .as_deref()
+                    .map(|u| u.contains("context7"))
+                    .unwrap_or(false);
+                if !s.oauth_authenticated && !has_explicit_hdr && !is_open_public {
+                    continue;
+                }
+            }
+            to_connect.push(s.name);
+        }
+
+        let mut connected_now = Vec::new();
+        for name in to_connect {
+            let res = tokio::time::timeout(
+                Duration::from_secs(12),
+                self.connect_server(&name, workspace),
+            )
+            .await;
+            if let Ok(Ok(_)) = res {
+                connected_now.push(name);
+            }
+        }
+        connected_now
+    }
+
+    /// Reconnects all previously connected (`auto_connect_mcp_servers`) MCP servers on startup.
+    pub async fn reconnect_saved_servers(&self, workspace: Option<&str>) -> Vec<String> {
+        self.ensure_mcp_ready_for_prompt("", workspace).await
     }
 
     pub async fn disconnect_all(&self) {
@@ -1447,6 +1548,44 @@ fn shell_split(input: &str) -> Vec<String> {
     tokens
 }
 
+fn prompt_mentions_server(prompt_low: &str, server_name: &str) -> bool {
+    let low_name = server_name.to_lowercase();
+    if low_name.len() < 3 {
+        return false;
+    }
+    let check_word = |hay: &str, needle: &str| -> bool {
+        if needle.len() < 3 {
+            return false;
+        }
+        let bytes = hay.as_bytes();
+        let nlen = needle.len();
+        let mut start = 0;
+        while let Some(pos) = hay[start..].find(needle) {
+            let abs = start + pos;
+            let left_ok = abs == 0 || !bytes[abs - 1].is_ascii_alphanumeric();
+            let right_ok = abs + nlen >= bytes.len() || !bytes[abs + nlen].is_ascii_alphanumeric();
+            if left_ok && right_ok {
+                return true;
+            }
+            start = abs + nlen;
+        }
+        false
+    };
+
+    if check_word(prompt_low, &low_name) {
+        return true;
+    }
+    // Also match clean root token (e.g. "blender" for "blender-mcp", "roblox" for "robloxstudio")
+    let clean = low_name
+        .trim_end_matches("-mcp")
+        .trim_end_matches("_mcp")
+        .trim_start_matches("mcp-");
+    if clean != low_name && clean.len() >= 4 && check_word(prompt_low, clean) {
+        return true;
+    }
+    false
+}
+
 /// Sanitizes an MCP `(server, tool)` pair into an OpenAI/Anthropic-compatible function tool name.
 pub fn encode_mcp_tool_name(server: &str, tool: &str) -> String {
     let s = sanitize_slug(server).replace('-', "_");
@@ -1503,6 +1642,11 @@ mod tests {
         ).is_none());
         assert!(detect_chat_mcp_connect_intent("исправь баг в Sidebar.tsx", None).is_none());
         assert!(detect_chat_mcp_connect_intent("как работает mcp протокол?", None).is_none());
+
+        // Word-boundary matcher for non-destructive auto-connect on prompt
+        assert!(prompt_mentions_server("create 3d dragon in blender using mcp", "blender"));
+        assert!(prompt_mentions_server("scrape with firecrawl please", "firecrawl"));
+        assert!(!prompt_mentions_server("check my calendar", "blender"));
     }
 
     #[test]

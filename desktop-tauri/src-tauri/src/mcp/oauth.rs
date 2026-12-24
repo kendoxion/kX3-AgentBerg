@@ -81,19 +81,24 @@ fn save_store(store: &TokenStoreFile) -> AppResult<()> {
 }
 
 pub fn has_stored_token(server_name: &str, url: Option<&str>) -> bool {
+    get_stored_access_token_sync(server_name, url).is_some()
+}
+
+pub fn get_stored_access_token_sync(server_name: &str, url: Option<&str>) -> Option<String> {
     let store = load_store();
     let slug = sanitize_slug(server_name);
-    if store.tokens.contains_key(&slug) || store.tokens.contains_key(server_name) {
-        return true;
+    if let Some(t) = store.tokens.get(&slug).or_else(|| store.tokens.get(server_name)) {
+        return Some(t.access_token.clone());
     }
     if let Some(u) = url {
         let norm = normalize_url_key(u);
         return store
             .tokens
             .values()
-            .any(|t| normalize_url_key(&t.resource_url) == norm);
+            .find(|t| normalize_url_key(&t.resource_url) == norm)
+            .map(|t| t.access_token.clone());
     }
-    false
+    None
 }
 
 pub fn clear_token(server_name: &str, url: Option<&str>) -> AppResult<()> {

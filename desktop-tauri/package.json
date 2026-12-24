@@ -1,6 +1,6 @@
 {
   "name": "agent-kx3-tauri",
-  "version": "10.12.2",
+  "version": "10.13.0",
   "description": "Agent KX3 Desktop Harness — T3 Code 1:1 UI on Tauri v2 + Rust",
   "private": true,
   "type": "module",

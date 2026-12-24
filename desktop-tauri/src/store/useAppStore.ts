@@ -405,7 +405,18 @@ export const useAppStore = create<AppState>((set, get) => ({
       void get().refreshCliStatuses();
       void get().refreshGit();
       void get().refreshExtras();
-      void get().refreshExtensions();
+      void get()
+        .refreshExtensions()
+        .then(() => {
+          const ws = projects.find((p) => p.id === (firstThread.projectId ?? defaultProject?.id))?.path ?? null;
+          return tauriBridge.mcp.reconnectSaved(ws);
+        })
+        .then((reconnected) => {
+          if (reconnected && reconnected.length > 0) {
+            void get().refreshExtensions();
+          }
+        })
+        .catch(() => {});
     } catch (err) {
       set({ loading: false, initialized: true });
       get().pushToast("Initialization error", String(err), "error");

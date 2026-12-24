@@ -75,6 +75,10 @@ pub struct ExtensionsStateFile {
     pub disabled_plugins: HashSet<String>,
     #[serde(default)]
     pub disabled_mcp_servers: HashSet<String>,
+    #[serde(default)]
+    pub auto_connect_mcp_servers: HashSet<String>,
+    #[serde(default = "default_true")]
+    pub auto_connect_on_prompt: bool,
     #[serde(default = "default_true")]
     pub sync_antigravity: bool,
 }
@@ -89,6 +93,8 @@ impl Default for ExtensionsStateFile {
             disabled_skills: HashSet::new(),
             disabled_plugins: HashSet::new(),
             disabled_mcp_servers: HashSet::new(),
+            auto_connect_mcp_servers: HashSet::new(),
+            auto_connect_on_prompt: true,
             sync_antigravity: true,
         }
     }

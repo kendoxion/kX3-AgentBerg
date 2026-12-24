@@ -553,6 +553,8 @@ export interface ExtensionsStateFile {
   disabledSkills: string[];
   disabledPlugins: string[];
   disabledMcpServers: string[];
+  autoConnectMcpServers?: string[];
+  autoConnectOnPrompt?: boolean;
   syncAntigravity: boolean;
 }
 
@@ -602,6 +604,7 @@ export interface McpServerState {
   connectedAt: number | null;
   oauthAuthenticated?: boolean;
   oauthRequired?: boolean;
+  autoConnect?: boolean;
 }
 
 export interface McpConnectReport {

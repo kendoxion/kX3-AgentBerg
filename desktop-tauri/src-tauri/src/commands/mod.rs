@@ -1280,6 +1280,42 @@ pub async fn mcp_set_http_auth(
 }
 
 #[tauri::command]
+pub fn mcp_set_auto_connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    enabled: bool,
+) -> AppResult<()> {
+    state.mcp.set_server_auto_connect(&name, enabled)?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn mcp_set_auto_connect_on_prompt(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    enabled: bool,
+) -> AppResult<ExtensionsStateFile> {
+    let st = state.mcp.set_auto_connect_on_prompt(enabled)?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(st)
+}
+
+#[tauri::command]
+pub async fn mcp_reconnect_saved(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    workspace: Option<String>,
+) -> AppResult<Vec<String>> {
+    let connected = state.mcp.reconnect_saved_servers(workspace.as_deref()).await;
+    if !connected.is_empty() {
+        let _ = app.emit("extensions:updated", ());
+    }
+    Ok(connected)
+}
+
+#[tauri::command]
 pub async fn mcp_auto_connect(
     app: AppHandle,
     state: State<'_, AppState>,

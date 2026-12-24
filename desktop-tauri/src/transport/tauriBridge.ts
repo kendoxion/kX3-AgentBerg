@@ -340,6 +340,12 @@ export const tauriBridge = {
         headerValue,
         workspace: workspace ?? null,
       }),
+    setAutoConnect: (name: string, enabled: boolean) =>
+      invoke<void>("mcp_set_auto_connect", { name, enabled }),
+    setAutoConnectOnPrompt: (enabled: boolean) =>
+      invoke<ExtensionsStateFile>("mcp_set_auto_connect_on_prompt", { enabled }),
+    reconnectSaved: (workspace?: string | null) =>
+      invoke<string[]>("mcp_reconnect_saved", { workspace: workspace ?? null }),
     autoConnect: (
       spec: string,
       name?: string | null,

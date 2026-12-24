@@ -24,6 +24,7 @@ import {
   Unplug,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
@@ -757,6 +758,7 @@ const QUICK_MCP_PRESETS = [
 
 export function McpSettingsPanel() {
   const mcpServers = useAppStore((s) => s.mcpServers);
+  const extensionsState = useAppStore((s) => s.extensionsState);
   const projects = useAppStore((s) => s.projects);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
   const refreshExtensions = useAppStore((s) => s.refreshExtensions);
@@ -906,12 +908,31 @@ export function McpSettingsPanel() {
               </span>
             </div>
             <p className="mt-1 text-[12px] text-muted-foreground">
-              Supports Stdio & Streamable HTTP MCP. You can also just ask in chat — e.g.{" "}
-              <code className="font-mono text-foreground/90">"подключи mcp context7"</code> or{" "}
-              <code className="font-mono text-foreground/90">"/mcp connect https://..."</code> — and KX3 Code connects it automatically.
+              Manual connections are remembered across restarts. Enable <strong className="text-foreground/90">Auto on command</strong> to automatically connect saved &amp; mentioned MCP servers before running prompts (never overwrites configs).
             </p>
           </div>
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <label
+              title="Automatically reconnect saved MCP servers & any configured MCP server mentioned in your prompt"
+              className="inline-flex h-8 items-center gap-2 rounded-lg border border-white/[0.1] bg-black/25 px-2.5 text-[11.5px] text-foreground/90"
+            >
+              <Zap className="h-3.5 w-3.5 text-amber-400" />
+              <span>Auto on command</span>
+              <Switch
+                checked={extensionsState?.autoConnectOnPrompt ?? true}
+                onChange={async (v) => {
+                  await tauriBridge.mcp.setAutoConnectOnPrompt(v);
+                  await refreshExtensions();
+                  pushToast(
+                    v ? "Auto-connect enabled" : "Manual MCP mode",
+                    v
+                      ? "Saved & mentioned MCP servers auto-connect before running commands."
+                      : "Only explicitly pinned/manual MCP servers will connect.",
+                    "info",
+                  );
+                }}
+              />
+            </label>
             <button
               type="button"
               onClick={async () => {
@@ -1183,6 +1204,36 @@ export function McpSettingsPanel() {
                   </button>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {/* Per-server persistent Auto-Connect toggle (remembered across restarts) */}
+                    <button
+                      type="button"
+                      title={
+                        srv.autoConnect
+                          ? "Auto-connect saved (reconnects on startup & commands) — click to switch to manual"
+                          : "Manual only — click to save for auto-connect on startup & commands"
+                      }
+                      onClick={async () => {
+                        const nextAuto = !srv.autoConnect;
+                        await tauriBridge.mcp.setAutoConnect(srv.name, nextAuto);
+                        await refreshExtensions();
+                        pushToast(
+                          nextAuto ? `Auto-connect saved: ${srv.name}` : `Manual mode: ${srv.name}`,
+                          nextAuto
+                            ? "Will auto-connect on launch and before commands."
+                            : "Will only connect when you click Connect.",
+                          "info",
+                        );
+                      }}
+                      className={`inline-flex h-7 items-center gap-1 rounded-lg border px-2 text-[11px] font-medium transition-colors ${
+                        srv.autoConnect
+                          ? "border-amber-400/45 bg-amber-400/15 text-amber-200 hover:bg-amber-400/25"
+                          : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      <Zap className="h-3 w-3" />
+                      <span>{srv.autoConnect ? "Auto" : "Manual"}</span>
+                    </button>
+
                     {/* OAuth 2.1 + PKCE Sign in / Sign out for all HTTP MCP servers */}
                     {srv.transport === "http" && (
                       srv.oauthAuthenticated ? (

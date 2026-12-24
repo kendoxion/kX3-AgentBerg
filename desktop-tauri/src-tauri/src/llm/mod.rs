@@ -2014,6 +2014,15 @@ async fn run_agent_loop_inner(
         }
     }
 
+    // ---- 2b. Silently auto-connect saved MCP servers & any already-configured MCP mentioned in the prompt ----
+    // Never modifies mcp_config.json and never hijacks or blocks the user's prompt!
+    let auto_reconnected = mcp
+        .ensure_mcp_ready_for_prompt(trimmed_user, workspace_path.as_deref())
+        .await;
+    if !auto_reconnected.is_empty() {
+        let _ = app.emit("extensions:updated", ());
+    }
+
     let provider = thread
         .provider_id
         .as_deref()
