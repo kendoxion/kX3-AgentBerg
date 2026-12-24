@@ -96,6 +96,63 @@ jobs:
             }
           }
 
+  kx3-code-tauri-build:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          cache: 'npm'
+          cache-dependency-path: desktop-tauri/package-lock.json
+
+      - name: Install KX3 Code frontend dependencies
+        working-directory: desktop-tauri
+        shell: pwsh
+        run: npm ci
+
+      - name: Typecheck & build KX3 Code frontend
+        working-directory: desktop-tauri
+        shell: pwsh
+        run: npm run build
+
+      - name: Run Rust backend unit tests
+        working-directory: desktop-tauri
+        shell: pwsh
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+      - name: Build KX3 Code standalone Windows x64 executable (Tauri v2 + Rust)
+        working-directory: desktop-tauri
+        shell: pwsh
+        run: |
+          npx tauri build --no-bundle
+          New-Item -ItemType Directory -Force -Path release-bin | Out-Null
+          Copy-Item src-tauri/target/release/agent-kx3-tauri.exe release-bin/KX3-Code-Win64.exe -Force
+          Get-Item release-bin/KX3-Code-Win64.exe | Select-Object Name, @{N='MB';E={[math]::Round($_.Length/1MB,2)}}
+
+      - name: Upload KX3 Code Tauri artifact
+        uses: actions/upload-artifact@v6
+        with:
+          name: KX3-Code-Tauri-Win64
+          path: desktop-tauri/release-bin/KX3-Code-Win64.exe
+          retention-days: 30
+
+      - name: Attach KX3-Code-Win64.exe to GitHub Release on tag
+        if: github.ref_type == 'tag'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if (gh release view "$env:GITHUB_REF_NAME" 2>$null) {
+            gh release upload "$env:GITHUB_REF_NAME" desktop-tauri/release-bin/KX3-Code-Win64.exe --clobber
+          } else {
+            gh release create "$env:GITHUB_REF_NAME" desktop-tauri/release-bin/KX3-Code-Win64.exe --title "KX3 Code $env:GITHUB_REF_NAME — Native Tauri v2 + Rust Edition" --notes "KX3 Code native Tauri v2 + Rust desktop binary + InvokerKX3 suite" --verify-tag
+            if ($LASTEXITCODE -ne 0) {
+              gh release upload "$env:GITHUB_REF_NAME" desktop-tauri/release-bin/KX3-Code-Win64.exe --clobber
+            }
+          }
+
   android-build:
     runs-on: ubuntu-24.04
     timeout-minutes: 60

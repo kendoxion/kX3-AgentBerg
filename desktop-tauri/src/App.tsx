@@ -1,0 +1,121 @@
+import { useEffect } from "react";
+import { X } from "lucide-react";
+import { Sidebar } from "@/components/Sidebar";
+import { TitleBar } from "@/components/TitleBar";
+import { ThreadView } from "@/components/ThreadView";
+import { RightWorkbench } from "@/components/RightWorkbench";
+import { SettingsModal } from "@/components/SettingsModal";
+import { useAppStore } from "@/store/useAppStore";
+import { tauriBridge } from "@/transport/tauriBridge";
+
+export function App() {
+  const bootstrap = useAppStore((s) => s.bootstrap);
+  const handleStreamEvent = useAppStore((s) => s.handleStreamEvent);
+  const toasts = useAppStore((s) => s.toasts);
+  const dismissToast = useAppStore((s) => s.dismissToast);
+  const sidebarOpen = useAppStore((s) => s.sidebarOpen);
+  const setSidebarOpen = useAppStore((s) => s.setSidebarOpen);
+  const createNewThread = useAppStore((s) => s.createNewThread);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const closeSettings = useAppStore((s) => s.closeSettings);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
+
+  useEffect(() => {
+    void bootstrap();
+    let unlisten: (() => void) | undefined;
+    void tauriBridge.chat
+      .onStreamEvent((ev) => handleStreamEvent(ev))
+      .then((u) => {
+        unlisten = u;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, [bootstrap, handleStreamEvent]);
+
+  // Global keyboard shortcuts matching T3 Code
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === "b") {
+        e.preventDefault();
+        setSidebarOpen(!sidebarOpen);
+      } else if (mod && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        void createNewThread();
+      } else if (mod && e.key === ",") {
+        e.preventDefault();
+        if (settingsOpen) closeSettings();
+        else openSettings("general");
+      } else if (mod && e.key === "`") {
+        e.preventDefault();
+        toggleRightPanel("terminal");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        toggleRightPanel("diff");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        toggleRightPanel("files");
+      } else if (e.key === "Escape" && settingsOpen) {
+        e.preventDefault();
+        closeSettings();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen, setSidebarOpen, createNewThread, openSettings, closeSettings, settingsOpen, toggleRightPanel]);
+
+  return (
+    <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
+      <Sidebar />
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+        <TitleBar />
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          <ThreadView />
+          <RightWorkbench />
+        </div>
+      </div>
+
+      <SettingsModal />
+
+      {/* Toast stack */}
+      {toasts.length > 0 && (
+        <div className="pointer-events-none fixed bottom-4 right-4 z-[90] flex flex-col gap-2">
+          {toasts.map((t) => (
+            <div
+              key={t.id}
+              className={`pointer-events-auto flex w-80 items-start gap-2.5 rounded-xl border px-3.5 py-2.5 shadow-2xl backdrop-blur-md ${
+                t.kind === "error"
+                  ? "border-red-500/40 bg-[#1a0d0f]/95 text-red-100"
+                  : t.kind === "success"
+                    ? "border-emerald-500/35 bg-[#0c1611]/95 text-emerald-100"
+                    : "border-border bg-popover/95 text-foreground"
+              }`}
+            >
+              <div className="min-w-0 flex-1">
+                <div className="text-[12.5px] font-medium">{t.title}</div>
+                {t.description && (
+                  <div className="mt-0.5 break-words text-[11.5px] text-muted-foreground">
+                    {t.description}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => dismissToast(t.id)}
+                className="text-muted-foreground hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export default App;

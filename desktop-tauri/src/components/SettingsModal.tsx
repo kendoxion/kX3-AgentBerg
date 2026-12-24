@@ -1,0 +1,1466 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Archive,
+  Bot,
+  CalendarClock,
+  Check,
+  Download,
+  FileDiff,
+  FlaskConical,
+  FolderKanban,
+  FolderPlus,
+  GitBranch,
+  GitFork,
+  Globe,
+  Info,
+  Keyboard,
+  MessageSquare,
+  MessagesSquare,
+  Mic,
+  Palette,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Scan,
+  Search,
+  Server,
+  Shield,
+  SlidersHorizontal,
+  Smartphone,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
+import { useAppStore } from "@/store/useAppStore";
+import { tauriBridge } from "@/transport/tauriBridge";
+import { ProvidersSettingsPanel } from "@/components/ProvidersSettingsPanel";
+import { DOTA_TIERS, evaluateProfile } from "@/domain/profileProgress";
+import type { AppSettings, SettingsSectionId } from "@/types";
+
+interface NavItem {
+  id: SettingsSectionId;
+  label: string;
+  icon: typeof SlidersHorizontal;
+  group?: "Agents" | "Code" | "Connections" | "Bottom";
+  keywords: string;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { id: "general", label: "General", icon: SlidersHorizontal, keywords: "notifications sidebar grouping order background" },
+  { id: "appearance", label: "Appearance", icon: Palette, keywords: "theme dark light grove ocean ember iris font glow" },
+  { id: "chat", label: "Chat", icon: MessageSquare, keywords: "stream reasoning tokens enter auto title compact harness" },
+  { id: "diffs", label: "Diffs & pull requests", icon: FileDiff, keywords: "unified split line numbers word wrap stage" },
+  { id: "keybindings", label: "Keybindings", icon: Keyboard, keywords: "shortcuts hotkeys keys" },
+  { id: "voice", label: "Voice", icon: Mic, keywords: "whisper speech language microphone" },
+  { id: "snapshots", label: "SnapShots", icon: Scan, keywords: "checkpoint backup restore snapshot" },
+
+  { id: "providers", label: "Providers", icon: Bot, group: "Agents", keywords: "openai anthropic claude gemini deepseek openrouter local gateway api key" },
+  { id: "threads", label: "Threads", icon: MessagesSquare, group: "Agents", keywords: "title instructions settle shell pwsh agent preset" },
+  { id: "browser", label: "Browser", icon: Globe, group: "Agents", keywords: "viewport zoom links search engine" },
+  { id: "devices", label: "Devices", icon: Smartphone, group: "Agents", keywords: "mobile connect trusted devices" },
+  { id: "scheduled-tasks", label: "Scheduled tasks", icon: CalendarClock, group: "Agents", keywords: "cron automation schedule task" },
+
+  { id: "projects", label: "Projects", icon: FolderKanban, group: "Code", keywords: "workspace folder repository" },
+  { id: "source-control", label: "Source control & issues", icon: GitBranch, group: "Code", keywords: "git github token remote pull commit" },
+  { id: "worktrees", label: "Worktrees", icon: GitFork, group: "Code", keywords: "git worktree branch directory" },
+
+  { id: "environments", label: "Environments", icon: Server, group: "Connections", keywords: "local wsl ssh cloud gateway" },
+  { id: "sharing", label: "Sharing & access", icon: Shield, group: "Connections", keywords: "relay exposure tailscale proxy doh gateway" },
+
+  { id: "maintenance", label: "Maintenance", icon: Wrench, group: "Bottom", keywords: "sqlite vacuum storage diagnostics database memory" },
+  { id: "labs", label: "Labs", icon: FlaskConical, group: "Bottom", keywords: "experimental parallel subagents xml tool bridge self healing" },
+  { id: "about", label: "About", icon: Info, group: "Bottom", keywords: "version rust tauri diagnostics copy" },
+  { id: "archive", label: "Archive", icon: Archive, group: "Bottom", keywords: "archived threads restore clear" },
+];
+
+function Toggle({
+  checked,
+  onChange,
+  disabled,
+}: {
+  checked: boolean;
+  onChange: (next: boolean) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`relative inline-flex h-[20px] w-[36px] shrink-0 cursor-pointer items-center rounded-full transition-colors duration-150 ${
+        checked ? "bg-primary" : "bg-white/[0.14]"
+      } ${disabled ? "opacity-40 cursor-not-allowed" : ""}`}
+    >
+      <span
+        className={`inline-block h-[14px] w-[14px] transform rounded-full bg-white shadow transition-transform duration-150 ${
+          checked ? "translate-x-[19px]" : "translate-x-[3px]"
+        }`}
+      />
+    </button>
+  );
+}
+
+function SettingCard({ title, children }: { title: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-6">
+      <h3 className="mb-2.5 text-[13.5px] font-semibold text-foreground">{title}</h3>
+      <div className="divide-y divide-white/[0.06] overflow-hidden rounded-xl border border-white/[0.08] bg-card">
+        {children}
+      </div>
+    </section>
+  );
+}
+
+function SettingRow({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-center justify-between gap-6 px-4 py-3.5">
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] font-medium text-foreground">{title}</div>
+        {description && (
+          <div className="mt-0.5 text-[12px] leading-relaxed text-muted-foreground">
+            {description}
+          </div>
+        )}
+      </div>
+      <div className="shrink-0">{children}</div>
+    </div>
+  );
+}
+
+function SelectBox<T extends string>({
+  value,
+  onChange,
+  options,
+  className = "w-48",
+}: {
+  value: T;
+  onChange: (v: T) => void;
+  options: Array<{ value: T; label: string }>;
+  className?: string;
+}) {
+  return (
+    <select
+      value={value}
+      onChange={(e) => onChange(e.target.value as T)}
+      className={`h-8 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12.5px] text-foreground outline-none transition-colors focus:border-primary ${className}`}
+    >
+      {options.map((o) => (
+        <option key={o.value} value={o.value} className="bg-[#111114] text-foreground">
+          {o.label}
+        </option>
+      ))}
+    </select>
+  );
+}
+
+export function SettingsModal() {
+  const open = useAppStore((s) => s.settingsOpen);
+  const close = useAppStore((s) => s.closeSettings);
+  const section = useAppStore((s) => s.settingsSection);
+  const setSection = useAppStore((s) => s.setSettingsSection);
+  const search = useAppStore((s) => s.settingsSearch);
+  const setSearch = useAppStore((s) => s.setSettingsSearch);
+  const settings = useAppStore((s) => s.settings);
+  const saveSettings = useAppStore((s) => s.saveSettings);
+  const restoreDefaultSettings = useAppStore((s) => s.restoreDefaultSettings);
+  const importLegacyKx3Settings = useAppStore((s) => s.importLegacyKx3Settings);
+  const projects = useAppStore((s) => s.projects);
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
+  const activeThreadId = useAppStore((s) => s.activeThreadId);
+  const archivedThreads = useAppStore((s) => s.archivedThreads);
+  const snapshots = useAppStore((s) => s.snapshots);
+  const scheduledTasks = useAppStore((s) => s.scheduledTasks);
+  const memories = useAppStore((s) => s.memories);
+  const diagnostics = useAppStore((s) => s.diagnostics);
+  const gitSummary = useAppStore((s) => s.gitSummary);
+  const pickAndAddProject = useAppStore((s) => s.pickAndAddProject);
+  const removeProject = useAppStore((s) => s.removeProject);
+  const updateThread = useAppStore((s) => s.updateThread);
+  const deleteThread = useAppStore((s) => s.deleteThread);
+  const refreshExtras = useAppStore((s) => s.refreshExtras);
+  const refreshGit = useAppStore((s) => s.refreshGit);
+  const pushToast = useAppStore((s) => s.pushToast);
+
+  const searchRef = useRef<HTMLInputElement | null>(null);
+  const [newTaskName, setNewTaskName] = useState("");
+  const [newTaskPrompt, setNewTaskPrompt] = useState("");
+  const [newTaskCron, setNewTaskCron] = useState("0 9 * * *");
+  const [newSnapName, setNewSnapName] = useState("");
+  const [newWorktreeBranch, setNewWorktreeBranch] = useState("");
+  const [newMemoryTitle, setNewMemoryTitle] = useState("");
+  const [newMemoryContent, setNewMemoryContent] = useState("");
+  const [copiedVersion, setCopiedVersion] = useState(false);
+
+  // `/` shortcut focuses settings search
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "/" && document.activeElement?.tagName !== "INPUT" && document.activeElement?.tagName !== "TEXTAREA") {
+        e.preventDefault();
+        searchRef.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const filteredNav = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return NAV_ITEMS;
+    return NAV_ITEMS.filter(
+      (i) => i.label.toLowerCase().includes(q) || i.keywords.toLowerCase().includes(q),
+    );
+  }, [search]);
+
+  if (!open || !settings) return null;
+
+  const patch = (updater: (cur: AppSettings) => AppSettings) => {
+    void saveSettings(updater(structuredClone(settings)));
+  };
+
+  const activeNavItem = NAV_ITEMS.find((i) => i.id === section) ?? NAV_ITEMS[0];
+  const activeProject = projects.find((p) => p.id === activeProjectId) ?? projects[0] ?? null;
+
+  const navCount = [
+    settings.general.navigationEntries.git,
+    settings.general.navigationEntries.connections,
+    settings.general.navigationEntries.usage,
+  ].filter(Boolean).length;
+
+  const renderGroup = (group: NavItem["group"], label?: string) => {
+    const items = filteredNav.filter((i) => i.group === group);
+    if (items.length === 0) return null;
+    return (
+      <div key={group ?? "top"} className={group === "Bottom" ? "mt-2 border-t border-white/[0.07] pt-2" : "mt-3 first:mt-0"}>
+        {label && (
+          <div className="mb-1 px-2.5 text-[11px] font-medium text-muted-foreground/75">{label}</div>
+        )}
+        <div className="space-y-0.5">
+          {items.map((item) => {
+            const Icon = item.icon;
+            const active = item.id === section;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setSection(item.id)}
+                className={`flex w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
+                  active
+                    ? "bg-white/[0.09] font-medium text-foreground"
+                    : "text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5 shrink-0 opacity-85" />
+                <span className="truncate">{item.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      onClick={close}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-[2px]"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-[min(86vh,820px)] w-[min(1080px,95vw)] overflow-hidden rounded-2xl border border-white/[0.1] bg-background shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+      >
+        {/* Left Navigation matching Screenshots 2 & 3 */}
+        <aside className="flex w-[228px] shrink-0 flex-col border-r border-white/[0.08] bg-sidebar">
+          <div className="p-2.5">
+            <div className="relative flex items-center">
+              <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-muted-foreground" />
+              <input
+                ref={searchRef}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search"
+                className="h-8 w-full rounded-lg bg-white/[0.04] pl-8 pr-7 text-[12.5px] text-foreground placeholder:text-muted-foreground/75 outline-none focus:bg-white/[0.07]"
+              />
+              <kbd className="pointer-events-none absolute right-2 rounded border border-white/[0.12] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                /
+              </kbd>
+            </div>
+          </div>
+
+          <nav className="min-h-0 flex-1 overflow-y-auto px-2 pb-3">
+            {renderGroup(undefined)}
+            {renderGroup("Agents", "Agents")}
+            {renderGroup("Code", "Code")}
+            {renderGroup("Connections", "Connections")}
+            {renderGroup("Bottom")}
+          </nav>
+
+          {/* Bottom-left KX3 Code icon badge */}
+          <div className="flex items-center gap-2.5 border-t border-white/[0.06] px-3 py-2.5">
+            <img
+              src="/kx3-icon.png"
+              alt="KX3 Code"
+              className="h-7 w-7 shrink-0 rounded-lg shadow"
+            />
+            <div className="min-w-0">
+              <div className="truncate text-[12px] font-semibold text-foreground">KX3 Code</div>
+              <div className="truncate text-[10px] text-muted-foreground">Tauri v2 · Rust Core</div>
+            </div>
+          </div>
+        </aside>
+
+        {/* Right Panel */}
+        <div className="flex min-w-0 flex-1 flex-col bg-background">
+          {/* Header matching Screenshots 2 & 3 */}
+          <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.07] px-7">
+            <div className="flex items-center gap-2 text-[13.5px]">
+              <span className="text-muted-foreground">Settings</span>
+              <span className="text-muted-foreground/50">/</span>
+              <span className="font-medium text-foreground">{activeNavItem.label}</span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={() => void restoreDefaultSettings()}
+                className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-[12px] text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Restore device defaults</span>
+              </button>
+              <button
+                type="button"
+                onClick={close}
+                aria-label="Close settings"
+                className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/[0.08] hover:text-foreground"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </header>
+
+          {/* Active Section Content */}
+          <div className="min-h-0 flex-1 overflow-y-auto px-7 py-6">
+            {section === "general" && (
+              <>
+                <SettingCard title="Notifications">
+                  <SettingRow
+                    title="Thread notifications"
+                    description="System alerts when a thread finishes, fails, or needs input or approval. Applies to this device while Agent KX3 is open."
+                  >
+                    <SelectBox
+                      value={settings.general.threadNotifications}
+                      onChange={(v) => patch((s) => { s.general.threadNotifications = v; return s; })}
+                      options={[
+                        { value: "off", label: "Off" },
+                        { value: "notifications", label: "Notifications" },
+                        { value: "sound", label: "Sound only" },
+                        { value: "notifications-and-sound", label: "Notifications & sound" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="Only when a thread needs you"
+                    description="Approvals, questions and failures. Finished turns stay quiet."
+                  >
+                    <Toggle
+                      checked={settings.general.onlyWhenThreadNeedsYou}
+                      onChange={(v) => patch((s) => { s.general.onlyWhenThreadNeedsYou = v; return s; })}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="In-app notifications"
+                    description="Show a toast when another thread finishes, fails, or needs input or approval while this app has focus."
+                  >
+                    <Toggle
+                      checked={settings.general.inAppNotifications}
+                      onChange={(v) => patch((s) => { s.general.inAppNotifications = v; return s; })}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="KX3 Connect join requests"
+                    description="Show a notification when a machine asks to join. Dismissing or rejecting a request silences new notifications for 24 hours."
+                  >
+                    <Toggle
+                      checked={settings.general.connectJoinRequests}
+                      onChange={(v) => patch((s) => { s.general.connectJoinRequests = v; return s; })}
+                    />
+                  </SettingRow>
+                </SettingCard>
+
+                <SettingCard title="Sidebar">
+                  <SettingRow
+                    title="Navigation entries"
+                    description="Choose which links appear in the sidebar footer. Settings always stays visible. Saved on this device."
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="rounded-lg border border-white/[0.1] bg-[#111114] px-2.5 py-1 text-[12px] text-foreground">
+                        {navCount} of 3 on
+                      </span>
+                      {(["git", "connections", "usage"] as const).map((k) => (
+                        <button
+                          key={k}
+                          type="button"
+                          onClick={() =>
+                            patch((s) => {
+                              s.general.navigationEntries[k] = !s.general.navigationEntries[k];
+                              return s;
+                            })
+                          }
+                          className={`rounded-md border px-2 py-1 text-[11px] capitalize ${
+                            settings.general.navigationEntries[k]
+                              ? "border-primary/60 bg-primary/15 text-foreground"
+                              : "border-border text-muted-foreground"
+                          }`}
+                        >
+                          {k}
+                        </button>
+                      ))}
+                    </div>
+                  </SettingRow>
+                  <SettingRow
+                    title="Project grouping"
+                    description="Combine matching repositories across environments."
+                  >
+                    <Toggle
+                      checked={settings.general.projectGrouping}
+                      onChange={(v) => patch((s) => { s.general.projectGrouping = v; return s; })}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="Project order"
+                    description="Order of projects in the sidebar project picker and command palette."
+                  >
+                    <SelectBox
+                      value={settings.general.projectOrder}
+                      onChange={(v) => patch((s) => { s.general.projectOrder = v; return s; })}
+                      options={[
+                        { value: "last_user_message", label: "Last user message" },
+                        { value: "created_at", label: "Created at" },
+                        { value: "manual", label: "Manual" },
+                        { value: "alphabetical", label: "Alphabetical" },
+                      ]}
+                    />
+                  </SettingRow>
+                </SettingCard>
+
+                <SettingCard title="Background Activity & Clock">
+                  <SettingRow
+                    title="Time format"
+                    description="Displayed timestamp format in sidebar thread cards and timelines."
+                  >
+                    <SelectBox
+                      value={settings.general.timeFormat ?? "relative"}
+                      onChange={(v) => patch((s) => { s.general.timeFormat = v; return s; })}
+                      options={[
+                        { value: "relative", label: "Relative (now, 5m, 2d)" },
+                        { value: "24h", label: "24-hour (17:20)" },
+                        { value: "12h", label: "12-hour (5:20 PM)" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="Background activity profile"
+                    description="Controls remote git fetch and provider health check frequency."
+                  >
+                    <SelectBox
+                      value={settings.general.backgroundActivityProfile}
+                      onChange={(v) => patch((s) => { s.general.backgroundActivityProfile = v; return s; })}
+                      options={[
+                        { value: "balanced", label: "Balanced" },
+                        { value: "performance", label: "Performance" },
+                        { value: "battery_saver", label: "Battery saver" },
+                      ]}
+                    />
+                  </SettingRow>
+                </SettingCard>
+              </>
+            )}
+
+            {section === "appearance" && (
+              <>
+                <SettingCard title="Theme">
+                  <SettingRow title="Appearance mode" description="Choose dark obsidian, light, or follow Windows system theme.">
+                    <SelectBox
+                      value={settings.appearance.appearanceMode}
+                      onChange={(v) => patch((s) => { s.appearance.appearanceMode = v; return s; })}
+                      options={[
+                        { value: "dark", label: "Dark" },
+                        { value: "light", label: "Light" },
+                        { value: "system", label: "System" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Color palette" description="Built-in OKLCH palettes ported from T3 Code Nightly.">
+                    <div className="flex flex-wrap justify-end gap-1.5">
+                      {(
+                        [
+                          { id: "dark", label: "Obsidian", swatch: "#000000" },
+                          { id: "t3-chat", label: "Plum", swatch: "#6b2152" },
+                          { id: "grove", label: "Grove", swatch: "#1f6b4b" },
+                          { id: "ocean", label: "Ocean", swatch: "#25578a" },
+                          { id: "ember", label: "Ember", swatch: "#8a4b25" },
+                          { id: "iris", label: "Iris", swatch: "#5e35b1" },
+                        ] as const
+                      ).map((t) => (
+                        <button
+                          key={t.id}
+                          type="button"
+                          onClick={() => patch((s) => { s.appearance.themeId = t.id; return s; })}
+                          className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px] ${
+                            settings.appearance.themeId === t.id
+                              ? "border-primary bg-primary/15 text-foreground"
+                              : "border-white/[0.1] bg-[#111114] text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          <span className="h-2.5 w-2.5 rounded-full border border-white/25" style={{ background: t.swatch }} />
+                          <span>{t.label}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </SettingRow>
+                  <SettingRow title="Nightly sidebar aurora glow" description="Subtle plum-violet atmospheric glow in the top-left sidebar header.">
+                    <Toggle
+                      checked={settings.appearance.showNightlyGlow}
+                      onChange={(v) => patch((s) => { s.appearance.showNightlyGlow = v; return s; })}
+                    />
+                  </SettingRow>
+                </SettingCard>
+
+                <SettingCard title="Typography">
+                  <SettingRow title="Interface font size" description="Base UI font scale in pixels (11–18px).">
+                    <input
+                      type="number"
+                      min={11}
+                      max={18}
+                      value={settings.appearance.fontSizePx}
+                      onChange={(e) => patch((s) => { s.appearance.fontSizePx = Number(e.target.value) || 13.5; return s; })}
+                      className="h-8 w-24 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-right font-mono text-[12.5px] text-foreground outline-none"
+                    />
+                  </SettingRow>
+                  <SettingRow title="Code font" description="Monospace family for code blocks and diffs.">
+                    <input
+                      value={settings.appearance.codeFont}
+                      onChange={(e) => patch((s) => { s.appearance.codeFont = e.target.value; return s; })}
+                      className="h-8 w-56 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                    />
+                  </SettingRow>
+                  <SettingRow title="Terminal font" description="Font family used by the embedded portable-pty xterm drawer.">
+                    <input
+                      value={settings.appearance.terminalFont}
+                      onChange={(e) => patch((s) => { s.appearance.terminalFont = e.target.value; return s; })}
+                      className="h-8 w-56 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                    />
+                  </SettingRow>
+                </SettingCard>
+              </>
+            )}
+
+            {section === "chat" && (
+              <>
+                <SettingCard title="Conversation & Streaming">
+                  <SettingRow title="Response display mode" description="Stream tokens live, show finished paragraphs, or wait for the full response.">
+                    <SelectBox
+                      value={settings.chat.streamMode}
+                      onChange={(v) => patch((s) => { s.chat.streamMode = v; return s; })}
+                      options={[
+                        { value: "live", label: "Stream live tokens" },
+                        { value: "paragraphs", label: "Show finished paragraphs" },
+                        { value: "wait_full", label: "Wait for the full response" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Show reasoning traces" description="Display model thinking/reasoning tokens in a collapsible panel.">
+                    <Toggle
+                      checked={settings.chat.showReasoning}
+                      onChange={(v) => patch((s) => { s.chat.showReasoning = v; return s; })}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Auto-expand reasoning" description="Expand thinking blocks automatically during generation.">
+                    <Toggle
+                      checked={settings.chat.autoExpandReasoning}
+                      onChange={(v) => patch((s) => { s.chat.autoExpandReasoning = v; return s; })}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Show token usage" description="Display input/output token counts under assistant turns.">
+                    <Toggle
+                      checked={settings.chat.showTokenUsage}
+                      onChange={(v) => patch((s) => { s.chat.showTokenUsage = v; return s; })}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Enter to send" description="Press Enter to send messages, Shift+Enter for a newline.">
+                    <Toggle
+                      checked={settings.chat.enterToSend}
+                      onChange={(v) => patch((s) => { s.chat.enterToSend = v; return s; })}
+                    />
+                  </SettingRow>
+                </SettingCard>
+
+                <SettingCard title="Agent KX3 Harness Defaults">
+                  <SettingRow title="Default harness mode" description="Mode applied to newly created threads.">
+                    <SelectBox
+                      value={settings.chat.defaultHarnessMode}
+                      onChange={(v) => patch((s) => { s.chat.defaultHarnessMode = v; return s; })}
+                      options={[
+                        { value: "build", label: "Build (Autonomous)" },
+                        { value: "chat", label: "Chat" },
+                        { value: "plan", label: "Plan (Read-only)" },
+                        { value: "ultra_codex", label: "Ultra Codex" },
+                        { value: "debug", label: "Auto-Debug" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Default permission mode" description="Controls tool execution approval policy for new threads.">
+                    <SelectBox
+                      value={settings.chat.defaultPermissionMode}
+                      onChange={(v) => patch((s) => { s.chat.defaultPermissionMode = v; return s; })}
+                      options={[
+                        { value: "full_access", label: "Full access" },
+                        { value: "accept_edits", label: "Accept edits" },
+                        { value: "ask", label: "Ask first" },
+                        { value: "plan", label: "Plan (read-only)" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Prompt profile" description="System prompt envelope style ported from Agent KX3.">
+                    <SelectBox
+                      value={settings.chat.promptProfile}
+                      onChange={(v) => patch((s) => { s.chat.promptProfile = v; return s; })}
+                      options={[
+                        { value: "standard", label: "Standard (Full KX3 Harness)" },
+                        { value: "direct_unrestricted", label: "Direct concise" },
+                        { value: "raw", label: "Raw minimal" },
+                      ]}
+                    />
+                  </SettingRow>
+                </SettingCard>
+              </>
+            )}
+
+            {section === "diffs" && (
+              <SettingCard title="Diffs & Pull Requests">
+                <SettingRow title="Diff layout" description="Choose unified stacked diff or side-by-side split view.">
+                  <SelectBox
+                    value={settings.diffs.layout}
+                    onChange={(v) => patch((s) => { s.diffs.layout = v; return s; })}
+                    options={[
+                      { value: "unified", label: "Stacked (Unified)" },
+                      { value: "split", label: "Split" },
+                    ]}
+                  />
+                </SettingRow>
+                <SettingRow title="Word wrap" description="Wrap long lines inside the diff viewer.">
+                  <Toggle checked={settings.diffs.wordWrap} onChange={(v) => patch((s) => { s.diffs.wordWrap = v; return s; })} />
+                </SettingRow>
+                <SettingRow title="Show line numbers" description="Display source line numbers in diff gutters.">
+                  <Toggle checked={settings.diffs.showLineNumbers} onChange={(v) => patch((s) => { s.diffs.showLineNumbers = v; return s; })} />
+                </SettingRow>
+                <SettingRow title="Open pull requests in Agent KX3" description="Inspect PR diffs inside the built-in Source Control workbench.">
+                  <Toggle checked={settings.diffs.openPullRequestsInApp} onChange={(v) => patch((s) => { s.diffs.openPullRequestsInApp = v; return s; })} />
+                </SettingRow>
+              </SettingCard>
+            )}
+
+            {section === "keybindings" && (
+              <SettingCard title="Keyboard Shortcuts">
+                {settings.keybindings.map((kb, idx) => (
+                  <SettingRow key={kb.id} title={kb.label} description={kb.category}>
+                    <input
+                      value={kb.keys}
+                      onChange={(e) =>
+                        patch((s) => {
+                          s.keybindings[idx].keys = e.target.value;
+                          return s;
+                        })
+                      }
+                      className="h-8 w-36 rounded-lg border border-white/[0.1] bg-[#111114] px-2.5 text-center font-mono text-[12px] text-foreground outline-none"
+                    />
+                  </SettingRow>
+                ))}
+              </SettingCard>
+            )}
+
+            {section === "voice" && (
+              <SettingCard title="Voice Input & Speech">
+                <SettingRow title="Enable voice input" description="Allow microphone dictation in the thread composer.">
+                  <Toggle checked={settings.voice.enabled} onChange={(v) => patch((s) => { s.voice.enabled = v; return s; })} />
+                </SettingRow>
+                <SettingRow title="Dictation language" description="BCP-47 locale tag (e.g. ru-RU, en-US).">
+                  <input
+                    value={settings.voice.language}
+                    onChange={(e) => patch((s) => { s.voice.language = e.target.value; return s; })}
+                    className="h-8 w-36 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                  />
+                </SettingRow>
+                <SettingRow title="Activation mode" description="How microphone push-to-talk activates.">
+                  <SelectBox
+                    value={settings.voice.activationMode}
+                    onChange={(v) => patch((s) => { s.voice.activationMode = v; return s; })}
+                    options={[
+                      { value: "toggle", label: "Direct toggle" },
+                      { value: "hold", label: "Hold" },
+                      { value: "double_press", label: "Double press" },
+                    ]}
+                  />
+                </SettingRow>
+                <SettingRow title="Prefer local Whisper" description="Use local transcription engine when installed.">
+                  <Toggle checked={settings.voice.useLocalWhisper} onChange={(v) => patch((s) => { s.voice.useLocalWhisper = v; return s; })} />
+                </SettingRow>
+              </SettingCard>
+            )}
+
+            {section === "snapshots" && (
+              <>
+                <SettingCard title="SnapShots Configuration">
+                  <SettingRow title="Enable SnapShots" description="Capture lightweight workspace checkpoints before major edits.">
+                    <Toggle checked={settings.snapshots.enabled} onChange={(v) => patch((s) => { s.snapshots.enabled = v; return s; })} />
+                  </SettingRow>
+                  <SettingRow title="Auto-snapshot before edits" description="Record file revisions automatically whenever the agent writes files.">
+                    <Toggle checked={settings.snapshots.autoBeforeEdits} onChange={(v) => patch((s) => { s.snapshots.autoBeforeEdits = v; return s; })} />
+                  </SettingRow>
+                  <SettingRow title="Capture new snapshot" description="Save a named snapshot of the active workspace state.">
+                    <div className="flex items-center gap-2">
+                      <input
+                        value={newSnapName}
+                        onChange={(e) => setNewSnapName(e.target.value)}
+                        placeholder="Snapshot label…"
+                        className="h-8 w-44 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12px] text-foreground outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const label = newSnapName.trim() || `Snapshot ${new Date().toLocaleTimeString()}`;
+                          await tauriBridge.extras.createSnapshot(activeProject?.id ?? null, activeThreadId, label);
+                          setNewSnapName("");
+                          await refreshExtras();
+                          pushToast("Snapshot saved", label, "success");
+                        }}
+                        className="h-8 rounded-lg bg-primary px-3 text-[12px] font-medium text-white"
+                      >
+                        Capture
+                      </button>
+                    </div>
+                  </SettingRow>
+                </SettingCard>
+
+                <SettingCard title={`Saved SnapShots (${snapshots.length})`}>
+                  {snapshots.length === 0 ? (
+                    <div className="px-4 py-4 text-[12px] text-muted-foreground">No snapshots captured yet.</div>
+                  ) : (
+                    snapshots.map((sn) => (
+                      <SettingRow
+                        key={sn.id}
+                        title={sn.name}
+                        description={`${sn.summary} · ${sn.fileCount} files · ${new Date(sn.createdAt).toLocaleString()}`}
+                      >
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await tauriBridge.extras.deleteSnapshot(sn.id);
+                            await refreshExtras();
+                          }}
+                          className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-red-500/15 hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </SettingRow>
+                    ))
+                  )}
+                </SettingCard>
+              </>
+            )}
+
+            {section === "providers" && (
+              <ProvidersSettingsPanel settings={settings} patch={patch} />
+            )}
+
+            {section === "threads" && (
+              <>
+                <SettingCard title="Thread Behavior">
+                  <SettingRow
+                    title="Thread title instructions"
+                    description="Appended to the prompt for new and regenerated thread titles."
+                  >
+                    <input
+                      value={settings.threads.titleInstructions}
+                      onChange={(e) => patch((s) => { s.threads.titleInstructions = e.target.value; return s; })}
+                      className="h-8 w-64 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12px] text-foreground outline-none"
+                    />
+                  </SettingRow>
+                  <SettingRow title="Default integrated shell" description="Shell spawned by portable-pty and agent run_command.">
+                    <SelectBox
+                      value={settings.threads.defaultShell}
+                      onChange={(v) => patch((s) => { s.threads.defaultShell = v; return s; })}
+                      options={[
+                        { value: "pwsh", label: "PowerShell 7 (pwsh)" },
+                        { value: "powershell", label: "Windows PowerShell" },
+                        { value: "cmd", label: "Command Prompt (cmd)" },
+                        { value: "bash", label: "Git Bash" },
+                        { value: "wsl", label: "WSL Linux" },
+                      ]}
+                    />
+                  </SettingRow>
+                </SettingCard>
+
+                {(() => {
+                  const prof = evaluateProfile(
+                    settings.profile?.totalRequests ?? 0,
+                    settings.profile?.totalXp ?? 0,
+                  );
+                  return (
+                    <SettingCard title="Dota Rank & XP Progression">
+                      <div className="p-4">
+                        <div className="flex flex-wrap items-center justify-between gap-4">
+                          <div className="flex items-center gap-3.5">
+                            <div
+                              className="flex h-14 w-14 items-center justify-center rounded-2xl border border-white/[0.1] bg-black/40"
+                              style={{ boxShadow: `0 0 28px ${prof.tier.accentHex}44` }}
+                            >
+                              <img src={prof.tier.iconUrl} alt={prof.tier.nameEn} className="h-11 w-11 object-contain" />
+                            </div>
+                            <div>
+                              <div className="flex items-center gap-2">
+                                <span className="text-[16px] font-semibold" style={{ color: prof.tier.secondaryHex }}>
+                                  Level {prof.level} · {prof.tier.nameEn} ({prof.tier.nameRu})
+                                </span>
+                              </div>
+                              <div className="mt-0.5 text-[12px] text-muted-foreground">
+                                {prof.totalRequests.toLocaleString()} requests · {prof.totalXp.toLocaleString()} XP (+500 XP per prompt)
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => void importLegacyKx3Settings()}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg border border-white/[0.12] bg-white/[0.05] px-3 text-[12px] font-medium text-foreground hover:bg-white/[0.1]"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                            <span>Import XP & History from Electron KX3</span>
+                          </button>
+                        </div>
+
+                        <div className="mt-4 h-2 w-full overflow-hidden rounded-full bg-white/[0.08]">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{
+                              width: `${Math.max(3, Math.round(prof.progressFraction * 100))}%`,
+                              background: `linear-gradient(90deg, ${prof.tier.accentHex}, ${prof.tier.secondaryHex})`,
+                            }}
+                          />
+                        </div>
+
+                        {/* All 6 Tiers Medal Bar */}
+                        <div className="mt-4 grid grid-cols-3 gap-2 sm:grid-cols-6">
+                          {DOTA_TIERS.map((t) => {
+                            const unlocked = prof.level >= t.minLevel;
+                            const isCurrent = prof.tier.id === t.id;
+                            return (
+                              <div
+                                key={t.id}
+                                className={`flex flex-col items-center rounded-xl border p-2 text-center transition-all ${
+                                  isCurrent
+                                    ? "border-primary bg-primary/10"
+                                    : unlocked
+                                      ? "border-white/[0.09] bg-white/[0.02]"
+                                      : "border-white/[0.05] opacity-40"
+                                }`}
+                              >
+                                <img src={t.iconUrl} alt={t.nameEn} className="h-8 w-8 object-contain" />
+                                <div className="mt-1 text-[11px] font-medium" style={{ color: t.secondaryHex }}>
+                                  {t.nameEn}
+                                </div>
+                                <div className="font-mono text-[9.5px] text-muted-foreground">
+                                  Lvl {t.minLevel}{t.maxLevel > t.minLevel ? `–${t.maxLevel}` : ""}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    </SettingCard>
+                  );
+                })()}
+
+                <SettingCard title="Hero Agents (Invoker KX3 Roster)">
+                  {settings.agents.map((ag) => (
+                    <SettingRow key={ag.id} title={ag.name} description={ag.role}>
+                      <div className="flex items-center gap-3">
+                        {ag.avatar && (
+                          <img
+                            src={ag.avatar}
+                            alt={ag.name}
+                            className="h-8 w-8 rounded-lg border border-white/[0.12] object-cover"
+                          />
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => patch((s) => { s.activeAgentId = ag.id; return s; })}
+                          className={`rounded-lg px-3 py-1 text-[12px] ${
+                            settings.activeAgentId === ag.id
+                              ? "bg-primary text-white"
+                              : "border border-border text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {settings.activeAgentId === ag.id ? "Active" : "Select"}
+                        </button>
+                      </div>
+                    </SettingRow>
+                  ))}
+                </SettingCard>
+              </>
+            )}
+
+            {section === "browser" && (
+              <SettingCard title="Browser Preview & Automation">
+                <SettingRow title="Enable built-in preview settings" description="Configure viewport defaults for agent web inspection.">
+                  <Toggle checked={settings.browser.enabled} onChange={(v) => patch((s) => { s.browser.enabled = v; return s; })} />
+                </SettingRow>
+                <SettingRow title="Browser viewport" description="Default emulation size when inspecting web layouts.">
+                  <SelectBox
+                    value={settings.browser.viewport}
+                    onChange={(v) => patch((s) => { s.browser.viewport = v; return s; })}
+                    options={[
+                      { value: "desktop", label: "Desktop (1440×900)" },
+                      { value: "tablet", label: "Tablet (820×1180)" },
+                      { value: "mobile", label: "Mobile (390×844)" },
+                    ]}
+                  />
+                </SettingRow>
+                <SettingRow title="Open links in" description="Where external documentation links open.">
+                  <SelectBox
+                    value={settings.browser.openLinksIn}
+                    onChange={(v) => patch((s) => { s.browser.openLinksIn = v; return s; })}
+                    options={[
+                      { value: "system", label: "System default browser" },
+                      { value: "app", label: "In-app preview" },
+                    ]}
+                  />
+                </SettingRow>
+                <SettingRow title="Search engine" description="Default search backend for web queries.">
+                  <SelectBox
+                    value={settings.browser.searchEngine}
+                    onChange={(v) => patch((s) => { s.browser.searchEngine = v; return s; })}
+                    options={[
+                      { value: "duckduckgo", label: "DuckDuckGo" },
+                      { value: "google", label: "Google" },
+                      { value: "searxng", label: "SearXNG" },
+                    ]}
+                  />
+                </SettingRow>
+              </SettingCard>
+            )}
+
+            {section === "devices" && (
+              <SettingCard title="Device Identity & Pairing">
+                <SettingRow title="Device name" description="Label identifying this workstation across remote sessions.">
+                  <input
+                    value={settings.devices.deviceName}
+                    onChange={(e) => patch((s) => { s.devices.deviceName = e.target.value; return s; })}
+                    className="h-8 w-52 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12.5px] text-foreground outline-none"
+                  />
+                </SettingRow>
+                <SettingRow title="Allow remote/mobile companion connections" description="Accept pairing requests from companion devices.">
+                  <Toggle
+                    checked={settings.devices.allowMobileConnect}
+                    onChange={(v) => patch((s) => { s.devices.allowMobileConnect = v; return s; })}
+                  />
+                </SettingRow>
+              </SettingCard>
+            )}
+
+            {section === "scheduled-tasks" && (
+              <>
+                <SettingCard title="Create Scheduled Agent Task">
+                  <div className="space-y-2.5 p-4">
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <input
+                        value={newTaskName}
+                        onChange={(e) => setNewTaskName(e.target.value)}
+                        placeholder="Task name (e.g. Nightly repo audit)"
+                        className="h-8 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12.5px] text-foreground outline-none"
+                      />
+                      <input
+                        value={newTaskCron}
+                        onChange={(e) => setNewTaskCron(e.target.value)}
+                        placeholder="Cron expression (0 9 * * *)"
+                        className="h-8 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                      />
+                    </div>
+                    <textarea
+                      value={newTaskPrompt}
+                      onChange={(e) => setNewTaskPrompt(e.target.value)}
+                      placeholder="Prompt to execute autonomously…"
+                      rows={2}
+                      className="w-full rounded-lg border border-white/[0.11] bg-[#111114] p-2.5 text-[12.5px] text-foreground outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (!newTaskName.trim() || !newTaskPrompt.trim()) return;
+                        await tauriBridge.extras.upsertScheduledTask({
+                          name: newTaskName.trim(),
+                          prompt: newTaskPrompt.trim(),
+                          cron: newTaskCron.trim() || "0 9 * * *",
+                          projectId: activeProject?.id ?? null,
+                          enabled: true,
+                        });
+                        setNewTaskName("");
+                        setNewTaskPrompt("");
+                        await refreshExtras();
+                        pushToast("Scheduled task saved", newTaskName, "success");
+                      }}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-medium text-white"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      Add task
+                    </button>
+                  </div>
+                </SettingCard>
+
+                <SettingCard title={`Scheduled Tasks (${scheduledTasks.length})`}>
+                  {scheduledTasks.length === 0 ? (
+                    <div className="px-4 py-4 text-[12px] text-muted-foreground">No scheduled tasks configured.</div>
+                  ) : (
+                    scheduledTasks.map((task) => (
+                      <SettingRow
+                        key={task.id}
+                        title={task.name}
+                        description={`${task.cron} · ${task.prompt.slice(0, 80)}`}
+                      >
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const tid = await tauriBridge.extras.runScheduledTaskNow(task.id);
+                              pushToast("Task triggered", `Running in thread ${tid.slice(0, 8)}`, "success");
+                              close();
+                            }}
+                            title="Run now"
+                            className="rounded-lg border border-border p-1.5 text-foreground hover:bg-white/[0.08]"
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              await tauriBridge.extras.deleteScheduledTask(task.id);
+                              await refreshExtras();
+                            }}
+                            className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-red-500/15 hover:text-red-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </SettingRow>
+                    ))
+                  )}
+                </SettingCard>
+              </>
+            )}
+
+            {section === "projects" && (
+              <SettingCard title={`Workspaces & Projects (${projects.length})`}>
+                <SettingRow title="Add local workspace" description="Register a folder so agents can read, edit, diff, and run commands inside it.">
+                  <button
+                    type="button"
+                    onClick={() => void pickAndAddProject()}
+                    className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-medium text-white"
+                  >
+                    <FolderPlus className="h-3.5 w-3.5" />
+                    Choose folder…
+                  </button>
+                </SettingRow>
+                {projects.map((p) => (
+                  <SettingRow
+                    key={p.id}
+                    title={p.name}
+                    description={`${p.path}${p.gitBranch ? ` · branch: ${p.gitBranch}` : ""}`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void removeProject(p.id)}
+                      className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-red-500/15 hover:text-red-400"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </SettingRow>
+                ))}
+              </SettingCard>
+            )}
+
+            {section === "source-control" && (
+              <SettingCard title="Source Control & Issues">
+                <SettingRow title="Default Git remote" description="Remote used for branch tracking and pushes.">
+                  <input
+                    value={settings.sourceControl.defaultRemote}
+                    onChange={(e) => patch((s) => { s.sourceControl.defaultRemote = e.target.value; return s; })}
+                    className="h-8 w-40 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                  />
+                </SettingRow>
+                <SettingRow title="Auto-pull on workspace open" description="Run fast-forward git pull when switching projects.">
+                  <Toggle
+                    checked={settings.sourceControl.autoPullOnOpen}
+                    onChange={(v) => patch((s) => { s.sourceControl.autoPullOnOpen = v; return s; })}
+                  />
+                </SettingRow>
+                <SettingRow title="GitHub Personal Access Token" description="Used for PR/issue metadata and private repo operations.">
+                  <input
+                    type="password"
+                    value={settings.sourceControl.githubToken}
+                    placeholder="ghp_..."
+                    onChange={(e) => patch((s) => { s.sourceControl.githubToken = e.target.value; return s; })}
+                    className="h-8 w-56 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                  />
+                </SettingRow>
+              </SettingCard>
+            )}
+
+            {section === "worktrees" && (
+              <>
+                <SettingCard title="Worktree Settings">
+                  <SettingRow title="Default thread environment mode" description="Run agents directly in the project or isolate each thread in a Git worktree.">
+                    <SelectBox
+                      value={settings.worktrees.defaultEnvMode}
+                      onChange={(v) => patch((s) => { s.worktrees.defaultEnvMode = v; return s; })}
+                      options={[
+                        { value: "local", label: "Local workspace" },
+                        { value: "worktree", label: "Isolated Git worktree" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow title="Worktree base directory" description="Leave empty to create sibling worktrees beside the repo.">
+                    <input
+                      value={settings.worktrees.directory}
+                      placeholder="Default"
+                      onChange={(e) => patch((s) => { s.worktrees.directory = e.target.value; return s; })}
+                      className="h-8 w-56 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                    />
+                  </SettingRow>
+                  {activeProject && (
+                    <SettingRow title="Create worktree" description={`New branch worktree for ${activeProject.name}.`}>
+                      <div className="flex items-center gap-2">
+                        <input
+                          value={newWorktreeBranch}
+                          onChange={(e) => setNewWorktreeBranch(e.target.value)}
+                          placeholder="feat/my-branch"
+                          className="h-8 w-44 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[12px] text-foreground outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            if (!newWorktreeBranch.trim()) return;
+                            try {
+                              const out = await tauriBridge.git.createWorktree(
+                                activeProject.path,
+                                newWorktreeBranch.trim(),
+                                settings.worktrees.directory || null,
+                              );
+                              setNewWorktreeBranch("");
+                              await refreshGit();
+                              pushToast("Worktree created", out, "success");
+                            } catch (e) {
+                              pushToast("Worktree error", String(e), "error");
+                            }
+                          }}
+                          className="h-8 rounded-lg bg-primary px-3 text-[12px] font-medium text-white"
+                        >
+                          Create
+                        </button>
+                      </div>
+                    </SettingRow>
+                  )}
+                </SettingCard>
+
+                <SettingCard title={`Active Git Worktrees (${gitSummary?.worktrees.length ?? 0})`}>
+                  {!gitSummary?.worktrees.length ? (
+                    <div className="px-4 py-4 text-[12px] text-muted-foreground">No worktrees detected for the current workspace.</div>
+                  ) : (
+                    gitSummary.worktrees.map((wt) => (
+                      <SettingRow key={wt.path} title={wt.branch || "(detached)"} description={wt.path}>
+                        {wt.isMain ? (
+                          <span className="rounded bg-white/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground">Main</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!activeProject) return;
+                              await tauriBridge.git.removeWorktree(activeProject.path, wt.path);
+                              await refreshGit();
+                            }}
+                            className="rounded-lg border border-border px-2.5 py-1 text-[11.5px] text-red-400 hover:bg-red-500/15"
+                          >
+                            Remove
+                          </button>
+                        )}
+                      </SettingRow>
+                    ))
+                  )}
+                </SettingCard>
+              </>
+            )}
+
+            {section === "environments" && (
+              <SettingCard title="Execution Environments">
+                {settings.environments.map((env, idx) => (
+                  <SettingRow key={env.id} title={env.name} description={`${env.kind.toUpperCase()} · ${env.endpoint}`}>
+                    <Toggle
+                      checked={env.enabled}
+                      onChange={(v) =>
+                        patch((s) => {
+                          s.environments[idx].enabled = v;
+                          return s;
+                        })
+                      }
+                    />
+                  </SettingRow>
+                ))}
+              </SettingCard>
+            )}
+
+            {section === "sharing" && (
+              <SettingCard title="Sharing, Access & KX3 Cloud Gateway (All Environments in Scope)">
+                <SettingRow
+                  title="Enable all environments in scope"
+                  description="Release 6733 parity: toggle Sharing & execution access across every configured environment at once."
+                >
+                  <Toggle
+                    checked={settings.environments.every((e) => e.enabled)}
+                    onChange={(v) =>
+                      patch((s) => {
+                        s.environments = s.environments.map((e) => ({ ...e, enabled: v }));
+                        return s;
+                      })
+                    }
+                  />
+                </SettingRow>
+                <SettingRow title="Server exposure mode" description="Controls local binding scope for companion clients.">
+                  <SelectBox
+                    value={settings.sharing.exposureMode}
+                    onChange={(v) => patch((s) => { s.sharing.exposureMode = v; return s; })}
+                    options={[
+                      { value: "loopback", label: "Localhost only (127.0.0.1)" },
+                      { value: "lan", label: "Local network (LAN)" },
+                      { value: "tailscale", label: "Tailscale Serve" },
+                    ]}
+                  />
+                </SettingRow>
+                <SettingRow title="KX3 Cloud Gateway URL" description="Cloudflare Workers gateway from e:\\agentkx3\\backend.">
+                  <input
+                    value={settings.sharing.gatewayUrl}
+                    onChange={(e) => patch((s) => { s.sharing.gatewayUrl = e.target.value; return s; })}
+                    className="h-8 w-64 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[11.5px] text-foreground outline-none"
+                  />
+                </SettingRow>
+                <SettingRow title="HTTP/SOCKS Proxy URL" description="Optional outbound proxy for LLM requests (e.g. socks5://127.0.0.1:10808).">
+                  <input
+                    value={settings.sharing.proxyUrl}
+                    placeholder="Direct connection"
+                    onChange={(e) => patch((s) => { s.sharing.proxyUrl = e.target.value; return s; })}
+                    className="h-8 w-64 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 font-mono text-[11.5px] text-foreground outline-none"
+                  />
+                </SettingRow>
+                <SettingRow title="DNS-over-HTTPS (DoH)" description="Prefer encrypted DNS resolution when supported.">
+                  <Toggle
+                    checked={settings.sharing.dohEnabled}
+                    onChange={(v) => patch((s) => { s.sharing.dohEnabled = v; return s; })}
+                  />
+                </SettingRow>
+              </SettingCard>
+            )}
+
+            {section === "maintenance" && (
+              <>
+                <SettingCard title="Storage & SQLite Maintenance">
+                  <SettingRow
+                    title="Full migration from Electron InvokerKX3"
+                    description="Imports custom providers, workspaces, chat history, memories, and your Dota Tier XP from %APPDATA%\\invokerkx3-desktop."
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void importLegacyKx3Settings()}
+                      className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[12px] font-medium text-white hover:opacity-90"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Import Everything
+                    </button>
+                  </SettingRow>
+                  <SettingRow
+                    title="SQLite database"
+                    description={
+                      diagnostics
+                        ? `${diagnostics.dbPath} (${(diagnostics.dbSizeBytes / 1024).toFixed(1)} KB)`
+                        : "Loading database status…"
+                    }
+                  >
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const res = await tauriBridge.extras.vacuumDb();
+                        await refreshExtras();
+                        pushToast("Database compacted", `Current size: ${(res.dbSizeBytes / 1024).toFixed(1)} KB`, "success");
+                      }}
+                      className="h-8 rounded-lg border border-white/[0.12] bg-[#111114] px-3 text-[12px] text-foreground hover:bg-white/[0.08]"
+                    >
+                      Vacuum DB
+                    </button>
+                  </SettingRow>
+                </SettingCard>
+
+                <SettingCard title={`Agent Memories (${memories.length})`}>
+                  <div className="space-y-2 p-4">
+                    <div className="flex gap-2">
+                      <input
+                        value={newMemoryTitle}
+                        onChange={(e) => setNewMemoryTitle(e.target.value)}
+                        placeholder="Memory title…"
+                        className="h-8 w-44 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12px] text-foreground outline-none"
+                      />
+                      <input
+                        value={newMemoryContent}
+                        onChange={(e) => setNewMemoryContent(e.target.value)}
+                        placeholder="Fact or instruction persisted across all threads…"
+                        className="h-8 flex-1 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12px] text-foreground outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!newMemoryTitle.trim() || !newMemoryContent.trim()) return;
+                          await tauriBridge.extras.saveMemory("instant", newMemoryTitle.trim(), newMemoryContent.trim());
+                          setNewMemoryTitle("");
+                          setNewMemoryContent("");
+                          await refreshExtras();
+                        }}
+                        className="h-8 rounded-lg bg-primary px-3 text-[12px] font-medium text-white"
+                      >
+                        Save
+                      </button>
+                    </div>
+                  </div>
+                  {memories.map((m) => (
+                    <SettingRow key={m.id} title={m.title} description={m.content}>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await tauriBridge.extras.deleteMemory(m.id);
+                          await refreshExtras();
+                        }}
+                        className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-red-500/15 hover:text-red-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </SettingRow>
+                  ))}
+                </SettingCard>
+              </>
+            )}
+
+            {section === "labs" && (
+              <SettingCard title="Experimental Harness Features">
+                <SettingRow title="Self-healing LLM wire" description="Automatically strip rejected stream_options / reasoning_effort parameters and persist quirks per model in SQLite.">
+                  <Toggle checked={settings.labs.selfHealingWire} onChange={(v) => patch((s) => { s.labs.selfHealingWire = v; return s; })} />
+                </SettingRow>
+                <SettingRow title="XML tool bridge fallback" description="Fallback to XML-framed tool calls for local models without native function calling.">
+                  <Toggle checked={settings.labs.xmlToolBridge} onChange={(v) => patch((s) => { s.labs.xmlToolBridge = v; return s; })} />
+                </SettingRow>
+                <SettingRow title="Parallel subagent fan-out" description="Enable multi-task decomposition across concurrent Rust worker loops.">
+                  <Toggle checked={settings.labs.parallelSubagents} onChange={(v) => patch((s) => { s.labs.parallelSubagents = v; return s; })} />
+                </SettingRow>
+              </SettingCard>
+            )}
+
+            {section === "about" && (
+              <SettingCard title="About KX3 Code">
+                <SettingRow title="Version" description="Native Tauri v2 + Rust Harness (1:1 T3 Code Nightly UI + Direct Claude & Codex CLI)">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard.writeText(`KX3 Code v${diagnostics?.appVersion ?? "1.0.0"} (Tauri v2 + Rust)`);
+                      setCopiedVersion(true);
+                      setTimeout(() => setCopiedVersion(false), 1500);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111114] px-3 py-1 font-mono text-[12px] text-foreground hover:bg-white/[0.08]"
+                  >
+                    {copiedVersion ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : null}
+                    <span>v{diagnostics?.appVersion ?? "1.0.0"}</span>
+                  </button>
+                </SettingRow>
+                {diagnostics && (
+                  <>
+                    <SettingRow title="Host platform" description={`${diagnostics.os} (${diagnostics.arch}) · ${diagnostics.cpuCount} CPU threads · ${diagnostics.usedMemoryMb} / ${diagnostics.totalMemoryMb} MB RAM`}>
+                      <span className="font-mono text-[11.5px] text-muted-foreground">Native Rust</span>
+                    </SettingRow>
+                    <SettingRow title="Detected toolchain" description={`Git: ${diagnostics.gitVersion ?? "n/a"} · Rust: ${diagnostics.rustVersion ?? "n/a"} · Node: ${diagnostics.nodeVersion ?? "n/a"}`}>
+                      <span className="font-mono text-[11.5px] text-emerald-400">
+                        {diagnostics.pwshAvailable ? "pwsh ready" : "powershell"}
+                      </span>
+                    </SettingRow>
+                  </>
+                )}
+              </SettingCard>
+            )}
+
+            {section === "archive" && (
+              <SettingCard title={`Archived Threads (${archivedThreads.length})`}>
+                {archivedThreads.length > 0 && (
+                  <SettingRow title="Purge archived threads" description="Permanently delete all archived threads and their messages.">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const n = await tauriBridge.extras.clearArchived();
+                        pushToast("Archive cleared", `Deleted ${n} archived thread(s).`, "success");
+                        window.location.reload();
+                      }}
+                      className="rounded-lg border border-red-500/40 bg-red-500/10 px-3 py-1 text-[12px] text-red-300 hover:bg-red-500/20"
+                    >
+                      Clear archive
+                    </button>
+                  </SettingRow>
+                )}
+                {archivedThreads.length === 0 ? (
+                  <div className="px-4 py-4 text-[12px] text-muted-foreground">No archived threads.</div>
+                ) : (
+                  archivedThreads.map((t) => (
+                    <SettingRow
+                      key={t.id}
+                      title={t.title}
+                      description={`Archived ${t.archivedAt ? new Date(t.archivedAt).toLocaleString() : ""}`}
+                    >
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void updateThread(t.id, { archived: false })}
+                          className="rounded-lg border border-border px-2.5 py-1 text-[11.5px] text-foreground hover:bg-white/[0.08]"
+                        >
+                          Restore
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void deleteThread(t.id)}
+                          className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-red-500/15 hover:text-red-400"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </SettingRow>
+                  ))
+                )}
+              </SettingCard>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

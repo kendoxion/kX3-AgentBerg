@@ -1,0 +1,652 @@
+use serde::{Deserialize, Serialize};
+use std::path::PathBuf;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HeaderEntry {
+    pub name: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProviderProfile {
+    pub id: String,
+    pub name: String,
+    pub format: String,
+    pub base_url: String,
+    pub api_key: String,
+    pub enabled: bool,
+    pub default_model: String,
+    #[serde(default)]
+    pub extra_headers: Vec<HeaderEntry>,
+    #[serde(default)]
+    pub binary_path: String,
+    #[serde(default)]
+    pub home_path: String,
+    #[serde(default)]
+    pub launch_args: Vec<String>,
+    #[serde(default = "default_true")]
+    pub usage_access: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewThreadsSettings {
+    pub model: Option<String>,
+    pub fallback_model: Option<String>,
+    pub permissions: String,
+    pub workspace: String, // "current_checkout" | "new_worktree"
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentPreset {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub system_prompt: String,
+    pub tint: String,
+    #[serde(default)]
+    pub avatar: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProfileProgress {
+    pub total_requests: u64,
+    pub total_xp: u64,
+}
+
+impl Default for ProfileProgress {
+    fn default() -> Self {
+        Self {
+            total_requests: 0,
+            total_xp: 0,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct KeybindingEntry {
+    pub id: String,
+    pub label: String,
+    pub keys: String,
+    pub category: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EnvironmentProfile {
+    pub id: String,
+    pub name: String,
+    pub kind: String,
+    pub endpoint: String,
+    pub enabled: bool,
+    pub status: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NavigationEntries {
+    pub git: bool,
+    pub connections: bool,
+    pub usage: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectScript {
+    pub id: String,
+    pub project_id: Option<String>,
+    pub name: String,
+    pub command: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GeneralSettings {
+    pub thread_notifications: String,
+    pub only_when_thread_needs_you: bool,
+    pub in_app_notifications: bool,
+    pub connect_join_requests: bool,
+    pub navigation_entries: NavigationEntries,
+    pub project_grouping: bool,
+    pub project_order: String,
+    pub background_activity_profile: String,
+    pub git_fetch_interval_sec: u32,
+    #[serde(default = "default_time_format")]
+    pub time_format: String,
+}
+
+fn default_time_format() -> String {
+    "relative".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppearanceSettings {
+    pub theme_id: String,
+    pub appearance_mode: String,
+    pub interface_font: String,
+    pub code_font: String,
+    pub terminal_font: String,
+    pub font_size_px: f32,
+    pub font_smoothing: bool,
+    pub show_nightly_glow: bool,
+    #[serde(default = "default_landing_3d")]
+    pub landing_3d_preset: String,
+}
+
+fn default_landing_3d() -> String {
+    "astra_core".to_string()
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatSettings {
+    pub stream_mode: String,
+    pub show_reasoning: bool,
+    pub auto_expand_reasoning: bool,
+    pub show_token_usage: bool,
+    pub enter_to_send: bool,
+    pub auto_title: bool,
+    pub auto_compact_threshold: u32,
+    pub prompt_profile: String,
+    pub default_harness_mode: String,
+    pub default_permission_mode: String,
+    pub default_reasoning_effort: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiffsSettings {
+    pub layout: String,
+    pub word_wrap: bool,
+    pub show_line_numbers: bool,
+    pub open_pull_requests_in_app: bool,
+    pub auto_stage_edits: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceSettings {
+    pub enabled: bool,
+    pub language: String,
+    pub activation_mode: String,
+    pub use_local_whisper: bool,
+    pub speak_replies: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SnapshotsSettings {
+    pub enabled: bool,
+    pub auto_before_edits: bool,
+    pub shortcut: String,
+    pub retention_days: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadsSettings {
+    pub title_instructions: String,
+    pub auto_settle_after_hours: u32,
+    pub default_shell: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BrowserSettings {
+    pub enabled: bool,
+    pub viewport: String,
+    pub zoom_percent: u32,
+    pub open_links_in: String,
+    pub search_engine: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrustedDevice {
+    pub id: String,
+    pub name: String,
+    pub trusted_since: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DevicesSettings {
+    pub device_name: String,
+    pub allow_mobile_connect: bool,
+    #[serde(default)]
+    pub trusted_devices: Vec<TrustedDevice>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SourceControlSettings {
+    pub default_remote: String,
+    pub auto_pull_on_open: bool,
+    pub sign_commits: bool,
+    pub github_token: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WorktreesSettings {
+    pub directory: String,
+    pub auto_cleanup_days: u32,
+    pub default_env_mode: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SharingSettings {
+    pub exposure_mode: String,
+    pub relay_enabled: bool,
+    pub gateway_url: String,
+    pub gateway_access_token: String,
+    pub proxy_url: String,
+    pub doh_enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabsSettings {
+    pub parallel_subagents: bool,
+    pub xml_tool_bridge: bool,
+    pub self_healing_wire: bool,
+    pub experimental_diff_worker: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AppSettings {
+    pub general: GeneralSettings,
+    pub appearance: AppearanceSettings,
+    pub chat: ChatSettings,
+    pub diffs: DiffsSettings,
+    pub keybindings: Vec<KeybindingEntry>,
+    pub voice: VoiceSettings,
+    pub snapshots: SnapshotsSettings,
+    pub providers: Vec<ProviderProfile>,
+    #[serde(default = "default_new_threads")]
+    pub new_threads: NewThreadsSettings,
+    pub active_provider_id: Option<String>,
+    pub active_model_id: Option<String>,
+    pub agents: Vec<AgentPreset>,
+    pub active_agent_id: String,
+    pub threads: ThreadsSettings,
+    pub browser: BrowserSettings,
+    pub devices: DevicesSettings,
+    pub source_control: SourceControlSettings,
+    pub worktrees: WorktreesSettings,
+    pub environments: Vec<EnvironmentProfile>,
+    pub sharing: SharingSettings,
+    pub labs: LabsSettings,
+    #[serde(default)]
+    pub profile: ProfileProgress,
+    #[serde(default)]
+    pub project_scripts: Vec<ProjectScript>,
+}
+
+fn default_new_threads() -> NewThreadsSettings {
+    NewThreadsSettings {
+        model: None,
+        fallback_model: None,
+        permissions: "full_access".to_string(),
+        workspace: "current_checkout".to_string(),
+    }
+}
+
+impl Default for AppSettings {
+    fn default() -> Self {
+        let host = std::env::var("COMPUTERNAME")
+            .or_else(|_| std::env::var("HOSTNAME"))
+            .unwrap_or_else(|_| "AgentKX3-Workstation".to_string());
+
+        Self {
+            general: GeneralSettings {
+                thread_notifications: "off".to_string(),
+                only_when_thread_needs_you: false,
+                in_app_notifications: true,
+                connect_join_requests: true,
+                navigation_entries: NavigationEntries {
+                    git: true,
+                    connections: true,
+                    usage: true,
+                },
+                project_grouping: true,
+                project_order: "last_user_message".to_string(),
+                background_activity_profile: "balanced".to_string(),
+                git_fetch_interval_sec: 120,
+                time_format: "relative".to_string(),
+            },
+            appearance: AppearanceSettings {
+                theme_id: "t3-chat".to_string(),
+                appearance_mode: "dark".to_string(),
+                interface_font: "Inter, Segoe UI, system-ui, sans-serif".to_string(),
+                code_font: "JetBrains Mono, Cascadia Code, Consolas, monospace".to_string(),
+                terminal_font: "JetBrains Mono, Cascadia Code, Consolas, monospace".to_string(),
+                font_size_px: 13.5,
+                font_smoothing: true,
+                show_nightly_glow: true,
+                landing_3d_preset: "off".to_string(),
+            },
+            chat: ChatSettings {
+                stream_mode: "live".to_string(),
+                show_reasoning: true,
+                auto_expand_reasoning: false,
+                show_token_usage: true,
+                enter_to_send: true,
+                auto_title: true,
+                auto_compact_threshold: 100_000,
+                prompt_profile: "standard".to_string(),
+                default_harness_mode: "build".to_string(),
+                default_permission_mode: "full_access".to_string(),
+                default_reasoning_effort: "medium".to_string(),
+            },
+            diffs: DiffsSettings {
+                layout: "unified".to_string(),
+                word_wrap: false,
+                show_line_numbers: true,
+                open_pull_requests_in_app: true,
+                auto_stage_edits: false,
+            },
+            keybindings: vec![
+                KeybindingEntry { id: "new-thread".into(), label: "New thread".into(), keys: "Ctrl+N".into(), category: "Navigation".into() },
+                KeybindingEntry { id: "toggle-sidebar".into(), label: "Toggle sidebar".into(), keys: "Ctrl+B".into(), category: "Navigation".into() },
+                KeybindingEntry { id: "open-settings".into(), label: "Open settings".into(), keys: "Ctrl+,".into(), category: "General".into() },
+                KeybindingEntry { id: "toggle-terminal".into(), label: "Toggle terminal drawer".into(), keys: "Ctrl+`".into(), category: "Workbench".into() },
+                KeybindingEntry { id: "toggle-diff".into(), label: "Toggle source control & diff".into(), keys: "Ctrl+Shift+G".into(), category: "Workbench".into() },
+                KeybindingEntry { id: "toggle-files".into(), label: "Toggle workspace files".into(), keys: "Ctrl+Shift+E".into(), category: "Workbench".into() },
+            ],
+            voice: VoiceSettings {
+                enabled: true,
+                language: "ru-RU".to_string(),
+                activation_mode: "toggle".to_string(),
+                use_local_whisper: true,
+                speak_replies: "never".to_string(),
+            },
+            snapshots: SnapshotsSettings {
+                enabled: true,
+                auto_before_edits: true,
+                shortcut: "Ctrl+Shift+S".to_string(),
+                retention_days: 30,
+            },
+            providers: vec![
+                ProviderProfile {
+                    id: "codex-cli".into(),
+                    name: "Codex".into(),
+                    format: "CODEX_CLI".into(),
+                    base_url: String::new(),
+                    api_key: String::new(),
+                    enabled: true,
+                    default_model: "gpt-6.3-astra".into(),
+                    extra_headers: vec![],
+                    binary_path: "codex".into(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "claude-cli".into(),
+                    name: "Claude".into(),
+                    format: "CLAUDE_CLI".into(),
+                    base_url: String::new(),
+                    api_key: String::new(),
+                    enabled: true,
+                    default_model: "claude-opus-5-5".into(),
+                    extra_headers: vec![],
+                    binary_path: "claude".into(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "openai-default".into(),
+                    name: "OpenAI API".into(),
+                    format: "OPENAI".into(),
+                    base_url: "https://api.openai.com/v1".into(),
+                    api_key: String::new(),
+                    enabled: false,
+                    default_model: "gpt-6.3-astra".into(),
+                    extra_headers: vec![],
+                    binary_path: String::new(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "anthropic-default".into(),
+                    name: "Anthropic API".into(),
+                    format: "ANTHROPIC".into(),
+                    base_url: "https://api.anthropic.com/v1".into(),
+                    api_key: String::new(),
+                    enabled: false,
+                    default_model: "claude-opus-5-5".into(),
+                    extra_headers: vec![],
+                    binary_path: String::new(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "gemini-default".into(),
+                    name: "Google Gemini".into(),
+                    format: "GEMINI".into(),
+                    base_url: "https://generativelanguage.googleapis.com/v1beta".into(),
+                    api_key: String::new(),
+                    enabled: false,
+                    default_model: "gemini-4-carbon".into(),
+                    extra_headers: vec![],
+                    binary_path: String::new(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "deepseek-default".into(),
+                    name: "DeepSeek".into(),
+                    format: "DEEPSEEK".into(),
+                    base_url: "https://api.deepseek.com/v1".into(),
+                    api_key: String::new(),
+                    enabled: false,
+                    default_model: "deepseek-v4-pro".into(),
+                    extra_headers: vec![],
+                    binary_path: String::new(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "openrouter-default".into(),
+                    name: "OpenRouter".into(),
+                    format: "OPENAI".into(),
+                    base_url: "https://openrouter.ai/api/v1".into(),
+                    api_key: String::new(),
+                    enabled: false,
+                    default_model: "anthropic/claude-opus-5-5".into(),
+                    extra_headers: vec![
+                        HeaderEntry { name: "HTTP-Referer".into(), value: "https://github.com/kendoxion/kX3-AgentBerg".into() },
+                        HeaderEntry { name: "X-Title".into(), value: "KX3 Code".into() },
+                    ],
+                    binary_path: String::new(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "kx3ag-cloud-gateway".into(),
+                    name: "KX3 Cloud Gateway".into(),
+                    format: "KX3_GATEWAY".into(),
+                    base_url: "https://kx3ag-gateway.kendoxion.workers.dev/v1".into(),
+                    api_key: String::new(),
+                    enabled: false,
+                    default_model: "gpt-6.3-astra".into(),
+                    extra_headers: vec![],
+                    binary_path: String::new(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+                ProviderProfile {
+                    id: "local-ollama".into(),
+                    name: "Local Ollama / llama.cpp".into(),
+                    format: "LOCAL_OPENAI".into(),
+                    base_url: "http://127.0.0.1:11434/v1".into(),
+                    api_key: String::new(),
+                    enabled: false,
+                    default_model: "DeepSeek-V4.1-Flash-1214".into(),
+                    extra_headers: vec![],
+                    binary_path: String::new(),
+                    home_path: String::new(),
+                    launch_args: vec![],
+                    usage_access: true,
+                },
+            ],
+            new_threads: default_new_threads(),
+            active_provider_id: None,
+            active_model_id: None,
+            agents: vec![
+                AgentPreset {
+                    id: "main".into(),
+                    name: "Invoker KX3 (Main)".into(),
+                    role: "Lead Systems & Full-Stack Engineering Harness".into(),
+                    system_prompt: "You are KX3 Code, a high-precision autonomous engineering harness running natively on Windows via Tauri v2 + Rust. Inspect workspace files before editing, keep edits minimal and verified, and answer directly in the user's language.".into(),
+                    tint: "indigo".into(),
+                    avatar: "/kx3-icon.png".into(),
+                },
+                AgentPreset {
+                    id: "special_morphling".into(),
+                    name: "Morphling".into(),
+                    role: "Adaptive full-stack refactoring, 3D UI & architecture synthesis".into(),
+                    system_prompt: "You are Morphling inside KX3 Code. Adapt fluidly across Rust, TypeScript, WebGL/Three.js, and systems code; deliver clean composable design with zero bloat.".into(),
+                    tint: "cyan".into(),
+                    avatar: "/assets/heroes/avatar_morphling.jpg".into(),
+                },
+                AgentPreset {
+                    id: "special_antimage".into(),
+                    name: "Anti-Mage".into(),
+                    role: "Zero-bloat auditor, security hardening & surgical bug hunter".into(),
+                    system_prompt: "You are Anti-Mage inside KX3 Code. Eliminate bugs, dead code, latency bottlenecks, and security holes with surgical precision.".into(),
+                    tint: "purple".into(),
+                    avatar: "/assets/heroes/avatar_antimage.jpg".into(),
+                },
+                AgentPreset {
+                    id: "special_phantom_lancer".into(),
+                    name: "Phantom Lancer".into(),
+                    role: "Parallel subagent orchestration & multi-file feature builder".into(),
+                    system_prompt: "You are Phantom Lancer inside KX3 Code. Decompose large tasks cleanly across modules and verify every change end-to-end.".into(),
+                    tint: "amber".into(),
+                    avatar: "/assets/heroes/avatar_phantom_lancer.png".into(),
+                },
+                AgentPreset {
+                    id: "special_tinker".into(),
+                    name: "Tinker".into(),
+                    role: "Deep systems engineering, compiler diagnostics & automation".into(),
+                    system_prompt: "You are Tinker inside KX3 Code. Focus on root-cause diagnostics, reproducible verification commands, and clean compiler output.".into(),
+                    tint: "amber".into(),
+                    avatar: "/assets/heroes/avatar_tinker.png".into(),
+                },
+                AgentPreset {
+                    id: "special_terrorblade".into(),
+                    name: "Terrorblade".into(),
+                    role: "High-intensity performance optimization & low-level Rust/C++".into(),
+                    system_prompt: "You are Terrorblade inside KX3 Code. Optimize hot loops, memory layouts, rendering pipelines, and native binary performance.".into(),
+                    tint: "rose".into(),
+                    avatar: "/assets/heroes/avatar_terrorblade.png".into(),
+                },
+            ],
+            active_agent_id: "main".to_string(),
+            threads: ThreadsSettings {
+                title_instructions: "Keep titles to a few words. Lead with the main subject.".to_string(),
+                auto_settle_after_hours: 48,
+                default_shell: "pwsh".to_string(),
+            },
+            browser: BrowserSettings {
+                enabled: true,
+                viewport: "desktop".to_string(),
+                zoom_percent: 100,
+                open_links_in: "system".to_string(),
+                search_engine: "duckduckgo".to_string(),
+            },
+            devices: DevicesSettings {
+                device_name: host,
+                allow_mobile_connect: false,
+                trusted_devices: vec![],
+            },
+            source_control: SourceControlSettings {
+                default_remote: "origin".to_string(),
+                auto_pull_on_open: false,
+                sign_commits: false,
+                github_token: String::new(),
+            },
+            worktrees: WorktreesSettings {
+                directory: String::new(),
+                auto_cleanup_days: 14,
+                default_env_mode: "local".to_string(),
+            },
+            environments: vec![
+                EnvironmentProfile {
+                    id: "env-local".into(),
+                    name: "Local Windows Host".into(),
+                    kind: "local".into(),
+                    endpoint: "native://tauri-rust".into(),
+                    enabled: true,
+                    status: "connected".into(),
+                },
+                EnvironmentProfile {
+                    id: "env-wsl".into(),
+                    name: "WSL2 Linux Environment".into(),
+                    kind: "wsl".into(),
+                    endpoint: "wsl://default".into(),
+                    enabled: false,
+                    status: "idle".into(),
+                },
+                EnvironmentProfile {
+                    id: "env-gateway".into(),
+                    name: "KX3 Cloud Gateway".into(),
+                    kind: "cloud-gateway".into(),
+                    endpoint: "https://kx3ag-gateway.kendoxion.workers.dev".into(),
+                    enabled: false,
+                    status: "idle".into(),
+                },
+            ],
+            sharing: SharingSettings {
+                exposure_mode: "loopback".to_string(),
+                relay_enabled: false,
+                gateway_url: "https://kx3ag-gateway.kendoxion.workers.dev".to_string(),
+                gateway_access_token: String::new(),
+                proxy_url: String::new(),
+                doh_enabled: false,
+            },
+            labs: LabsSettings {
+                parallel_subagents: true,
+                xml_tool_bridge: true,
+                self_healing_wire: true,
+                experimental_diff_worker: true,
+            },
+            profile: ProfileProgress::default(),
+            project_scripts: vec![],
+        }
+    }
+}
+
+/// Finds the active Electron InvokerKX3 userData directory containing `settings.json` and `assistant.db`.
+pub fn find_legacy_kx3_userdata_dir() -> Option<PathBuf> {
+    let mut candidates = Vec::new();
+    if let Some(roaming) = dirs::config_dir() {
+        candidates.push(roaming.join("invokerkx3-desktop"));
+        candidates.push(roaming.join("InvokerKX3"));
+    }
+    candidates.push(PathBuf::from(r"e:\agentkx3\desktop\userdata"));
+    candidates
+        .into_iter()
+        .find(|d| d.join("settings.json").exists() || d.join("assistant.db").exists())
+}

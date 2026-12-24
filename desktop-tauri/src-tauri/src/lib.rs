@@ -1,0 +1,100 @@
+pub mod cli_providers;
+pub mod commands;
+pub mod db;
+pub mod error;
+pub mod git;
+pub mod llm;
+pub mod pty;
+pub mod settings;
+
+use commands::AppState;
+use db::Database;
+use llm::HarnessCoordinator;
+use pty::PtyManager;
+use std::path::PathBuf;
+use std::sync::Arc;
+use tauri::RunEvent;
+
+fn resolve_db_path() -> PathBuf {
+    let base = dirs::data_local_dir()
+        .unwrap_or_else(|| PathBuf::from("."))
+        .join("AgentKX3-Tauri");
+    base.join("agentkx3.db")
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let db = Arc::new(Database::open(resolve_db_path()).expect("Failed to initialize SQLite database"));
+    let pty = Arc::new(PtyManager::new());
+    let harness = Arc::new(HarnessCoordinator::new());
+
+    let pty_shutdown = Arc::clone(&pty);
+
+    let app = tauri::Builder::default()
+        .manage(AppState { db, pty, harness })
+        .invoke_handler(tauri::generate_handler![
+            commands::settings_get,
+            commands::settings_save,
+            commands::settings_restore_defaults,
+            commands::settings_import_legacy_kx3,
+            commands::projects_list,
+            commands::projects_pick_and_add,
+            commands::projects_add_path,
+            commands::projects_remove,
+            commands::projects_update,
+            commands::threads_list,
+            commands::threads_create,
+            commands::threads_update,
+            commands::threads_delete,
+            commands::threads_messages,
+            commands::threads_search,
+            commands::chat_send,
+            commands::chat_cancel,
+            commands::chat_resolve_approval,
+            commands::llm_list_models,
+            commands::llm_test_provider,
+            commands::cli_probe_all,
+            commands::cli_probe_one,
+            commands::cli_install,
+            commands::cli_start_signin,
+            commands::cli_signout,
+            commands::chat_pick_attachments,
+            commands::chat_save_clipboard_image,
+            commands::fs_list_dir,
+            commands::fs_read_file,
+            commands::revisions_list,
+            commands::revisions_rollback,
+            commands::git_summary,
+            commands::git_diff,
+            commands::git_commit,
+            commands::git_create_worktree,
+            commands::git_remove_worktree,
+            commands::pty_spawn,
+            commands::pty_write,
+            commands::pty_resize,
+            commands::pty_kill,
+            commands::snapshots_list,
+            commands::snapshots_create,
+            commands::snapshots_delete,
+            commands::scheduled_tasks_list,
+            commands::scheduled_tasks_upsert,
+            commands::scheduled_tasks_delete,
+            commands::scheduled_tasks_run_now,
+            commands::memories_list,
+            commands::memories_save,
+            commands::memories_delete,
+            commands::system_diagnostics,
+            commands::system_usage_stats,
+            commands::maintenance_vacuum_db,
+            commands::maintenance_clear_archived,
+            commands::shell_open_in_explorer,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building Agent KX3 Tauri application");
+
+    app.run(move |_handle, event| {
+        if let RunEvent::Exit = event {
+            pty_shutdown.kill_all();
+        }
+    });
+}

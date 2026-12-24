@@ -1,0 +1,721 @@
+import { create } from "zustand";
+import { tauriBridge } from "@/transport/tauriBridge";
+import type {
+  AppSettings,
+  ApprovalRequestEvent,
+  AttachmentItem,
+  ChatStreamEvent,
+  CliProviderStatus,
+  GitSummary,
+  HarnessMode,
+  MemoryEntity,
+  MessageEntity,
+  ModelInfo,
+  PermissionMode,
+  ProjectEntity,
+  ReasoningEffort,
+  RightPanelTab,
+  ScheduledTask,
+  SettingsSectionId,
+  SnapshotEntry,
+  SystemDiagnostics,
+  ThreadEntity,
+  UsageStats,
+} from "@/types";
+
+export interface ToastNotice {
+  id: string;
+  title: string;
+  description?: string;
+  kind: "info" | "success" | "error";
+}
+
+interface AppState {
+  initialized: boolean;
+  loading: boolean;
+  settings: AppSettings | null;
+  projects: ProjectEntity[];
+  threads: ThreadEntity[];
+  archivedThreads: ThreadEntity[];
+  activeProjectId: string | null;
+  activeThreadId: string | null;
+  messagesByThread: Record<string, MessageEntity[]>;
+  streamingThreadIds: Record<string, boolean>;
+  pendingApprovals: Record<string, ApprovalRequestEvent>;
+  modelsByProvider: Record<string, ModelInfo[]>;
+  cliStatuses: Record<string, CliProviderStatus>;
+  cliCheckedAt: number | null;
+  cliProbing: boolean;
+  gitSummary: GitSummary | null;
+  snapshots: SnapshotEntry[];
+  scheduledTasks: ScheduledTask[];
+  memories: MemoryEntity[];
+  diagnostics: SystemDiagnostics | null;
+  usageStats: UsageStats | null;
+
+  // Navigation history (<- / -> buttons in sidebar header)
+  historyStack: string[];
+  historyIndex: number;
+
+  // UI Chrome state
+  sidebarOpen: boolean;
+  sidebarWidth: number;
+  settledCollapsed: boolean;
+  searchQuery: string;
+  threadFilter: "all" | "active" | "settled" | "pinned";
+  rightPanel: RightPanelTab;
+  settingsOpen: boolean;
+  settingsSection: SettingsSectionId;
+  settingsSearch: string;
+  usagePopoverOpen: boolean;
+  toasts: ToastNotice[];
+
+  // Actions
+  bootstrap: () => Promise<void>;
+  pushToast: (title: string, description?: string, kind?: ToastNotice["kind"]) => void;
+  dismissToast: (id: string) => void;
+
+  setSidebarOpen: (open: boolean) => void;
+  setSidebarWidth: (width: number) => void;
+  toggleSettledCollapsed: () => void;
+  setSearchQuery: (q: string) => void;
+  setThreadFilter: (f: AppState["threadFilter"]) => void;
+  setRightPanel: (tab: RightPanelTab) => void;
+  toggleRightPanel: (tab: Exclude<RightPanelTab, null>) => void;
+  openSettings: (section?: SettingsSectionId) => void;
+  closeSettings: () => void;
+  setSettingsSection: (section: SettingsSectionId) => void;
+  setSettingsSearch: (q: string) => void;
+  setUsagePopoverOpen: (open: boolean) => void;
+
+  saveSettings: (next: AppSettings) => Promise<void>;
+  restoreDefaultSettings: () => Promise<void>;
+  importLegacyKx3Settings: () => Promise<void>;
+
+  pickAndAddProject: () => Promise<void>;
+  addProjectPath: (path: string) => Promise<void>;
+  removeProject: (projectId: string) => Promise<void>;
+  selectProject: (projectId: string | null) => Promise<void>;
+
+  selectThread: (threadId: string, recordHistory?: boolean) => Promise<void>;
+  createNewThread: (projectId?: string | null) => Promise<ThreadEntity>;
+  updateThread: (
+    threadId: string,
+    patch: Partial<{
+      title: string;
+      projectId: string | null;
+      providerId: string | null;
+      modelId: string | null;
+      harnessMode: HarnessMode;
+      permissionMode: PermissionMode;
+      reasoningEffort: ReasoningEffort;
+      agentId: string;
+      settled: boolean;
+      pinned: boolean;
+      archived: boolean;
+    }>,
+  ) => Promise<void>;
+  deleteThread: (threadId: string) => Promise<void>;
+  navigateBack: () => Promise<void>;
+  navigateForward: () => Promise<void>;
+
+  sendMessage: (content: string, attachments?: AttachmentItem[]) => Promise<void>;
+  cancelGeneration: (threadId?: string) => Promise<void>;
+  resolveApproval: (approvalId: string, approved: boolean) => Promise<void>;
+  handleStreamEvent: (ev: ChatStreamEvent) => void;
+
+  fetchModelsForProvider: (providerId: string) => Promise<ModelInfo[]>;
+  refreshCliStatuses: () => Promise<void>;
+  refreshGit: () => Promise<void>;
+  refreshExtras: () => Promise<void>;
+}
+
+function applyThemeToDom(settings: AppSettings) {
+  const { themeId, appearanceMode, fontSizePx } = settings.appearance;
+  const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const isDark = appearanceMode === "system" ? prefersDark : appearanceMode === "dark";
+  document.documentElement.classList.toggle("dark", isDark);
+  if (themeId && themeId !== "dark" && themeId !== "light") {
+    document.documentElement.dataset.themeId = themeId;
+  } else {
+    delete document.documentElement.dataset.themeId;
+  }
+  document.documentElement.style.fontSize = `${Math.max(11, Math.min(18, fontSizePx || 13.5))}px`;
+  try {
+    localStorage.setItem("kx3:theme-id", themeId);
+    localStorage.setItem("kx3:appearance-mode", appearanceMode);
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export const useAppStore = create<AppState>((set, get) => ({
+  initialized: false,
+  loading: false,
+  settings: null,
+  projects: [],
+  threads: [],
+  archivedThreads: [],
+  activeProjectId: null,
+  activeThreadId: null,
+  messagesByThread: {},
+  streamingThreadIds: {},
+  pendingApprovals: {},
+  modelsByProvider: {},
+  cliStatuses: {},
+  cliCheckedAt: null,
+  cliProbing: false,
+  gitSummary: null,
+  snapshots: [],
+  scheduledTasks: [],
+  memories: [],
+  diagnostics: null,
+  usageStats: null,
+
+  historyStack: [],
+  historyIndex: -1,
+
+  sidebarOpen: true,
+  sidebarWidth: 268,
+  settledCollapsed: false,
+  searchQuery: "",
+  threadFilter: "all",
+  rightPanel: null,
+  settingsOpen: false,
+  settingsSection: "general",
+  settingsSearch: "",
+  usagePopoverOpen: false,
+  toasts: [],
+
+  pushToast: (title, description, kind = "info") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    set((s) => ({ toasts: [...s.toasts.slice(-3), { id, title, description, kind }] }));
+    setTimeout(() => {
+      get().dismissToast(id);
+    }, 4200);
+  },
+
+  dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
+
+  setSidebarOpen: (open) => set({ sidebarOpen: open }),
+  setSidebarWidth: (width) => set({ sidebarWidth: Math.max(220, Math.min(420, width)) }),
+  toggleSettledCollapsed: () => set((s) => ({ settledCollapsed: !s.settledCollapsed })),
+  setSearchQuery: (q) => set({ searchQuery: q }),
+  setThreadFilter: (f) => set({ threadFilter: f }),
+  setRightPanel: (tab) => set({ rightPanel: tab }),
+  toggleRightPanel: (tab) =>
+    set((s) => ({ rightPanel: s.rightPanel === tab ? null : tab })),
+  openSettings: (section) =>
+    set((s) => ({
+      settingsOpen: true,
+      settingsSection: section ?? s.settingsSection,
+      settingsSearch: "",
+    })),
+  closeSettings: () => set({ settingsOpen: false }),
+  setSettingsSection: (section) => set({ settingsSection: section }),
+  setSettingsSearch: (q) => set({ settingsSearch: q }),
+  setUsagePopoverOpen: (open) => set({ usagePopoverOpen: open }),
+
+  bootstrap: async () => {
+    if (get().initialized) return;
+    set({ loading: true });
+    try {
+      const [settings, projects, allThreads, archivedThreads] = await Promise.all([
+        tauriBridge.settings.get(),
+        tauriBridge.projects.list(),
+        tauriBridge.threads.list(false),
+        tauriBridge.threads.list(true),
+      ]);
+      applyThemeToDom(settings);
+
+      let threads = allThreads;
+      const defaultProject = projects[0] ?? null;
+
+      if (threads.length === 0) {
+        const created = await tauriBridge.threads.create({
+          projectId: defaultProject?.id ?? null,
+          title: "New thread",
+          providerId: settings.activeProviderId,
+          modelId: settings.activeModelId,
+          harnessMode: settings.chat.defaultHarnessMode,
+          permissionMode: settings.chat.defaultPermissionMode,
+          reasoningEffort: settings.chat.defaultReasoningEffort,
+          agentId: settings.activeAgentId,
+        });
+        threads = [created];
+      }
+
+      const firstThread = threads[0];
+      const msgs = await tauriBridge.threads.messages(firstThread.id);
+
+      set({
+        initialized: true,
+        loading: false,
+        settings,
+        projects,
+        threads,
+        archivedThreads: archivedThreads.filter((t) => t.archivedAt !== null),
+        activeProjectId: firstThread.projectId ?? defaultProject?.id ?? null,
+        activeThreadId: firstThread.id,
+        messagesByThread: { [firstThread.id]: msgs },
+        historyStack: [firstThread.id],
+        historyIndex: 0,
+      });
+
+      // Hydrate secondary data & live Claude/Codex CLI detection without blocking first render
+      void get().refreshCliStatuses();
+      void get().refreshGit();
+      void get().refreshExtras();
+    } catch (err) {
+      set({ loading: false, initialized: true });
+      get().pushToast("Initialization error", String(err), "error");
+    }
+  },
+
+  saveSettings: async (next) => {
+    try {
+      const saved = await tauriBridge.settings.save(next);
+      applyThemeToDom(saved);
+      set({ settings: saved });
+    } catch (err) {
+      get().pushToast("Failed to save settings", String(err), "error");
+    }
+  },
+
+  restoreDefaultSettings: async () => {
+    try {
+      const defaults = await tauriBridge.settings.restoreDefaults();
+      applyThemeToDom(defaults);
+      set({ settings: defaults });
+      get().pushToast("Device defaults restored", "Settings reset to clean defaults.", "success");
+    } catch (err) {
+      get().pushToast("Reset failed", String(err), "error");
+    }
+  },
+
+  importLegacyKx3Settings: async () => {
+    try {
+      const res = await tauriBridge.settings.importLegacyKx3();
+      const [refreshed, projects, threads, allThreads] = await Promise.all([
+        tauriBridge.settings.get(),
+        tauriBridge.projects.list(),
+        tauriBridge.threads.list(false),
+        tauriBridge.threads.list(true),
+      ]);
+      applyThemeToDom(refreshed);
+      set({
+        settings: refreshed,
+        projects,
+        threads,
+        archivedThreads: allThreads.filter((t) => t.archivedAt !== null),
+      });
+      void get().refreshExtras();
+      void get().refreshCliStatuses();
+      get().pushToast("Electron KX3 imported", res.message, "success");
+    } catch (err) {
+      get().pushToast("Legacy import failed", String(err), "error");
+    }
+  },
+
+  pickAndAddProject: async () => {
+    try {
+      const proj = await tauriBridge.projects.pickAndAdd();
+      if (!proj) return;
+      const projects = await tauriBridge.projects.list();
+      set({ projects, activeProjectId: proj.id });
+      const activeTid = get().activeThreadId;
+      if (activeTid) {
+        await get().updateThread(activeTid, { projectId: proj.id });
+      }
+      await get().refreshGit();
+      get().pushToast("Workspace added", proj.path, "success");
+    } catch (err) {
+      get().pushToast("Could not add workspace", String(err), "error");
+    }
+  },
+
+  addProjectPath: async (path) => {
+    try {
+      const proj = await tauriBridge.projects.addPath(path);
+      const projects = await tauriBridge.projects.list();
+      set({ projects, activeProjectId: proj.id });
+      await get().refreshGit();
+      get().pushToast("Workspace added", proj.name, "success");
+    } catch (err) {
+      get().pushToast("Invalid workspace path", String(err), "error");
+    }
+  },
+
+  removeProject: async (projectId) => {
+    try {
+      await tauriBridge.projects.remove(projectId);
+      const projects = await tauriBridge.projects.list();
+      set((s) => ({
+        projects,
+        activeProjectId: s.activeProjectId === projectId ? projects[0]?.id ?? null : s.activeProjectId,
+      }));
+    } catch (err) {
+      get().pushToast("Could not remove workspace", String(err), "error");
+    }
+  },
+
+  selectProject: async (projectId) => {
+    set({ activeProjectId: projectId });
+    const tid = get().activeThreadId;
+    if (tid) {
+      await get().updateThread(tid, { projectId });
+    }
+    await get().refreshGit();
+  },
+
+  selectThread: async (threadId, recordHistory = true) => {
+    const thread = get().threads.find((t) => t.id === threadId);
+    const msgs = await tauriBridge.threads.messages(threadId);
+    set((s) => {
+      let historyStack = s.historyStack;
+      let historyIndex = s.historyIndex;
+      if (recordHistory && historyStack[historyIndex] !== threadId) {
+        historyStack = [...historyStack.slice(0, historyIndex + 1), threadId].slice(-40);
+        historyIndex = historyStack.length - 1;
+      }
+      return {
+        activeThreadId: threadId,
+        activeProjectId: thread?.projectId ?? s.activeProjectId,
+        messagesByThread: { ...s.messagesByThread, [threadId]: msgs },
+        historyStack,
+        historyIndex,
+      };
+    });
+    void get().refreshGit();
+  },
+
+  createNewThread: async (projectId) => {
+    const { settings, activeProjectId } = get();
+    const targetProjectId = projectId !== undefined ? projectId : activeProjectId;
+    const created = await tauriBridge.threads.create({
+      projectId: targetProjectId,
+      title: "New thread",
+      providerId: settings?.activeProviderId ?? null,
+      modelId: settings?.activeModelId ?? null,
+      harnessMode: settings?.chat.defaultHarnessMode ?? "build",
+      permissionMode: settings?.chat.defaultPermissionMode ?? "full_access",
+      reasoningEffort: settings?.chat.defaultReasoningEffort ?? "medium",
+      agentId: settings?.activeAgentId ?? "main",
+    });
+    set((s) => {
+      const historyStack = [...s.historyStack.slice(0, s.historyIndex + 1), created.id].slice(-40);
+      return {
+        threads: [created, ...s.threads],
+        activeThreadId: created.id,
+        activeProjectId: created.projectId ?? s.activeProjectId,
+        messagesByThread: { ...s.messagesByThread, [created.id]: [] },
+        historyStack,
+        historyIndex: historyStack.length - 1,
+      };
+    });
+    return created;
+  },
+
+  updateThread: async (threadId, patch) => {
+    try {
+      const updated = await tauriBridge.threads.update(threadId, patch);
+      const [activeList, allList] = await Promise.all([
+        tauriBridge.threads.list(false),
+        tauriBridge.threads.list(true),
+      ]);
+      set((s) => {
+        const nextActive =
+          s.activeThreadId === threadId && updated.archivedAt !== null
+            ? activeList[0]?.id ?? null
+            : s.activeThreadId;
+        return {
+          threads: activeList,
+          archivedThreads: allList.filter((t) => t.archivedAt !== null),
+          activeThreadId: nextActive,
+        };
+      });
+    } catch (err) {
+      get().pushToast("Thread update failed", String(err), "error");
+    }
+  },
+
+  deleteThread: async (threadId) => {
+    try {
+      await tauriBridge.threads.delete(threadId);
+      const [activeList, allList] = await Promise.all([
+        tauriBridge.threads.list(false),
+        tauriBridge.threads.list(true),
+      ]);
+      let nextActiveId = get().activeThreadId;
+      if (nextActiveId === threadId) {
+        nextActiveId = activeList[0]?.id ?? null;
+      }
+      set({
+        threads: activeList,
+        archivedThreads: allList.filter((t) => t.archivedAt !== null),
+        activeThreadId: nextActiveId,
+      });
+      if (!nextActiveId) {
+        await get().createNewThread();
+      }
+    } catch (err) {
+      get().pushToast("Could not delete thread", String(err), "error");
+    }
+  },
+
+  navigateBack: async () => {
+    const { historyStack, historyIndex } = get();
+    if (historyIndex <= 0) return;
+    const prevId = historyStack[historyIndex - 1];
+    set({ historyIndex: historyIndex - 1 });
+    await get().selectThread(prevId, false);
+  },
+
+  navigateForward: async () => {
+    const { historyStack, historyIndex } = get();
+    if (historyIndex >= historyStack.length - 1) return;
+    const nextId = historyStack[historyIndex + 1];
+    set({ historyIndex: historyIndex + 1 });
+    await get().selectThread(nextId, false);
+  },
+
+  sendMessage: async (content, attachments = []) => {
+    let tid = get().activeThreadId;
+    if (!tid) {
+      const created = await get().createNewThread();
+      tid = created.id;
+    }
+    const trimmed = content.trim();
+    if (!trimmed && attachments.length === 0) return;
+
+    set((s) => ({
+      streamingThreadIds: { ...s.streamingThreadIds, [tid!]: true },
+    }));
+
+    try {
+      await tauriBridge.chat.send({ threadId: tid, content: trimmed, attachments });
+      const [msgs, refreshedSettings] = await Promise.all([
+        tauriBridge.threads.messages(tid),
+        tauriBridge.settings.get(),
+      ]);
+      set((s) => ({
+        messagesByThread: { ...s.messagesByThread, [tid!]: msgs },
+        settings: refreshedSettings,
+      }));
+    } catch (err) {
+      set((s) => ({
+        streamingThreadIds: { ...s.streamingThreadIds, [tid!]: false },
+      }));
+      get().pushToast("Send failed", String(err), "error");
+    }
+  },
+
+  cancelGeneration: async (threadId) => {
+    const tid = threadId ?? get().activeThreadId;
+    if (!tid) return;
+    try {
+      await tauriBridge.chat.cancel(tid);
+    } catch (err) {
+      get().pushToast("Cancel error", String(err), "error");
+    }
+  },
+
+  resolveApproval: async (approvalId, approved) => {
+    try {
+      await tauriBridge.chat.resolveApproval(approvalId, approved);
+      set((s) => {
+        const next = { ...s.pendingApprovals };
+        delete next[approvalId];
+        return { pendingApprovals: next };
+      });
+    } catch (err) {
+      get().pushToast("Approval error", String(err), "error");
+    }
+  },
+
+  handleStreamEvent: (ev) => {
+    const { threadId, messageId, kind } = ev;
+    set((s) => {
+      const existing = [...(s.messagesByThread[threadId] ?? [])];
+      let idx = existing.findIndex((m) => m.id === messageId);
+
+      if (kind === "start") {
+        if (idx === -1) {
+          existing.push({
+            id: messageId,
+            threadId,
+            role: "assistant",
+            content: "",
+            reasoning: null,
+            status: "streaming",
+            errorText: null,
+            modelId: null,
+            toolCalls: [],
+            attachments: [],
+            promptTokens: null,
+            completionTokens: null,
+            createdAt: Date.now(),
+            finishedAt: null,
+          });
+        }
+        return {
+          messagesByThread: { ...s.messagesByThread, [threadId]: existing },
+          streamingThreadIds: { ...s.streamingThreadIds, [threadId]: true },
+        };
+      }
+
+      if (kind === "thread_updated") {
+        const nextThreads = s.threads.map((t) =>
+          t.id === threadId ? { ...t, title: ev.title ?? t.title, updatedAt: Date.now() } : t,
+        );
+        return { threads: nextThreads };
+      }
+
+      if (kind === "approval_request" && ev.approval) {
+        return {
+          pendingApprovals: {
+            ...s.pendingApprovals,
+            [ev.approval.approvalId]: ev.approval,
+          },
+        };
+      }
+
+      if (idx === -1 && messageId) {
+        existing.push({
+          id: messageId,
+          threadId,
+          role: "assistant",
+          content: "",
+          reasoning: null,
+          status: "streaming",
+          errorText: null,
+          modelId: null,
+          toolCalls: [],
+          attachments: [],
+          promptTokens: null,
+          completionTokens: null,
+          createdAt: Date.now(),
+          finishedAt: null,
+        });
+        idx = existing.length - 1;
+      }
+
+      if (idx !== -1) {
+        const msg = { ...existing[idx] };
+        if (kind === "token" && ev.delta) {
+          msg.content += ev.delta;
+        } else if (kind === "reasoning" && ev.delta) {
+          msg.reasoning = (msg.reasoning ?? "") + ev.delta;
+        } else if (kind === "tool_start" && ev.toolCall) {
+          const calls = [...msg.toolCalls];
+          const ci = calls.findIndex((c) => c.id === ev.toolCall!.id);
+          if (ci === -1) calls.push(ev.toolCall);
+          else calls[ci] = ev.toolCall;
+          msg.toolCalls = calls;
+        } else if (kind === "tool_result" && ev.toolCall) {
+          const calls = [...msg.toolCalls];
+          const ci = calls.findIndex((c) => c.id === ev.toolCall!.id);
+          if (ci === -1) calls.push(ev.toolCall);
+          else calls[ci] = ev.toolCall;
+          msg.toolCalls = calls;
+        } else if (kind === "done") {
+          msg.status = "complete";
+          msg.finishedAt = Date.now();
+          if (ev.promptTokens != null) msg.promptTokens = ev.promptTokens;
+          if (ev.completionTokens != null) msg.completionTokens = ev.completionTokens;
+        } else if (kind === "error") {
+          msg.status = "error";
+          msg.errorText = ev.error ?? "Unknown error";
+          msg.finishedAt = Date.now();
+        } else if (kind === "cancelled") {
+          msg.status = "cancelled";
+          msg.finishedAt = Date.now();
+        }
+        existing[idx] = msg;
+      }
+
+      const stillStreaming =
+        kind === "done" || kind === "error" || kind === "cancelled"
+          ? false
+          : s.streamingThreadIds[threadId] ?? true;
+
+      return {
+        messagesByThread: { ...s.messagesByThread, [threadId]: existing },
+        streamingThreadIds: { ...s.streamingThreadIds, [threadId]: stillStreaming },
+      };
+    });
+
+    if (kind === "done" || kind === "error" || kind === "cancelled") {
+      void get().refreshGit();
+      void get().refreshExtras();
+      if (kind === "done" && get().settings?.general.inAppNotifications) {
+        get().pushToast("Turn completed", "Agent KX3 finished generating.", "success");
+      }
+    }
+  },
+
+  fetchModelsForProvider: async (providerId) => {
+    try {
+      const models = await tauriBridge.chat.listModels(providerId);
+      set((s) => ({
+        modelsByProvider: { ...s.modelsByProvider, [providerId]: models },
+      }));
+      return models;
+    } catch {
+      return get().modelsByProvider[providerId] ?? [];
+    }
+  },
+
+  refreshCliStatuses: async () => {
+    set({ cliProbing: true });
+    try {
+      const list = await tauriBridge.cli.probeAll();
+      const map: Record<string, CliProviderStatus> = {};
+      const modelsPatch: Record<string, ModelInfo[]> = {};
+      for (const st of list) {
+        map[st.providerId] = st;
+        if (st.models.length > 0) {
+          modelsPatch[st.providerId] = st.models;
+        }
+      }
+      set((s) => ({
+        cliStatuses: map,
+        cliCheckedAt: Date.now(),
+        cliProbing: false,
+        modelsByProvider: { ...s.modelsByProvider, ...modelsPatch },
+      }));
+    } catch {
+      set({ cliProbing: false });
+    }
+  },
+
+  refreshGit: async () => {
+    const { projects, activeProjectId } = get();
+    const proj = projects.find((p) => p.id === activeProjectId);
+    if (!proj) {
+      set({ gitSummary: null });
+      return;
+    }
+    try {
+      const gitSummary = await tauriBridge.git.summary(proj.path);
+      set({ gitSummary });
+    } catch {
+      set({ gitSummary: null });
+    }
+  },
+
+  refreshExtras: async () => {
+    try {
+      const [snapshots, scheduledTasks, memories, diagnostics, usageStats] = await Promise.all([
+        tauriBridge.extras.listSnapshots(),
+        tauriBridge.extras.listScheduledTasks(),
+        tauriBridge.extras.listMemories(),
+        tauriBridge.extras.diagnostics(),
+        tauriBridge.extras.usageStats(),
+      ]);
+      set({ snapshots, scheduledTasks, memories, diagnostics, usageStats });
+    } catch {
+      // ignore non-critical refresh errors
+    }
+  },
+}));

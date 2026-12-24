@@ -1,0 +1,462 @@
+export type ApiFormat =
+  | "CODEX_CLI"
+  | "CLAUDE_CLI"
+  | "OPENAI"
+  | "OPENAI_RESPONSES"
+  | "ANTHROPIC"
+  | "GEMINI"
+  | "DEEPSEEK"
+  | "PERPLEXITY"
+  | "KX3_GATEWAY"
+  | "LOCAL_OPENAI";
+
+export type HarnessMode = "chat" | "plan" | "build" | "ultra_codex" | "debug";
+export type PermissionMode = "full_access" | "accept_edits" | "plan" | "ask";
+export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+
+export interface ProjectScript {
+  id: string;
+  projectId: string | null;
+  name: string;
+  command: string;
+}
+
+export type SettingsSectionId =
+  | "general"
+  | "appearance"
+  | "chat"
+  | "diffs"
+  | "keybindings"
+  | "voice"
+  | "snapshots"
+  | "providers"
+  | "threads"
+  | "browser"
+  | "devices"
+  | "scheduled-tasks"
+  | "projects"
+  | "source-control"
+  | "worktrees"
+  | "environments"
+  | "sharing"
+  | "maintenance"
+  | "labs"
+  | "about"
+  | "archive";
+
+export type RightPanelTab = "files" | "diff" | "terminal" | null;
+
+export interface HeaderEntry {
+  name: string;
+  value: string;
+}
+
+export interface ProviderProfile {
+  id: string;
+  name: string;
+  format: ApiFormat;
+  baseUrl: string;
+  apiKey: string;
+  enabled: boolean;
+  defaultModel: string;
+  extraHeaders: HeaderEntry[];
+  binaryPath: string;
+  homePath: string;
+  launchArgs: string[];
+  usageAccess: boolean;
+}
+
+export interface NewThreadsSettings {
+  model: string | null;
+  fallbackModel: string | null;
+  permissions: PermissionMode;
+  workspace: "current_checkout" | "new_worktree";
+}
+
+export interface CliProviderStatus {
+  providerId: string;
+  kind: "claude" | "codex";
+  status: "ready" | "not_authenticated" | "not_found" | "error";
+  installed: boolean;
+  authenticated: boolean;
+  version: string | null;
+  resolvedBinary: string | null;
+  accountLabel: string | null;
+  message: string;
+  checkedAt: number;
+  models: ModelInfo[];
+}
+
+export interface CliInstallResult {
+  ok: boolean;
+  output: string;
+  status: CliProviderStatus;
+}
+
+export interface ModelInfo {
+  id: string;
+  name: string;
+  providerId: string;
+  contextWindow?: number;
+  reasoning?: boolean;
+}
+
+export interface AgentPreset {
+  id: string;
+  name: string;
+  role: string;
+  systemPrompt: string;
+  tint: string;
+  avatar: string;
+}
+
+export interface ProfileProgress {
+  totalRequests: number;
+  totalXp: number;
+}
+
+export interface LegacyImportReport {
+  importedProviders: number;
+  importedProjects: number;
+  importedThreads: number;
+  importedMessages: number;
+  importedMemories: number;
+  importedXp: number;
+  importedRequests: number;
+  message: string;
+}
+
+export interface KeybindingEntry {
+  id: string;
+  label: string;
+  keys: string;
+  category: string;
+}
+
+export interface ScheduledTask {
+  id: string;
+  name: string;
+  prompt: string;
+  cron: string;
+  projectId: string | null;
+  enabled: boolean;
+  lastRunAt: number | null;
+  nextRunAt: number | null;
+}
+
+export interface SnapshotEntry {
+  id: string;
+  name: string;
+  projectId: string | null;
+  threadId: string | null;
+  summary: string;
+  fileCount: number;
+  createdAt: number;
+}
+
+export interface EnvironmentProfile {
+  id: string;
+  name: string;
+  kind: "local" | "wsl" | "ssh" | "cloud-gateway";
+  endpoint: string;
+  enabled: boolean;
+  status: "connected" | "idle" | "disconnected";
+}
+
+export interface AppSettings {
+  general: {
+    threadNotifications: "off" | "notifications" | "sound" | "notifications-and-sound";
+    onlyWhenThreadNeedsYou: boolean;
+    inAppNotifications: boolean;
+    connectJoinRequests: boolean;
+    navigationEntries: {
+      git: boolean;
+      connections: boolean;
+      usage: boolean;
+    };
+    projectGrouping: boolean;
+    projectOrder: "last_user_message" | "created_at" | "manual" | "alphabetical";
+    backgroundActivityProfile: "balanced" | "performance" | "battery_saver";
+    gitFetchIntervalSec: number;
+    timeFormat: "relative" | "24h" | "12h";
+  };
+  appearance: {
+    themeId: "dark" | "light" | "t3-chat" | "grove" | "ocean" | "ember" | "iris";
+    appearanceMode: "dark" | "light" | "system";
+    interfaceFont: string;
+    codeFont: string;
+    terminalFont: string;
+    fontSizePx: number;
+    fontSmoothing: boolean;
+    showNightlyGlow: boolean;
+    landing3dPreset?: string;
+  };
+  chat: {
+    streamMode: "live" | "paragraphs" | "wait_full";
+    showReasoning: boolean;
+    autoExpandReasoning: boolean;
+    showTokenUsage: boolean;
+    enterToSend: boolean;
+    autoTitle: boolean;
+    autoCompactThreshold: number;
+    promptProfile: "standard" | "direct_unrestricted" | "raw";
+    defaultHarnessMode: HarnessMode;
+    defaultPermissionMode: PermissionMode;
+    defaultReasoningEffort: ReasoningEffort;
+  };
+  diffs: {
+    layout: "unified" | "split";
+    wordWrap: boolean;
+    showLineNumbers: boolean;
+    openPullRequestsInApp: boolean;
+    autoStageEdits: boolean;
+  };
+  keybindings: KeybindingEntry[];
+  voice: {
+    enabled: boolean;
+    language: string;
+    activationMode: "hold" | "toggle" | "double_press";
+    useLocalWhisper: boolean;
+    speakReplies: "never" | "after_voice" | "always";
+  };
+  snapshots: {
+    enabled: boolean;
+    autoBeforeEdits: boolean;
+    shortcut: string;
+    retentionDays: number;
+  };
+  providers: ProviderProfile[];
+  newThreads: NewThreadsSettings;
+  activeProviderId: string | null;
+  activeModelId: string | null;
+  agents: AgentPreset[];
+  activeAgentId: string;
+  threads: {
+    titleInstructions: string;
+    autoSettleAfterHours: number;
+    defaultShell: "pwsh" | "powershell" | "cmd" | "bash" | "wsl";
+  };
+  browser: {
+    enabled: boolean;
+    viewport: "desktop" | "tablet" | "mobile";
+    zoomPercent: number;
+    openLinksIn: "app" | "system";
+    searchEngine: "duckduckgo" | "google" | "searxng";
+  };
+  devices: {
+    deviceName: string;
+    allowMobileConnect: boolean;
+    trustedDevices: Array<{ id: string; name: string; trustedSince: number }>;
+  };
+  sourceControl: {
+    defaultRemote: string;
+    autoPullOnOpen: boolean;
+    signCommits: boolean;
+    githubToken: string;
+  };
+  worktrees: {
+    directory: string;
+    autoCleanupDays: number;
+    defaultEnvMode: "local" | "worktree";
+  };
+  environments: EnvironmentProfile[];
+  sharing: {
+    exposureMode: "loopback" | "lan" | "tailscale";
+    relayEnabled: boolean;
+    gatewayUrl: string;
+    gatewayAccessToken: string;
+    proxyUrl: string;
+    dohEnabled: boolean;
+  };
+  labs: {
+    parallelSubagents: boolean;
+    xmlToolBridge: boolean;
+    selfHealingWire: boolean;
+    experimentalDiffWorker: boolean;
+  };
+  profile: ProfileProgress;
+  projectScripts: ProjectScript[];
+}
+
+export interface ProjectEntity {
+  id: string;
+  name: string;
+  path: string;
+  gitBranch: string | null;
+  pinned: boolean;
+  archivedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+  nativeSessionId?: string | null;
+}
+
+export interface ThreadEntity {
+  id: string;
+  projectId: string | null;
+  title: string;
+  providerId: string | null;
+  modelId: string | null;
+  harnessMode: HarnessMode;
+  permissionMode: PermissionMode;
+  reasoningEffort: ReasoningEffort;
+  agentId: string;
+  settled: boolean;
+  pinned: boolean;
+  archivedAt: number | null;
+  createdAt: number;
+  updatedAt: number;
+  nativeSessionId?: string | null;
+}
+
+export interface ToolCallItem {
+  id: string;
+  name: string;
+  arguments: string;
+  output?: string;
+  status: "running" | "done" | "error" | "pending_approval";
+  durationMs?: number;
+  addedLines?: number;
+  removedLines?: number;
+}
+
+export interface AttachmentItem {
+  id: string;
+  name: string;
+  path: string;
+  mimeType: string;
+  sizeBytes: number;
+  contentPreview?: string;
+  previewDataUrl?: string;
+}
+
+export interface MessageEntity {
+  id: string;
+  threadId: string;
+  role: "user" | "assistant" | "tool" | "system";
+  content: string;
+  reasoning: string | null;
+  status: "streaming" | "complete" | "error" | "cancelled";
+  errorText: string | null;
+  modelId: string | null;
+  toolCalls: ToolCallItem[];
+  attachments: AttachmentItem[];
+  promptTokens: number | null;
+  completionTokens: number | null;
+  createdAt: number;
+  finishedAt: number | null;
+}
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  isDir: boolean;
+  size: number;
+}
+
+export interface GitFileStatus {
+  path: string;
+  status: string;
+  staged: boolean;
+  added: number;
+  removed: number;
+}
+
+export interface GitWorktreeInfo {
+  path: string;
+  branch: string;
+  head: string;
+  isMain: boolean;
+}
+
+export interface GitSummary {
+  isRepo: boolean;
+  branch: string;
+  ahead: number;
+  behind: number;
+  files: GitFileStatus[];
+  worktrees: GitWorktreeInfo[];
+}
+
+export interface FileRevisionEntity {
+  id: string;
+  threadId: string;
+  path: string;
+  operation: "created" | "modified";
+  added: number;
+  removed: number;
+  rolledBack: boolean;
+  createdAt: number;
+}
+
+export interface MemoryEntity {
+  id: string;
+  tier: "instant" | "long_term";
+  title: string;
+  content: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface SystemDiagnostics {
+  os: string;
+  arch: string;
+  cpuCount: number;
+  totalMemoryMb: number;
+  usedMemoryMb: number;
+  appVersion: string;
+  dbPath: string;
+  dbSizeBytes: number;
+  gitVersion: string | null;
+  nodeVersion: string | null;
+  rustVersion: string | null;
+  pwshAvailable: boolean;
+}
+
+export interface ApprovalRequestEvent {
+  approvalId: string;
+  threadId: string;
+  toolName: string;
+  arguments: string;
+  summary: string;
+}
+
+export interface ChatStreamEvent {
+  threadId: string;
+  messageId: string;
+  kind:
+    | "start"
+    | "token"
+    | "reasoning"
+    | "tool_start"
+    | "tool_result"
+    | "approval_request"
+    | "done"
+    | "error"
+    | "cancelled"
+    | "thread_updated";
+  delta?: string;
+  toolCall?: ToolCallItem;
+  approval?: ApprovalRequestEvent;
+  error?: string;
+  promptTokens?: number;
+  completionTokens?: number;
+  title?: string;
+}
+
+export interface PtyDataEvent {
+  sessionId: string;
+  data: string;
+}
+
+export interface PtyExitEvent {
+  sessionId: string;
+  exitCode: number | null;
+}
+
+export interface UsageStats {
+  totalThreads: number;
+  totalMessages: number;
+  totalPromptTokens: number;
+  totalCompletionTokens: number;
+  totalRevisions: number;
+}

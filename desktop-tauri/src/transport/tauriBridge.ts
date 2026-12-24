@@ -1,0 +1,216 @@
+import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { getCurrentWindow } from "@tauri-apps/api/window";
+import type {
+  AppSettings,
+  AttachmentItem,
+  ChatStreamEvent,
+  CliInstallResult,
+  CliProviderStatus,
+  FileEntry,
+  FileRevisionEntity,
+  GitSummary,
+  HarnessMode,
+  LegacyImportReport,
+  MemoryEntity,
+  MessageEntity,
+  ModelInfo,
+  PermissionMode,
+  ProjectEntity,
+  PtyDataEvent,
+  PtyExitEvent,
+  ReasoningEffort,
+  ScheduledTask,
+  SnapshotEntry,
+  SystemDiagnostics,
+  ThreadEntity,
+  UsageStats,
+} from "@/types";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+}
+
+export const tauriBridge = {
+  // Window controls (frameless Windows chrome)
+  window: {
+    minimize: async () => {
+      if (!isTauriRuntime()) return;
+      await getCurrentWindow().minimize();
+    },
+    toggleMaximize: async (): Promise<boolean> => {
+      if (!isTauriRuntime()) return false;
+      const win = getCurrentWindow();
+      const maxed = await win.isMaximized();
+      if (maxed) {
+        await win.unmaximize();
+        return false;
+      } else {
+        await win.maximize();
+        return true;
+      }
+    },
+    isMaximized: async (): Promise<boolean> => {
+      if (!isTauriRuntime()) return false;
+      return getCurrentWindow().isMaximized();
+    },
+    close: async () => {
+      if (!isTauriRuntime()) return;
+      await getCurrentWindow().close();
+    },
+    startDragging: async () => {
+      if (!isTauriRuntime()) return;
+      await getCurrentWindow().startDragging();
+    },
+  },
+
+  // Settings
+  settings: {
+    get: () => invoke<AppSettings>("settings_get"),
+    save: (settings: AppSettings) => invoke<AppSettings>("settings_save", { settings }),
+    restoreDefaults: () => invoke<AppSettings>("settings_restore_defaults"),
+    importLegacyKx3: () => invoke<LegacyImportReport>("settings_import_legacy_kx3"),
+  },
+
+  // Projects / Workspaces
+  projects: {
+    list: () => invoke<ProjectEntity[]>("projects_list"),
+    pickAndAdd: () => invoke<ProjectEntity | null>("projects_pick_and_add"),
+    addPath: (path: string) => invoke<ProjectEntity>("projects_add_path", { path }),
+    remove: (projectId: string) => invoke<void>("projects_remove", { projectId }),
+    update: (projectId: string, patch: { name?: string; pinned?: boolean; archived?: boolean }) =>
+      invoke<ProjectEntity>("projects_update", { projectId, patch }),
+  },
+
+  // Threads & Messages
+  threads: {
+    list: (includeArchived = false) => invoke<ThreadEntity[]>("threads_list", { includeArchived }),
+    create: (input: {
+      projectId?: string | null;
+      title?: string;
+      providerId?: string | null;
+      modelId?: string | null;
+      harnessMode?: HarnessMode;
+      permissionMode?: PermissionMode;
+      reasoningEffort?: ReasoningEffort;
+      agentId?: string;
+    }) => invoke<ThreadEntity>("threads_create", { input }),
+    update: (
+      threadId: string,
+      patch: {
+        title?: string;
+        projectId?: string | null;
+        providerId?: string | null;
+        modelId?: string | null;
+        harnessMode?: HarnessMode;
+        permissionMode?: PermissionMode;
+        reasoningEffort?: ReasoningEffort;
+        agentId?: string;
+        settled?: boolean;
+        pinned?: boolean;
+        archived?: boolean;
+      },
+    ) => invoke<ThreadEntity>("threads_update", { threadId, patch }),
+    delete: (threadId: string) => invoke<void>("threads_delete", { threadId }),
+    messages: (threadId: string) => invoke<MessageEntity[]>("threads_messages", { threadId }),
+    search: (query: string) =>
+      invoke<Array<{ threadId: string; title: string; snippet: string; updatedAt: number }>>("threads_search", {
+        query,
+      }),
+  },
+
+  // LLM / Agent Harness
+  chat: {
+    send: (input: {
+      threadId: string;
+      content: string;
+      attachments?: AttachmentItem[];
+    }) => invoke<{ userMessageId: string; assistantMessageId: string }>("chat_send", { input }),
+    cancel: (threadId: string) => invoke<void>("chat_cancel", { threadId }),
+    resolveApproval: (approvalId: string, approved: boolean) =>
+      invoke<void>("chat_resolve_approval", { approvalId, approved }),
+    listModels: (providerId: string) => invoke<ModelInfo[]>("llm_list_models", { providerId }),
+    testProvider: (providerId: string) =>
+      invoke<{ ok: boolean; latencyMs: number; message: string; modelCount: number }>("llm_test_provider", {
+        providerId,
+      }),
+    pickAttachments: () => invoke<AttachmentItem[]>("chat_pick_attachments"),
+    saveClipboardImage: (dataBase64: string, mimeType: string, name?: string) =>
+      invoke<AttachmentItem>("chat_save_clipboard_image", {
+        dataBase64,
+        mimeType,
+        name: name ?? null,
+      }),
+    onStreamEvent: (handler: (ev: ChatStreamEvent) => void): Promise<UnlistenFn> =>
+      listen<ChatStreamEvent>("chat:event", (e) => handler(e.payload)),
+  },
+
+  // Direct Claude Code CLI & Codex CLI
+  cli: {
+    probeAll: () => invoke<CliProviderStatus[]>("cli_probe_all"),
+    probeOne: (providerId: string) => invoke<CliProviderStatus>("cli_probe_one", { providerId }),
+    install: (providerId: string) => invoke<CliInstallResult>("cli_install", { providerId }),
+    startSignin: (providerId: string) =>
+      invoke<{ sessionId: string; shell: string; cwd: string }>("cli_start_signin", { providerId }),
+    signout: (providerId: string) => invoke<CliProviderStatus>("cli_signout", { providerId }),
+  },
+
+  // Workspace Files & Revisions
+  files: {
+    listDir: (dirPath: string) => invoke<FileEntry[]>("fs_list_dir", { dirPath }),
+    readFile: (filePath: string) => invoke<{ content: string; lines: number; sizeBytes: number }>("fs_read_file", { filePath }),
+    listRevisions: (threadId: string) => invoke<FileRevisionEntity[]>("revisions_list", { threadId }),
+    rollbackRevision: (revisionId: string) => invoke<string>("revisions_rollback", { revisionId }),
+  },
+
+  // Git & Worktrees
+  git: {
+    summary: (cwd: string) => invoke<GitSummary>("git_summary", { cwd }),
+    diff: (cwd: string, filePath?: string | null, staged?: boolean) =>
+      invoke<string>("git_diff", { cwd, filePath: filePath ?? null, staged: Boolean(staged) }),
+    commit: (cwd: string, message: string, stageAll: boolean) =>
+      invoke<string>("git_commit", { cwd, message, stageAll }),
+    createWorktree: (cwd: string, branch: string, targetDir?: string | null) =>
+      invoke<string>("git_create_worktree", { cwd, branch, targetDir: targetDir ?? null }),
+    removeWorktree: (cwd: string, worktreePath: string) =>
+      invoke<void>("git_remove_worktree", { cwd, worktreePath }),
+  },
+
+  // PTY Terminal
+  pty: {
+    spawn: (input: { cwd?: string | null; shell?: string | null; cols: number; rows: number }) =>
+      invoke<{ sessionId: string; shell: string; cwd: string }>("pty_spawn", { input }),
+    write: (sessionId: string, data: string) => invoke<void>("pty_write", { sessionId, data }),
+    resize: (sessionId: string, cols: number, rows: number) => invoke<void>("pty_resize", { sessionId, cols, rows }),
+    kill: (sessionId: string) => invoke<void>("pty_kill", { sessionId }),
+    onData: (handler: (ev: PtyDataEvent) => void): Promise<UnlistenFn> =>
+      listen<PtyDataEvent>("pty:data", (e) => handler(e.payload)),
+    onExit: (handler: (ev: PtyExitEvent) => void): Promise<UnlistenFn> =>
+      listen<PtyExitEvent>("pty:exit", (e) => handler(e.payload)),
+  },
+
+  // Snapshots, Scheduled Tasks, Memories, Diagnostics, Maintenance
+  extras: {
+    listSnapshots: () => invoke<SnapshotEntry[]>("snapshots_list"),
+    createSnapshot: (projectId: string | null, threadId: string | null, name: string) =>
+      invoke<SnapshotEntry>("snapshots_create", { projectId, threadId, name }),
+    deleteSnapshot: (snapshotId: string) => invoke<void>("snapshots_delete", { snapshotId }),
+
+    listScheduledTasks: () => invoke<ScheduledTask[]>("scheduled_tasks_list"),
+    upsertScheduledTask: (task: Omit<ScheduledTask, "id" | "lastRunAt" | "nextRunAt"> & { id?: string }) =>
+      invoke<ScheduledTask>("scheduled_tasks_upsert", { task }),
+    deleteScheduledTask: (taskId: string) => invoke<void>("scheduled_tasks_delete", { taskId }),
+    runScheduledTaskNow: (taskId: string) => invoke<string>("scheduled_tasks_run_now", { taskId }),
+
+    listMemories: () => invoke<MemoryEntity[]>("memories_list"),
+    saveMemory: (tier: "instant" | "long_term", title: string, content: string) =>
+      invoke<MemoryEntity>("memories_save", { tier, title, content }),
+    deleteMemory: (memoryId: string) => invoke<void>("memories_delete", { memoryId }),
+
+    diagnostics: () => invoke<SystemDiagnostics>("system_diagnostics"),
+    usageStats: () => invoke<UsageStats>("system_usage_stats"),
+    vacuumDb: () => invoke<{ reclaimedBytes: number; dbSizeBytes: number }>("maintenance_vacuum_db"),
+    clearArchived: () => invoke<number>("maintenance_clear_archived"),
+    openInExplorer: (path: string) => invoke<void>("shell_open_in_explorer", { path }),
+  },
+};

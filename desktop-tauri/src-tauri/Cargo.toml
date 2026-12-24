@@ -1,0 +1,42 @@
+[package]
+name = "agent-kx3-tauri"
+version = "1.0.0"
+description = "Agent KX3 Desktop Harness — Tauri v2 + Rust Backend"
+authors = ["Agent KX3"]
+edition = "2021"
+
+[lib]
+name = "agent_kx3_tauri_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["full"] }
+tokio-util = "0.7"
+reqwest = { version = "0.12", default-features = false, features = ["json", "stream", "rustls-tls"] }
+futures-util = "0.3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+portable-pty = "0.8"
+uuid = { version = "1", features = ["v4"] }
+chrono = { version = "0.4", features = ["serde"] }
+sha2 = "0.10"
+ignore = "0.4"
+regex = "1.11"
+rfd = "0.15"
+dirs = "5"
+thiserror = "2"
+base64 = "0.22"
+parking_lot = "0.12"
+sysinfo = "0.33"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+panic = "abort"
+strip = true
