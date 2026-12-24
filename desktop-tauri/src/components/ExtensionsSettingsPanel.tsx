@@ -8,7 +8,10 @@ import {
   ExternalLink,
   Eye,
   FileCode2,
+  KeyRound,
   Loader2,
+  LogIn,
+  LogOut,
   Package,
   Play,
   Plug,
@@ -764,7 +767,11 @@ export function McpSettingsPanel() {
   const [quickSpec, setQuickSpec] = useState("");
   const [quickBusy, setQuickBusy] = useState(false);
   const [busyServer, setBusyServer] = useState<string | null>(null);
+  const [oauthBusyServer, setOauthBusyServer] = useState<string | null>(null);
   const [expandedServer, setExpandedServer] = useState<string | null>(null);
+  const [authFormServer, setAuthFormServer] = useState<string | null>(null);
+  const [authHeaderName, setAuthHeaderName] = useState("Authorization");
+  const [authHeaderValue, setAuthHeaderValue] = useState("");
 
   // Add Custom Server state
   const [showAddForm, setShowAddForm] = useState(false);
@@ -1155,6 +1162,11 @@ export function McpSettingsPanel() {
                             {srv.serverVersion}
                           </span>
                         )}
+                        {srv.oauthAuthenticated && (
+                          <span className="rounded border border-emerald-500/35 bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
+                            OAuth
+                          </span>
+                        )}
                         {srv.tools.length > 0 && (
                           <span className="rounded bg-emerald-500/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300">
                             {srv.tools.length} tools
@@ -1171,6 +1183,91 @@ export function McpSettingsPanel() {
                   </button>
 
                   <div className="flex shrink-0 items-center gap-1.5">
+                    {/* OAuth 2.1 + PKCE Sign in / Sign out for all HTTP MCP servers */}
+                    {srv.transport === "http" && (
+                      srv.oauthAuthenticated ? (
+                        <button
+                          type="button"
+                          disabled={oauthBusyServer === srv.name}
+                          title="Sign out (clear stored OAuth token)"
+                          onClick={async () => {
+                            setOauthBusyServer(srv.name);
+                            try {
+                              await tauriBridge.mcp.oauthSignout(srv.name, activeWorkspace);
+                              await refreshExtensions();
+                              pushToast("OAuth signed out", `Cleared OAuth token for ${srv.name}`, "info");
+                            } catch (err) {
+                              pushToast("OAuth sign-out error", String(err), "error");
+                            } finally {
+                              setOauthBusyServer(null);
+                            }
+                          }}
+                          className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                        >
+                          <LogOut className="h-3 w-3" />
+                          <span>Sign out</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          disabled={oauthBusyServer === srv.name}
+                          title="Sign in via OAuth 2.1 + PKCE in browser (auto-discovers RFC 9728 / 8414 / DCR)"
+                          onClick={async () => {
+                            setOauthBusyServer(srv.name);
+                            pushToast(
+                              `Opening OAuth for ${srv.name}`,
+                              "Complete sign-in in your browser; KX3 Code will connect automatically.",
+                              "info",
+                            );
+                            try {
+                              const next = await tauriBridge.mcp.oauthSignin(srv.name, activeWorkspace);
+                              await refreshExtensions();
+                              setExpandedServer(srv.name);
+                              pushToast(
+                                `OAuth connected: ${next.name}`,
+                                `Signed in and discovered ${next.tools.length} tool(s).`,
+                                "success",
+                              );
+                            } catch (err) {
+                              await refreshExtensions();
+                              pushToast("OAuth sign-in failed", String(err), "error");
+                            } finally {
+                              setOauthBusyServer(null);
+                            }
+                          }}
+                          className={`inline-flex h-7 items-center gap-1 rounded-lg px-2.5 text-[11.5px] font-medium transition-colors disabled:opacity-50 ${
+                            srv.oauthRequired
+                              ? "bg-emerald-500 text-black hover:bg-emerald-400"
+                              : "border border-emerald-500/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                          }`}
+                        >
+                          {oauthBusyServer === srv.name ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <LogIn className="h-3 w-3" />
+                          )}
+                          <span>{oauthBusyServer === srv.name ? "Waiting browser…" : "Sign in OAuth"}</span>
+                        </button>
+                      )
+                    )}
+
+                    {srv.transport === "http" && (
+                      <button
+                        type="button"
+                        title="Set API Key / Bearer Token header manually"
+                        onClick={() => {
+                          setExpandedServer(srv.name);
+                          setAuthFormServer(authFormServer === srv.name ? null : srv.name);
+                          setAuthHeaderName(
+                            srv.name.includes("firecrawl") ? "x-firecrawl-api-key" : "Authorization",
+                          );
+                          setAuthHeaderValue("");
+                        }}
+                        className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.09] text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+                      >
+                        <KeyRound className="h-3.5 w-3.5" />
+                      </button>
+                    )}
                     {srv.status === "connected" ? (
                       <button
                         type="button"
@@ -1239,9 +1336,72 @@ export function McpSettingsPanel() {
                   </div>
                 </div>
 
-                {/* Expanded Tools & Live Runner */}
+                {/* Expanded Tools, Manual API Key/Bearer Auth & Live Runner */}
                 {isExpanded && (
                   <div className="space-y-3 border-t border-white/[0.06] bg-black/25 px-4 py-3">
+                    {srv.transport === "http" && authFormServer === srv.name && (
+                      <div className="space-y-2 rounded-lg border border-primary/35 bg-[#120e16] p-3">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11.5px] font-semibold text-foreground">
+                            Manual Token / API Key Header ({srv.name})
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setAuthFormServer(null)}
+                            className="text-muted-foreground hover:text-foreground"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <input
+                            value={authHeaderName}
+                            onChange={(e) => setAuthHeaderName(e.target.value)}
+                            placeholder="Header name (Authorization or x-firecrawl-api-key)"
+                            className="h-8 w-52 rounded-lg border border-white/[0.1] bg-black/40 px-2.5 font-mono text-[11.5px] text-foreground outline-none focus:border-primary"
+                          />
+                          <input
+                            type="password"
+                            value={authHeaderValue}
+                            onChange={(e) => setAuthHeaderValue(e.target.value)}
+                            placeholder="Bearer token or API key..."
+                            className="h-8 min-w-[200px] flex-1 rounded-lg border border-white/[0.1] bg-black/40 px-2.5 font-mono text-[11.5px] text-foreground outline-none focus:border-primary"
+                          />
+                          <button
+                            type="button"
+                            disabled={!authHeaderValue.trim() || busyServer === srv.name}
+                            onClick={async () => {
+                              setBusyServer(srv.name);
+                              try {
+                                const next = await tauriBridge.mcp.setHttpAuth(
+                                  srv.name,
+                                  authHeaderName,
+                                  authHeaderValue,
+                                  activeWorkspace,
+                                );
+                                await refreshExtensions();
+                                setAuthFormServer(null);
+                                setAuthHeaderValue("");
+                                pushToast(
+                                  `Connected ${next.name}`,
+                                  `Auth header saved · ${next.tools.length} tools`,
+                                  "success",
+                                );
+                              } catch (err) {
+                                await refreshExtensions();
+                                pushToast("Auth connect failed", String(err), "error");
+                              } finally {
+                                setBusyServer(null);
+                              }
+                            }}
+                            className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-primary px-3 text-[11.5px] font-medium text-white disabled:opacity-45"
+                          >
+                            <KeyRound className="h-3 w-3" />
+                            <span>Save & Connect</span>
+                          </button>
+                        </div>
+                      </div>
+                    )}
                     {srv.tools.length === 0 ? (
                       <div className="text-[11.5px] text-muted-foreground">
                         {srv.status === "connected"

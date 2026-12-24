@@ -324,6 +324,22 @@ export const tauriBridge = {
     connectServer: (name: string, workspace?: string | null) =>
       invoke<McpServerState>("mcp_connect_server", { name, workspace: workspace ?? null }),
     disconnectServer: (name: string) => invoke<void>("mcp_disconnect_server", { name }),
+    oauthSignin: (name: string, workspace?: string | null) =>
+      invoke<McpServerState>("mcp_oauth_signin", { name, workspace: workspace ?? null }),
+    oauthSignout: (name: string, workspace?: string | null) =>
+      invoke<void>("mcp_oauth_signout", { name, workspace: workspace ?? null }),
+    setHttpAuth: (
+      name: string,
+      headerName: string,
+      headerValue: string,
+      workspace?: string | null,
+    ) =>
+      invoke<McpServerState>("mcp_set_http_auth", {
+        name,
+        headerName,
+        headerValue,
+        workspace: workspace ?? null,
+      }),
     autoConnect: (
       spec: string,
       name?: string | null,

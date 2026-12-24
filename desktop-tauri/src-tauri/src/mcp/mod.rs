@@ -1,3 +1,5 @@
+pub mod oauth;
+
 use crate::db::now_ms;
 use crate::error::{AppError, AppResult};
 use crate::extensions::{
@@ -80,6 +82,10 @@ pub struct McpServerState {
     pub resources: Vec<McpResourceInfo>,
     pub last_error: Option<String>,
     pub connected_at: Option<i64>,
+    #[serde(default)]
+    pub oauth_authenticated: bool,
+    #[serde(default)]
+    pub oauth_required: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -235,6 +241,21 @@ impl McpManager {
             .map(|(name, source, removable, config)| {
                 let enabled = !config.disabled && !ext_state.disabled_mcp_servers.contains(&name);
                 let rt = statuses.get(&name);
+                let is_http = config.transport_kind() == "http";
+                let oauth_authenticated =
+                    is_http && oauth::has_stored_token(&name, config.url.as_deref());
+                let last_err = rt.and_then(|r| r.last_error.clone());
+                let oauth_required = is_http
+                    && last_err
+                        .as_deref()
+                        .map(|e| {
+                            e.contains("HTTP 401")
+                                || e.contains("HTTP 403")
+                                || e.to_lowercase().contains("oauth")
+                                || e.to_lowercase().contains("invalid_token")
+                                || e.to_lowercase().contains("unauthorized")
+                        })
+                        .unwrap_or(false);
                 McpServerState {
                     transport: config.transport_kind().to_string(),
                     name,
@@ -248,8 +269,10 @@ impl McpManager {
                     server_version: rt.and_then(|r| r.server_version.clone()),
                     tools: rt.map(|r| r.tools.clone()).unwrap_or_default(),
                     resources: rt.map(|r| r.resources.clone()).unwrap_or_default(),
-                    last_error: rt.and_then(|r| r.last_error.clone()),
+                    last_error: last_err,
                     connected_at: rt.and_then(|r| r.connected_at),
+                    oauth_authenticated,
+                    oauth_required,
                 }
             })
             .collect();
@@ -507,6 +530,71 @@ impl McpManager {
         }
     }
 
+    /// Launches interactive OAuth 2.1 + PKCE sign-in for an HTTP MCP server and immediately connects it.
+    pub async fn oauth_signin_server(
+        &self,
+        name: &str,
+        workspace: Option<&str>,
+    ) -> AppResult<McpServerState> {
+        let servers = self.discover_configured_servers(workspace);
+        let (_, _, _, cfg) = servers
+            .into_iter()
+            .find(|(n, _, _, _)| n == name)
+            .ok_or_else(|| AppError::msg(format!("MCP server '{name}' is not configured.")))?;
+        let url = cfg
+            .url
+            .as_deref()
+            .filter(|s| !s.trim().is_empty())
+            .ok_or_else(|| AppError::msg(format!("MCP server '{name}' is not an HTTP OAuth server.")))?;
+
+        oauth::run_oauth_signin(name, url.trim()).await?;
+        self.connect_server(name, workspace).await
+    }
+
+    pub async fn oauth_signout_server(
+        &self,
+        name: &str,
+        workspace: Option<&str>,
+    ) -> AppResult<()> {
+        let url = self
+            .discover_configured_servers(workspace)
+            .into_iter()
+            .find(|(n, _, _, _)| n == name)
+            .and_then(|(_, _, _, cfg)| cfg.url);
+        self.disconnect_server(name).await;
+        oauth::clear_token(name, url.as_deref())
+    }
+
+    /// Saves a manual Bearer token or custom auth header for an HTTP MCP server and connects.
+    pub async fn set_http_auth_header(
+        &self,
+        name: &str,
+        header_name: &str,
+        header_value: &str,
+        workspace: Option<&str>,
+    ) -> AppResult<McpServerState> {
+        let servers = self.discover_configured_servers(workspace);
+        let (_, _, _, mut cfg) = servers
+            .into_iter()
+            .find(|(n, _, _, _)| n == name)
+            .ok_or_else(|| AppError::msg(format!("MCP server '{name}' is not configured.")))?;
+        let hkey = if header_name.trim().is_empty() {
+            "Authorization".to_string()
+        } else {
+            header_name.trim().to_string()
+        };
+        let mut hval = header_value.trim().to_string();
+        if hkey.eq_ignore_ascii_case("authorization")
+            && !hval.to_lowercase().starts_with("bearer ")
+            && !hval.to_lowercase().starts_with("basic ")
+        {
+            hval = format!("Bearer {hval}");
+        }
+        cfg.headers.insert(hkey, hval);
+        self.upsert_server_config(name, &cfg)?;
+        self.connect_server(name, workspace).await
+    }
+
     pub async fn disconnect_server(&self, name: &str) {
         let removed = self.sessions.lock().await.remove(name);
         if let Some(arc) = removed {
@@ -594,9 +682,18 @@ impl McpManager {
                 .connect_timeout(Duration::from_secs(15))
                 .timeout(Duration::from_secs(60))
                 .build()?;
+            let mut merged_headers = cfg.headers.clone();
+            let has_explicit_auth = merged_headers
+                .keys()
+                .any(|k| k.eq_ignore_ascii_case("authorization"));
+            if !has_explicit_auth {
+                if let Some(tok) = oauth::get_valid_access_token(server_name, url.trim()).await {
+                    merged_headers.insert("Authorization".to_string(), format!("Bearer {tok}"));
+                }
+            }
             LiveTransport::Http {
                 url: url.trim().to_string(),
-                headers: cfg.headers.clone(),
+                headers: merged_headers,
                 session_id: None,
                 client,
             }

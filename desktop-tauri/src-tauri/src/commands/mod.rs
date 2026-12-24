@@ -1239,6 +1239,47 @@ pub async fn mcp_disconnect_server(
 }
 
 #[tauri::command]
+pub async fn mcp_oauth_signin(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    workspace: Option<String>,
+) -> AppResult<McpServerState> {
+    let res = state.mcp.oauth_signin_server(&name, workspace.as_deref()).await;
+    let _ = app.emit("extensions:updated", ());
+    res
+}
+
+#[tauri::command]
+pub async fn mcp_oauth_signout(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    workspace: Option<String>,
+) -> AppResult<()> {
+    let res = state.mcp.oauth_signout_server(&name, workspace.as_deref()).await;
+    let _ = app.emit("extensions:updated", ());
+    res
+}
+
+#[tauri::command]
+pub async fn mcp_set_http_auth(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    header_name: String,
+    header_value: String,
+    workspace: Option<String>,
+) -> AppResult<McpServerState> {
+    let res = state
+        .mcp
+        .set_http_auth_header(&name, &header_name, &header_value, workspace.as_deref())
+        .await;
+    let _ = app.emit("extensions:updated", ());
+    res
+}
+
+#[tauri::command]
 pub async fn mcp_auto_connect(
     app: AppHandle,
     state: State<'_, AppState>,

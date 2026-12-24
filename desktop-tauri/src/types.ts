@@ -600,6 +600,8 @@ export interface McpServerState {
   resources: McpResourceInfo[];
   lastError: string | null;
   connectedAt: number | null;
+  oauthAuthenticated?: boolean;
+  oauthRequired?: boolean;
 }
 
 export interface McpConnectReport {
