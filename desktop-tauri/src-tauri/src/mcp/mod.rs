@@ -847,8 +847,9 @@ impl McpManager {
         })
     }
 
-    /// Autonomous MCP connector: parses a preset name, URL, npx/uvx command, npm package, or JSON snippet,
-    /// saves it to KX3 Code's `mcp_config.json`, connects live, and discovers all its tools!
+    /// Autonomous MCP connector: parses a preset name, URL, npx/uvx command, npm package, or JSON snippet.
+    /// If `spec` refers to an already-configured server (e.g. from an enabled plugin like `blender`),
+    /// connects that existing server directly without overwriting its working config!
     pub async fn auto_connect_from_spec(
         &self,
         spec: &str,
@@ -856,6 +857,51 @@ impl McpManager {
         explicit_env: Option<HashMap<String, String>>,
         workspace: Option<&str>,
     ) -> AppResult<McpConnectReport> {
+        let trimmed = spec.trim();
+        let is_plain_name = !trimmed.contains("://")
+            && !trimmed.contains('{')
+            && !trimmed.contains(' ');
+        if is_plain_name && explicit_env.as_ref().map(|m| m.is_empty()).unwrap_or(true) {
+            let slug = sanitize_slug(explicit_name.unwrap_or(trimmed));
+            if let Some((existing_name, _, _, existing_cfg)) = self
+                .discover_configured_servers(workspace)
+                .into_iter()
+                .find(|(n, _, _, _)| sanitize_slug(n) == slug || n.eq_ignore_ascii_case(trimmed))
+            {
+                let transport = existing_cfg.transport_kind().to_string();
+                let cfg_path = kx3_mcp_config_path().to_string_lossy().to_string();
+                return match self.connect_server(&existing_name, workspace).await {
+                    Ok(state) => Ok(McpConnectReport {
+                        ok: true,
+                        server_name: state.name.clone(),
+                        transport,
+                        status: state.status,
+                        config_path: cfg_path,
+                        tools: state.tools.clone(),
+                        missing_env_hints: vec![],
+                        message: format!(
+                            "Connected existing MCP server '{}' and discovered {} tool(s).",
+                            state.name,
+                            state.tools.len()
+                        ),
+                    }),
+                    Err(err) => Ok(McpConnectReport {
+                        ok: false,
+                        server_name: existing_name.clone(),
+                        transport,
+                        status: "error".into(),
+                        config_path: cfg_path,
+                        tools: vec![],
+                        missing_env_hints: vec![],
+                        message: format!(
+                            "Existing MCP server '{}' failed handshake: {}",
+                            existing_name, err
+                        ),
+                    }),
+                };
+            }
+        }
+
         let mut parsed = parse_mcp_spec(spec, explicit_name, workspace)
             .ok_or_else(|| AppError::msg(format!(
                 "Could not determine MCP server configuration from '{spec}'. Specify a preset name (e.g. context7, filesystem, memory, playwright, github, figma), an https://.../mcp URL, an npx/uvx command, or a JSON config."
@@ -1311,8 +1357,8 @@ pub fn parse_mcp_spec(
     None
 }
 
-/// Detects natural-language chat messages asking KX3 Code to connect/add an MCP server
-/// (e.g. "подключи mcp context7", "подключи мсп filesystem", "connect playwright mcp", "добавь мцп https://...").
+/// Detects ONLY explicit slash commands (`/mcp connect ...`, `/mcp add ...`, `/mcp install ...`).
+/// Never intercepts or hijacks normal natural-language user prompts!
 pub fn detect_chat_mcp_connect_intent(
     prompt: &str,
     workspace: Option<&str>,
@@ -1322,63 +1368,23 @@ pub fn detect_chat_mcp_connect_intent(
         return None;
     }
 
-    // Explicit slash command `/mcp connect ...` or `/mcp add ...`
     let lower = trimmed.to_lowercase();
-    if lower.starts_with("/mcp ") {
-        let rest = trimmed[5..].trim();
-        let rest_low = rest.to_lowercase();
-        let payload = if rest_low.starts_with("connect ") {
-            rest[8..].trim()
-        } else if rest_low.starts_with("add ") {
-            rest[4..].trim()
-        } else if rest_low.starts_with("install ") {
-            rest[8..].trim()
-        } else {
-            return None;
-        };
-        return parse_mcp_spec(payload, None, workspace);
-    }
-
-    // Natural language detection: requires BOTH an MCP keyword AND a connect/add/install verb
-    let has_mcp_word = lower.contains("mcp")
-        || lower.contains("мсп")
-        || lower.contains("мцп");
-    if !has_mcp_word {
+    if !lower.starts_with("/mcp ") {
         return None;
     }
 
-    let action_verbs = [
-        "подключ", "добав", "установ", "постав", "настро", "включ", "прикрут", "законнект",
-        "connect", "add ", "install", "enable", "attach", "setup", "set up", "configure",
-    ];
-    if !action_verbs.iter().any(|v| lower.contains(v)) {
+    let rest = trimmed[5..].trim();
+    let rest_low = rest.to_lowercase();
+    let payload = if rest_low.starts_with("connect ") {
+        rest[8..].trim()
+    } else if rest_low.starts_with("add ") {
+        rest[4..].trim()
+    } else if rest_low.starts_with("install ") {
+        rest[8..].trim()
+    } else {
         return None;
-    }
-
-    // Ignore pure questions like "как подключить mcp?" unless an explicit server/URL/command is present
-    let is_pure_question = (lower.starts_with("как ") || lower.starts_with("how "))
-        && trimmed.ends_with('?')
-        && !lower.contains("http://")
-        && !lower.contains("https://")
-        && !lower.contains("npx ");
-    if is_pure_question {
-        return None;
-    }
-
-    let mut req = parse_mcp_spec(trimmed, None, workspace)?;
-    // Detect compound prompt like "подключи mcp context7 и найди доки по tauri"
-    req.has_followup_task = lower.contains(" и ")
-        && (lower.contains("найд")
-            || lower.contains("провер")
-            || lower.contains("сдела")
-            || lower.contains("покаж")
-            || lower.contains("исправ")
-            || lower.contains("используй")
-            || lower.contains("search")
-            || lower.contains("find")
-            || lower.contains("check")
-            || lower.contains("use it"));
-    Some(req)
+    };
+    parse_mcp_spec(payload, None, workspace)
 }
 
 fn derive_name_from_url(url: &str) -> String {
@@ -1481,25 +1487,20 @@ mod tests {
 
     #[test]
     fn detects_russian_and_english_mcp_connect_requests() {
-        let r1 = detect_chat_mcp_connect_intent("подключи mcp context7", None).unwrap();
+        // Explicit slash commands still work
+        let r1 = detect_chat_mcp_connect_intent("/mcp connect context7", None).unwrap();
         assert_eq!(r1.server_name, "context7");
         assert_eq!(r1.config.url.as_deref(), Some("https://mcp.context7.com/mcp"));
-        assert!(!r1.has_followup_task);
 
-        let r2 = detect_chat_mcp_connect_intent("подключи мсп filesystem", Some(r"e:\agentkx3")).unwrap();
-        assert_eq!(r2.server_name, "filesystem");
-        assert_eq!(r2.config.command.as_deref(), Some("npx"));
-        assert!(r2.config.args.iter().any(|a| a == r"e:\agentkx3"));
+        let r2 = detect_chat_mcp_connect_intent("/mcp add https://mcp.linear.app/mcp", None).unwrap();
+        assert_eq!(r2.server_name, "linear");
+        assert_eq!(r2.config.url.as_deref(), Some("https://mcp.linear.app/mcp"));
 
-        let r3 = detect_chat_mcp_connect_intent("connect https://mcp.linear.app/mcp mcp", None).unwrap();
-        assert_eq!(r3.server_name, "linear");
-        assert_eq!(r3.config.url.as_deref(), Some("https://mcp.linear.app/mcp"));
-
-        let r4 = detect_chat_mcp_connect_intent("подключи mcp context7 и найди доки по tauri", None).unwrap();
-        assert_eq!(r4.server_name, "context7");
-        assert!(r4.has_followup_task);
-
-        // Must NOT false-trigger on regular coding messages
+        // Must NEVER hijack regular user prompts even if they mention Blender/MCP/connected/installed!
+        assert!(detect_chat_mcp_connect_intent(
+            "Before proceeding, recheck all available Blender integrations, connected MCP tools, installed add-ons.",
+            None
+        ).is_none());
         assert!(detect_chat_mcp_connect_intent("исправь баг в Sidebar.tsx", None).is_none());
         assert!(detect_chat_mcp_connect_intent("как работает mcp протокол?", None).is_none());
     }

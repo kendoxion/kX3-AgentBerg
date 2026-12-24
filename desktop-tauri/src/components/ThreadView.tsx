@@ -618,13 +618,7 @@ export function ThreadView() {
 
   const isLocalExtensionIntent = (raw: string) => {
     const low = raw.trim().toLowerCase();
-    if (low.startsWith("/mcp") || low.startsWith("/skill") || low.startsWith("/plugin")) return true;
-    const hasMcp = low.includes("mcp") || low.includes("мсп") || low.includes("мцп");
-    const hasVerb = [
-      "подключ", "добав", "установ", "постав", "настро", "включ",
-      "connect", "add ", "install", "enable", "setup",
-    ].some((v) => low.includes(v));
-    return hasMcp && hasVerb;
+    return low.startsWith("/mcp ") || low === "/mcp" || low.startsWith("/skill") || low.startsWith("/plugin");
   };
 
   const handleSubmit = async () => {
