@@ -467,6 +467,8 @@ pub async fn run_claude_cli_turn(
     workspace_path: Option<&str>,
     permission_mode: &str,
     native_session_id: Option<&str>,
+    mcp_config_path: Option<&Path>,
+    plugin_dirs: &[PathBuf],
     cancel: &CancellationToken,
 ) -> AppResult<MessageEntity> {
     let bin = resolve_cli_binary("claude", &provider.binary_path).ok_or_else(|| {
@@ -516,6 +518,14 @@ pub async fn run_claude_cli_turn(
         }
         _ => {
             cmd.args(["--permission-mode", "default"]);
+        }
+    }
+    if let Some(mcp_path) = mcp_config_path.filter(|p| p.is_file()) {
+        cmd.arg("--mcp-config").arg(mcp_path);
+    }
+    for pdir in plugin_dirs {
+        if pdir.is_dir() {
+            cmd.arg("--plugin-dir").arg(pdir);
         }
     }
     for extra in &provider.launch_args {

@@ -11,6 +11,7 @@ import { tauriBridge } from "@/transport/tauriBridge";
 export function App() {
   const bootstrap = useAppStore((s) => s.bootstrap);
   const handleStreamEvent = useAppStore((s) => s.handleStreamEvent);
+  const refreshExtensions = useAppStore((s) => s.refreshExtensions);
   const toasts = useAppStore((s) => s.toasts);
   const dismissToast = useAppStore((s) => s.dismissToast);
   const sidebarOpen = useAppStore((s) => s.sidebarOpen);
@@ -24,16 +25,26 @@ export function App() {
   useEffect(() => {
     void bootstrap();
     let unlisten: (() => void) | undefined;
+    let unlistenExt: (() => void) | undefined;
     void tauriBridge.chat
       .onStreamEvent((ev) => handleStreamEvent(ev))
       .then((u) => {
         unlisten = u;
       })
       .catch(() => {});
+    void tauriBridge.extensions
+      .onUpdated(() => {
+        void refreshExtensions();
+      })
+      .then((u) => {
+        unlistenExt = u;
+      })
+      .catch(() => {});
     return () => {
       unlisten?.();
+      unlistenExt?.();
     };
-  }, [bootstrap, handleStreamEvent]);
+  }, [bootstrap, handleStreamEvent, refreshExtensions]);
 
   // Global keyboard shortcuts matching T3 Code
   useEffect(() => {

@@ -12,13 +12,17 @@ import {
   FolderOpen,
   Mic,
   MicOff,
+  Package,
   Paperclip,
   Play,
+  Plug,
+  PlugZap,
   Settings,
   Shield,
   ShieldAlert,
   ShieldCheck,
   ShieldOff,
+  Sparkles,
   Square,
   Terminal as TerminalIcon,
   Wrench,
@@ -89,7 +93,13 @@ function ToolCallCard({ tc }: { tc: ToolCallItem }) {
         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-[12px] transition-colors hover:bg-white/[0.03]"
       >
         <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotClass}`} />
-        {tc.name.includes("command") || tc.name.includes("shell") ? (
+        {tc.name.startsWith("mcp") ? (
+          <Plug className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+        ) : tc.name.startsWith("skill") ? (
+          <Sparkles className="h-3.5 w-3.5 shrink-0 text-primary" />
+        ) : tc.name.startsWith("plugin") ? (
+          <Package className="h-3.5 w-3.5 shrink-0 text-sky-400" />
+        ) : tc.name.includes("command") || tc.name.includes("shell") ? (
           <TerminalIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
         ) : tc.name.includes("file") || tc.name.includes("diff") ? (
           <FileCode2 className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
@@ -351,6 +361,8 @@ export function ThreadView() {
   const pendingApprovals = useAppStore((s) => s.pendingApprovals);
   const modelsByProvider = useAppStore((s) => s.modelsByProvider);
   const cliStatuses = useAppStore((s) => s.cliStatuses);
+  const skills = useAppStore((s) => s.skills);
+  const mcpServers = useAppStore((s) => s.mcpServers);
 
   const sendMessage = useAppStore((s) => s.sendMessage);
   const cancelGeneration = useAppStore((s) => s.cancelGeneration);
@@ -360,12 +372,15 @@ export function ThreadView() {
   const pickAndAddProject = useAppStore((s) => s.pickAndAddProject);
   const fetchModelsForProvider = useAppStore((s) => s.fetchModelsForProvider);
   const saveSettings = useAppStore((s) => s.saveSettings);
+  const refreshExtensions = useAppStore((s) => s.refreshExtensions);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<AttachmentItem[]>([]);
   const [permMenuOpen, setPermMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [mcpPopoverOpen, setMcpPopoverOpen] = useState(false);
+  const [mcpQuickBusy, setMcpQuickBusy] = useState<string | null>(null);
   const [pickerProviderId, setPickerProviderId] = useState<string | null>(null);
   const [listeningVoice, setListeningVoice] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -503,12 +518,24 @@ export function ThreadView() {
     }
   };
 
+  const isLocalExtensionIntent = (raw: string) => {
+    const low = raw.trim().toLowerCase();
+    if (low.startsWith("/mcp") || low.startsWith("/skill") || low.startsWith("/plugin")) return true;
+    const hasMcp = low.includes("mcp") || low.includes("мсп") || low.includes("мцп");
+    const hasVerb = [
+      "подключ", "добав", "установ", "постав", "настро", "включ",
+      "connect", "add ", "install", "enable", "setup",
+    ].some((v) => low.includes(v));
+    return hasMcp && hasVerb;
+  };
+
   const handleSubmit = async () => {
     if (isStreaming) {
       await cancelGeneration();
       return;
     }
-    if (!hasProviderReady) {
+    const isDirectExt = isLocalExtensionIntent(input);
+    if (!hasProviderReady && !isDirectExt) {
       openSettings("providers");
       return;
     }
@@ -599,6 +626,44 @@ export function ThreadView() {
       ]
     : [];
 
+  // Interactive `$` Skills & `/` Slash Commands autocomplete matching Antigravity
+  const dollarMatch = /(?:^|\s)\$([a-zA-Z0-9_-]*)$/.exec(input);
+  const skillSuggestions = useMemo(() => {
+    if (!dollarMatch) return [];
+    const q = dollarMatch[1].toLowerCase();
+    return skills
+      .filter((s) => s.enabled && (!q || s.id.toLowerCase().includes(q) || s.description.toLowerCase().includes(q)))
+      .slice(0, 7);
+  }, [dollarMatch?.[1], skills]);
+
+  const SLASH_COMMANDS = useMemo(
+    () => [
+      { cmd: "/mcp connect context7", desc: "Connect Context7 live documentation MCP" },
+      { cmd: "/mcp connect filesystem", desc: "Connect local workspace Filesystem MCP" },
+      { cmd: "/mcp connect playwright", desc: "Connect Playwright browser automation MCP" },
+      { cmd: "/mcp connect memory", desc: "Connect Knowledge Graph Memory MCP" },
+      { cmd: "/mcp list", desc: "Show configured & live MCP servers and tools" },
+      { cmd: "/skills", desc: "List all active Antigravity & KX3 skills" },
+      { cmd: "/plugins", desc: "List installed plugins and bundles" },
+      { cmd: "/plugin install kx3-engineering-kit", desc: "Install KX3 Engineering Pack plugin" },
+    ],
+    [],
+  );
+
+  const slashSuggestions = useMemo(() => {
+    if (!input.startsWith("/") || input.includes("\n")) return [];
+    const q = input.toLowerCase();
+    return SLASH_COMMANDS.filter((c) => c.cmd.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q)).slice(0, 6);
+  }, [input, SLASH_COMMANDS]);
+
+  const connectedMcpServers = mcpServers.filter((s) => s.status === "connected");
+  const connectedMcpTools = connectedMcpServers.reduce((acc, s) => acc + s.tools.length, 0);
+
+  const applySkillSuggestion = (skillId: string) => {
+    setInput((prev) => prev.replace(/\$([a-zA-Z0-9_-]*)$/, `$${skillId} `));
+    textareaRef.current?.focus();
+  };
+
   const composerElement = (
     <div
       className="w-full max-w-[690px]"
@@ -617,6 +682,58 @@ export function ThreadView() {
             : "border-white/[0.09] focus-within:border-white/[0.18]"
         }`}
       >
+        {/* Interactive `$` Skills Autocomplete Popover */}
+        {skillSuggestions.length > 0 && (
+          <div className="absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden rounded-xl border border-white/[0.12] bg-popover p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
+            <div className="mb-1 flex items-center justify-between px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <Sparkles className="h-3 w-3 text-primary" />
+                <span>Skills ($ trigger)</span>
+              </span>
+              <span>Click to insert</span>
+            </div>
+            {skillSuggestions.map((sk) => (
+              <button
+                key={`${sk.source}:${sk.id}`}
+                type="button"
+                onClick={() => applySkillSuggestion(sk.id)}
+                className="flex w-full items-start justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/[0.06]"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="font-mono text-[12px] font-medium text-foreground">${sk.id}</div>
+                  <div className="truncate text-[11px] text-muted-foreground">{sk.description}</div>
+                </div>
+                <span className="shrink-0 rounded bg-white/[0.06] px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                  {sk.source}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Interactive `/` Commands Autocomplete Popover */}
+        {skillSuggestions.length === 0 && slashSuggestions.length > 0 && (
+          <div className="absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden rounded-xl border border-white/[0.12] bg-popover p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
+            <div className="mb-1 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+              Commands (/mcp, /skills, /plugins)
+            </div>
+            {slashSuggestions.map((sc) => (
+              <button
+                key={sc.cmd}
+                type="button"
+                onClick={() => {
+                  setInput(sc.cmd);
+                  textareaRef.current?.focus();
+                }}
+                className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/[0.06]"
+              >
+                <span className="font-mono text-[12px] font-medium text-primary">{sc.cmd}</span>
+                <span className="truncate text-[11px] text-muted-foreground">{sc.desc}</span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Attached image thumbnails & files */}
         {attachments.length > 0 && (
           <div className="flex flex-wrap items-center gap-2 border-b border-border/60 px-3.5 pt-3 pb-2.5">
@@ -679,7 +796,7 @@ export function ThreadView() {
 
         {/* Exact T3 Code Composer bottom bar matching Screenshot 4 */}
         <div className="flex items-center justify-between gap-2 px-3 pb-2.5 pt-1">
-          <div className="flex items-center gap-1">
+          <div className="relative flex items-center gap-1">
             <button
               type="button"
               onClick={() => void handlePickAttachments()}
@@ -688,6 +805,165 @@ export function ThreadView() {
             >
               <Paperclip className="h-4 w-4" />
             </button>
+
+            {/* Compact Antigravity-style MCP / Skills / Plugins Quick Pill */}
+            <button
+              type="button"
+              onClick={() => setMcpPopoverOpen((v) => !v)}
+              title="MCP Servers, Plugins & Skills"
+              className={`inline-flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] transition-colors ${
+                connectedMcpServers.length > 0
+                  ? "bg-emerald-500/12 text-emerald-300 hover:bg-emerald-500/20"
+                  : "text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
+              }`}
+            >
+              <PlugZap className="h-3.5 w-3.5" />
+              <span className="font-mono">
+                {connectedMcpServers.length > 0
+                  ? `MCP ${connectedMcpServers.length} · ${connectedMcpTools}`
+                  : "MCP"}
+              </span>
+            </button>
+
+            {mcpPopoverOpen && (
+              <div className="absolute bottom-9 left-0 z-50 w-[330px] overflow-hidden rounded-xl border border-white/[0.12] bg-popover shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
+                <div className="flex items-center justify-between border-b border-white/[0.07] bg-black/25 px-3 py-2">
+                  <span className="text-[11.5px] font-semibold text-foreground">
+                    MCP & Extensions
+                  </span>
+                  <div className="flex items-center gap-1.5 text-[11px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMcpPopoverOpen(false);
+                        openSettings("skills");
+                      }}
+                      className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
+                    >
+                      Skills ({skills.filter((s) => s.enabled).length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMcpPopoverOpen(false);
+                        openSettings("plugins");
+                      }}
+                      className="rounded px-1.5 py-0.5 text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
+                    >
+                      Plugins
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMcpPopoverOpen(false);
+                        openSettings("mcp");
+                      }}
+                      className="rounded bg-primary/20 px-1.5 py-0.5 text-primary hover:bg-primary/30"
+                    >
+                      Manage
+                    </button>
+                  </div>
+                </div>
+
+                <div className="max-h-48 overflow-y-auto p-1.5">
+                  {mcpServers.length === 0 ? (
+                    <div className="px-2.5 py-3 text-[11.5px] text-muted-foreground">
+                      No MCP servers connected yet. Pick one below or type{" "}
+                      <code className="font-mono text-foreground">подключи mcp context7</code> in chat.
+                    </div>
+                  ) : (
+                    mcpServers.slice(0, 10).map((srv) => {
+                      const busy = mcpQuickBusy === srv.name;
+                      return (
+                        <div
+                          key={`${srv.source}:${srv.name}`}
+                          className="flex items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-[12px] hover:bg-white/[0.04]"
+                        >
+                          <div className="flex min-w-0 items-center gap-2">
+                            <span
+                              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                                srv.status === "connected"
+                                  ? "bg-emerald-400"
+                                  : srv.status === "error"
+                                    ? "bg-red-500"
+                                    : "bg-white/25"
+                              }`}
+                            />
+                            <span className="truncate font-mono text-foreground/90">{srv.name}</span>
+                            {srv.tools.length > 0 && (
+                              <span className="font-mono text-[10px] text-emerald-400">
+                                {srv.tools.length}t
+                              </span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setMcpQuickBusy(srv.name);
+                              try {
+                                if (srv.status === "connected") {
+                                  await tauriBridge.mcp.disconnectServer(srv.name);
+                                } else {
+                                  await tauriBridge.mcp.connectServer(srv.name, activeProject?.path ?? null);
+                                }
+                                await refreshExtensions();
+                              } catch (err) {
+                                pushToast("MCP error", String(err), "error");
+                              } finally {
+                                setMcpQuickBusy(null);
+                              }
+                            }}
+                            className="shrink-0 rounded border border-white/[0.1] bg-white/[0.04] px-2 py-0.5 text-[10.5px] text-muted-foreground hover:text-foreground"
+                          >
+                            {busy ? "…" : srv.status === "connected" ? "Stop" : "Connect"}
+                          </button>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="border-t border-white/[0.07] bg-black/20 p-2">
+                  <div className="mb-1 px-0.5 text-[10px] text-muted-foreground">
+                    One-click connect MCP:
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {["context7", "filesystem", "memory", "playwright", "github"].map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        disabled={mcpQuickBusy !== null}
+                        onClick={async () => {
+                          setMcpQuickBusy(preset);
+                          try {
+                            const rep = await tauriBridge.mcp.autoConnect(
+                              preset,
+                              preset,
+                              null,
+                              activeProject?.path ?? null,
+                            );
+                            await refreshExtensions();
+                            pushToast(
+                              rep.ok ? `Connected ${rep.serverName}` : `Saved ${rep.serverName}`,
+                              rep.message,
+                              rep.ok ? "success" : "info",
+                            );
+                          } catch (err) {
+                            pushToast("MCP connect failed", String(err), "error");
+                          } finally {
+                            setMcpQuickBusy(null);
+                          }
+                        }}
+                        className="rounded-md border border-white/[0.09] bg-white/[0.04] px-2 py-0.5 font-mono text-[10.5px] text-foreground/85 hover:border-primary/60 hover:bg-primary/15"
+                      >
+                        {mcpQuickBusy === preset ? "…" : `+ ${preset}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="flex items-center gap-2">

@@ -2,25 +2,34 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
+  AntigravityImportReport,
   AppSettings,
   AttachmentItem,
   ChatStreamEvent,
   CliInstallResult,
   CliProviderStatus,
+  ExtensionsStateFile,
   FileEntry,
   FileRevisionEntity,
   GitSummary,
   HarnessMode,
   LegacyImportReport,
+  MarketplaceItem,
+  McpConnectReport,
+  McpServerConfig,
+  McpServerState,
   MemoryEntity,
   MessageEntity,
   ModelInfo,
   PermissionMode,
+  PluginItem,
   ProjectEntity,
   PtyDataEvent,
   PtyExitEvent,
   ReasoningEffort,
   ScheduledTask,
+  SkillDetail,
+  SkillItem,
   SnapshotEntry,
   SystemDiagnostics,
   ThreadEntity,
@@ -212,5 +221,92 @@ export const tauriBridge = {
     vacuumDb: () => invoke<{ reclaimedBytes: number; dbSizeBytes: number }>("maintenance_vacuum_db"),
     clearArchived: () => invoke<number>("maintenance_clear_archived"),
     openInExplorer: (path: string) => invoke<void>("shell_open_in_explorer", { path }),
+  },
+
+  // Antigravity-style Skills, Plugins, Marketplace & Live MCP Servers
+  extensions: {
+    listSkills: (workspace?: string | null) =>
+      invoke<SkillItem[]>("skills_list", { workspace: workspace ?? null }),
+    readSkill: (skillId: string, workspace?: string | null) =>
+      invoke<SkillDetail>("skills_read", { skillId, workspace: workspace ?? null }),
+    saveSkill: (input: {
+      name: string;
+      description: string;
+      body: string;
+      scope: "global" | "workspace";
+      workspace?: string | null;
+    }) => invoke<SkillItem>("skills_save", { input: { ...input, workspace: input.workspace ?? null } }),
+    toggleSkill: (skillId: string, enabled: boolean) =>
+      invoke<void>("skills_toggle", { skillId, enabled }),
+    deleteSkill: (skillId: string, workspace?: string | null) =>
+      invoke<void>("skills_delete", { skillId, workspace: workspace ?? null }),
+
+    listPlugins: (workspace?: string | null) =>
+      invoke<PluginItem[]>("plugins_list", { workspace: workspace ?? null }),
+    togglePlugin: (pluginId: string, enabled: boolean) =>
+      invoke<void>("plugins_toggle", { pluginId, enabled }),
+    installPlugin: (presetId: string, workspace?: string | null) =>
+      invoke<PluginItem>("plugins_install", { presetId, workspace: workspace ?? null }),
+    uninstallPlugin: (pluginId: string) => invoke<void>("plugins_uninstall", { pluginId }),
+
+    listMarketplace: (workspace?: string | null) =>
+      invoke<MarketplaceItem[]>("marketplace_list", { workspace: workspace ?? null }),
+    getState: () => invoke<ExtensionsStateFile>("extensions_get_state"),
+    setSyncAntigravity: (enabled: boolean) =>
+      invoke<ExtensionsStateFile>("extensions_set_sync_antigravity", { enabled }),
+    importFromAntigravity: (workspace?: string | null) =>
+      invoke<AntigravityImportReport>("extensions_import_antigravity", { workspace: workspace ?? null }),
+
+    onUpdated: (handler: () => void): Promise<UnlistenFn> =>
+      listen("extensions:updated", () => handler()),
+  },
+
+  mcp: {
+    listServers: (workspace?: string | null) =>
+      invoke<McpServerState[]>("mcp_list_servers", { workspace: workspace ?? null }),
+    upsertServer: (
+      name: string,
+      config: McpServerConfig,
+      autoConnect = true,
+      workspace?: string | null,
+    ) =>
+      invoke<McpServerState>("mcp_upsert_server", {
+        name,
+        config,
+        autoConnect,
+        workspace: workspace ?? null,
+      }),
+    removeServer: (name: string) => invoke<void>("mcp_remove_server", { name }),
+    toggleServer: (name: string, enabled: boolean) =>
+      invoke<void>("mcp_toggle_server", { name, enabled }),
+    connectServer: (name: string, workspace?: string | null) =>
+      invoke<McpServerState>("mcp_connect_server", { name, workspace: workspace ?? null }),
+    disconnectServer: (name: string) => invoke<void>("mcp_disconnect_server", { name }),
+    autoConnect: (
+      spec: string,
+      name?: string | null,
+      env?: Record<string, string> | null,
+      workspace?: string | null,
+    ) =>
+      invoke<McpConnectReport>("mcp_auto_connect", {
+        spec,
+        name: name ?? null,
+        env: env ?? null,
+        workspace: workspace ?? null,
+      }),
+    callTool: (
+      serverName: string,
+      toolName: string,
+      args: Record<string, unknown>,
+      workspace?: string | null,
+    ) =>
+      invoke<string>("mcp_call_tool", {
+        serverName,
+        toolName,
+        arguments: args,
+        workspace: workspace ?? null,
+      }),
+    readRawConfig: () => invoke<string>("mcp_read_raw_config"),
+    saveRawConfig: (raw: string) => invoke<void>("mcp_save_raw_config", { raw }),
   },
 };

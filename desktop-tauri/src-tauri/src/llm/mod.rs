@@ -1,6 +1,8 @@
 use crate::db::{now_ms, sha256_hex, Database, MessageEntity, ModelQuirk, ToolCallItem};
 use crate::error::{AppError, AppResult};
+use crate::extensions;
 use crate::git;
+use crate::mcp::{self, McpManager};
 use crate::settings::{AppSettings, ProviderProfile};
 use futures_util::StreamExt;
 use ignore::WalkBuilder;
@@ -9,7 +11,7 @@ use regex::RegexBuilder;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Instant;
@@ -450,7 +452,165 @@ fn harness_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "mcp_connect",
+                "description": "Autonomously configure, save to mcp_config.json, and connect an MCP server live. Accepts a preset name (context7, filesystem, memory, sequential-thinking, playwright, fetch, github, firecrawl, chrome-devtools, sqlite, postgres, brave-search, figma, cloudflare, supabase, notion, linear, stripe, blender), an https://.../mcp URL, an npx/uvx command, an @scope/pkg npm package, or JSON mcpServers config.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "spec": { "type": "string", "description": "Preset name, URL, npx/uvx command, npm package, or JSON config" },
+                        "name": { "type": "string", "description": "Optional custom server ID" },
+                        "env": { "type": "object", "description": "Optional environment variables (e.g. API keys)", "additionalProperties": { "type": "string" } }
+                    },
+                    "required": ["spec"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "mcp_disconnect",
+                "description": "Disconnect a running MCP server by name.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" }
+                    },
+                    "required": ["name"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "mcp_list_servers",
+                "description": "List all configured and live MCP servers with their transport, status, and discovered tools.",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "mcp_call_tool",
+                "description": "Invoke any tool on a configured MCP server (auto-connects if needed).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "server_name": { "type": "string" },
+                        "tool_name": { "type": "string" },
+                        "arguments": { "type": "object" }
+                    },
+                    "required": ["server_name", "tool_name"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "skill_list",
+                "description": "List installed Antigravity-compatible skills across workspace, KX3 Code, plugins, and synced Antigravity roots.",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "skill_read",
+                "description": "Read the full SKILL.md instructions for a named skill (progressive disclosure).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "skill_id": { "type": "string" }
+                    },
+                    "required": ["skill_id"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "skill_create",
+                "description": "Create or update a SKILL.md skill in KX3 Code or the active workspace (.agents/skills).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "description": { "type": "string" },
+                        "body": { "type": "string" },
+                        "scope": { "type": "string", "enum": ["global", "workspace"] }
+                    },
+                    "required": ["name", "description", "body"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "plugin_list",
+                "description": "List installed plugins and their bundled skills, rules, and MCP servers.",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "plugin_install",
+                "description": "Install a plugin or MCP bundle from the KX3 Marketplace by preset ID or name.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "preset_id": { "type": "string" }
+                    },
+                    "required": ["preset_id"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "plugin_toggle",
+                "description": "Enable or disable an installed plugin by ID.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "plugin_id": { "type": "string" },
+                        "enabled": { "type": "boolean" }
+                    },
+                    "required": ["plugin_id", "enabled"]
+                }
+            }
+        }),
     ]
+}
+
+fn build_dynamic_tools(
+    mcp: &McpManager,
+) -> (Vec<Value>, HashMap<String, (String, String)>) {
+    let mut tools = harness_tools_schema();
+    let mut routing: HashMap<String, (String, String)> = HashMap::new();
+    for mt in mcp.list_connected_tools() {
+        let fn_name = mcp::encode_mcp_tool_name(&mt.server_name, &mt.name);
+        if routing.contains_key(&fn_name) {
+            continue;
+        }
+        routing.insert(fn_name.clone(), (mt.server_name.clone(), mt.name.clone()));
+        let schema = if mt.input_schema.is_object() {
+            mt.input_schema.clone()
+        } else {
+            json!({ "type": "object", "properties": {} })
+        };
+        tools.push(json!({
+            "type": "function",
+            "function": {
+                "name": fn_name,
+                "description": format!("[MCP:{}] {}", mt.server_name, mt.description),
+                "parameters": schema
+            }
+        }));
+    }
+    (tools, routing)
 }
 
 fn is_mutating_tool(name: &str) -> bool {
@@ -468,7 +628,228 @@ fn resolve_workspace_path(workspace: Option<&str>, raw: &str) -> std::path::Path
     }
 }
 
-fn execute_tool(
+async fn execute_tool_async(
+    app: &AppHandle,
+    db: &Database,
+    mcp: &McpManager,
+    mcp_routing: &HashMap<String, (String, String)>,
+    thread_id: &str,
+    workspace: Option<&str>,
+    default_shell: &str,
+    name: &str,
+    args_str: &str,
+) -> (String, bool, Option<usize>, Option<usize>) {
+    let args: Value = serde_json::from_str(args_str).unwrap_or(Value::Object(Default::default()));
+
+    // Route dynamically injected `mcp__<server>__<tool>` function calls directly to the live MCP server
+    if let Some((srv, tool)) = mcp_routing.get(name) {
+        return match mcp.call_tool(srv, tool, args, workspace).await {
+            Ok(out) => (truncate_output(out), false, None, None),
+            Err(e) => (format!("MCP call failed: {e}"), true, None, None),
+        };
+    }
+
+    match name {
+        "mcp_connect" => {
+            let Some(spec) = args.get("spec").and_then(|v| v.as_str()) else {
+                return ("Missing required parameter: spec".into(), true, None, None);
+            };
+            let explicit_name = args.get("name").and_then(|v| v.as_str());
+            let explicit_env = args.get("env").and_then(|v| v.as_object()).map(|obj| {
+                obj.iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
+                    .collect::<HashMap<String, String>>()
+            });
+            match mcp
+                .auto_connect_from_spec(spec, explicit_name, explicit_env, workspace)
+                .await
+            {
+                Ok(rep) => {
+                    let _ = app.emit("extensions:updated", ());
+                    let tool_list: Vec<String> = rep
+                        .tools
+                        .iter()
+                        .map(|t| format!("- {}: {}", t.name, t.description.chars().take(100).collect::<String>()))
+                        .collect();
+                    let env_note = if rep.missing_env_hints.is_empty() {
+                        String::new()
+                    } else {
+                        format!("\nOptional/Required ENV keys: {}", rep.missing_env_hints.join(", "))
+                    };
+                    let body = format!(
+                        "{}\nServer: {} ({})\nStatus: {}\nConfig: {}{}\nDiscovered tools ({}):\n{}",
+                        rep.message,
+                        rep.server_name,
+                        rep.transport,
+                        rep.status,
+                        rep.config_path,
+                        env_note,
+                        rep.tools.len(),
+                        if tool_list.is_empty() { "(none)".into() } else { tool_list.join("\n") }
+                    );
+                    (truncate_output(body), !rep.ok, None, None)
+                }
+                Err(e) => (format!("mcp_connect failed: {e}"), true, None, None),
+            }
+        }
+        "mcp_disconnect" => {
+            let Some(srv) = args.get("name").and_then(|v| v.as_str()) else {
+                return ("Missing name".into(), true, None, None);
+            };
+            mcp.disconnect_server(srv).await;
+            let _ = app.emit("extensions:updated", ());
+            (format!("Disconnected MCP server '{srv}'."), false, None, None)
+        }
+        "mcp_list_servers" => {
+            let servers = mcp.list_servers(workspace);
+            if servers.is_empty() {
+                return ("No MCP servers configured.".into(), false, None, None);
+            }
+            let lines: Vec<String> = servers
+                .into_iter()
+                .map(|s| {
+                    let tnames: Vec<String> = s.tools.iter().map(|t| t.name.clone()).collect();
+                    format!(
+                        "- {} [{} | {} | {}] enabled={} tools({})=[{}]",
+                        s.name,
+                        s.transport,
+                        s.status,
+                        s.source,
+                        s.enabled,
+                        tnames.len(),
+                        tnames.join(", ")
+                    )
+                })
+                .collect();
+            (truncate_output(lines.join("\n")), false, None, None)
+        }
+        "mcp_call_tool" => {
+            let (Some(srv), Some(tool)) = (
+                args.get("server_name").and_then(|v| v.as_str()),
+                args.get("tool_name").and_then(|v| v.as_str()),
+            ) else {
+                return ("Missing server_name or tool_name".into(), true, None, None);
+            };
+            let call_args = args.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            match mcp.call_tool(srv, tool, call_args, workspace).await {
+                Ok(out) => (truncate_output(out), false, None, None),
+                Err(e) => (format!("mcp_call_tool failed: {e}"), true, None, None),
+            }
+        }
+        "skill_list" => {
+            let skills = extensions::list_skills(workspace);
+            let lines: Vec<String> = skills
+                .into_iter()
+                .map(|s| format!("- {} [{} | enabled={}] — {}", s.id, s.source, s.enabled, s.description))
+                .collect();
+            (
+                if lines.is_empty() {
+                    "No skills found.".into()
+                } else {
+                    truncate_output(lines.join("\n"))
+                },
+                false,
+                None,
+                None,
+            )
+        }
+        "skill_read" => {
+            let Some(sid) = args.get("skill_id").and_then(|v| v.as_str()) else {
+                return ("Missing skill_id".into(), true, None, None);
+            };
+            match extensions::read_skill(sid, workspace) {
+                Ok(detail) => (truncate_output(detail.content), false, None, None),
+                Err(e) => (format!("skill_read failed: {e}"), true, None, None),
+            }
+        }
+        "skill_create" => {
+            let (Some(sname), Some(desc), Some(body)) = (
+                args.get("name").and_then(|v| v.as_str()),
+                args.get("description").and_then(|v| v.as_str()),
+                args.get("body").and_then(|v| v.as_str()),
+            ) else {
+                return ("Missing name, description, or body".into(), true, None, None);
+            };
+            let scope = args.get("scope").and_then(|v| v.as_str()).unwrap_or("global");
+            match extensions::create_or_update_skill(sname, desc, body, scope, workspace) {
+                Ok(item) => {
+                    let _ = app.emit("extensions:updated", ());
+                    (format!("Saved skill '{}' at {}", item.id, item.path), false, None, None)
+                }
+                Err(e) => (format!("skill_create failed: {e}"), true, None, None),
+            }
+        }
+        "plugin_list" => {
+            let plugins = extensions::list_plugins(workspace);
+            let lines: Vec<String> = plugins
+                .into_iter()
+                .map(|p| {
+                    format!(
+                        "- {} ({}) [{} | enabled={}] skills={} mcps={}",
+                        p.id,
+                        p.name,
+                        p.source,
+                        p.enabled,
+                        p.skill_names.len(),
+                        p.mcp_server_names.len()
+                    )
+                })
+                .collect();
+            (
+                if lines.is_empty() {
+                    "No plugins installed.".into()
+                } else {
+                    truncate_output(lines.join("\n"))
+                },
+                false,
+                None,
+                None,
+            )
+        }
+        "plugin_install" => {
+            let Some(pid) = args.get("preset_id").and_then(|v| v.as_str()) else {
+                return ("Missing preset_id".into(), true, None, None);
+            };
+            match extensions::install_marketplace_plugin(pid, workspace) {
+                Ok(pl) => {
+                    let _ = app.emit("extensions:updated", ());
+                    (
+                        format!(
+                            "Installed plugin '{}' ({}) at {}. Skills: {}, MCPs: {}",
+                            pl.id,
+                            pl.name,
+                            pl.path,
+                            pl.skill_names.len(),
+                            pl.mcp_server_names.len()
+                        ),
+                        false,
+                        None,
+                        None,
+                    )
+                }
+                Err(e) => (format!("plugin_install failed: {e}"), true, None, None),
+            }
+        }
+        "plugin_toggle" => {
+            let (Some(pid), Some(en)) = (
+                args.get("plugin_id").and_then(|v| v.as_str()),
+                args.get("enabled").and_then(|v| v.as_bool()),
+            ) else {
+                return ("Missing plugin_id or enabled".into(), true, None, None);
+            };
+            match extensions::toggle_plugin(pid, en) {
+                Ok(()) => {
+                    let _ = app.emit("extensions:updated", ());
+                    (format!("Plugin '{}' enabled={en}", pid), false, None, None)
+                }
+                Err(e) => (format!("plugin_toggle failed: {e}"), true, None, None),
+            }
+        }
+        _ => execute_tool_sync(db, thread_id, workspace, default_shell, name, args_str),
+    }
+}
+
+fn execute_tool_sync(
     db: &Database,
     thread_id: &str,
     workspace: Option<&str>,
@@ -707,6 +1088,8 @@ fn build_system_prompt(
     harness_mode: &str,
     workspace_path: Option<&str>,
     memories: &[crate::db::MemoryEntity],
+    mcp: &McpManager,
+    latest_user_prompt: &str,
 ) -> String {
     let agent = settings
         .agents
@@ -735,6 +1118,21 @@ fn build_system_prompt(
     if let Some(ws) = workspace_path {
         let branch = git::current_branch(ws).unwrap_or_else(|| "none".into());
         parts.push(format!("Active Workspace: {ws}\nGit Branch: {branch}"));
+    }
+
+    let rules_block = extensions::collect_active_rules(workspace_path);
+    if !rules_block.is_empty() {
+        parts.push(format!("<rules>\n{rules_block}\n</rules>"));
+    }
+
+    let skills_block = extensions::build_skills_prompt_block(workspace_path, latest_user_prompt);
+    if !skills_block.is_empty() {
+        parts.push(skills_block);
+    }
+
+    let mcp_block = mcp::build_mcp_prompt_block(mcp, workspace_path);
+    if !mcp_block.is_empty() {
+        parts.push(mcp_block);
     }
 
     let instant_mems: Vec<String> = memories
@@ -1160,6 +1558,7 @@ pub async fn run_agent_turn(
     app: AppHandle,
     db: Arc<Database>,
     coordinator: Arc<HarnessCoordinator>,
+    mcp: Arc<McpManager>,
     thread_id: String,
     assistant_msg_id: String,
 ) {
@@ -1180,7 +1579,7 @@ pub async fn run_agent_turn(
         },
     );
 
-    let outcome = run_agent_loop_inner(&app, &db, &coordinator, &thread_id, &assistant_msg_id, &cancel).await;
+    let outcome = run_agent_loop_inner(&app, &db, &coordinator, &mcp, &thread_id, &assistant_msg_id, &cancel).await;
     coordinator.finish(&thread_id);
 
     if let Err(err) = outcome {
@@ -1212,10 +1611,59 @@ pub async fn run_agent_turn(
     }
 }
 
+fn has_cyrillic(s: &str) -> bool {
+    s.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c))
+}
+
+async fn finish_direct_assistant_message(
+    app: &AppHandle,
+    db: &Database,
+    thread_id: &str,
+    assistant_msg_id: &str,
+    content: String,
+    tool_calls: Vec<ToolCallItem>,
+) -> AppResult<()> {
+    emit_delta(app, thread_id, assistant_msg_id, "token", &content);
+    let msg = MessageEntity {
+        id: assistant_msg_id.to_string(),
+        thread_id: thread_id.to_string(),
+        role: "assistant".into(),
+        content,
+        reasoning: None,
+        status: "complete".into(),
+        error_text: None,
+        model_id: Some("kx3-extensions".into()),
+        tool_calls,
+        attachments: vec![],
+        prompt_tokens: None,
+        completion_tokens: None,
+        created_at: now_ms(),
+        finished_at: Some(now_ms()),
+    };
+    db.update_message(&msg)?;
+    let _ = app.emit(
+        "chat:event",
+        ChatStreamEvent {
+            thread_id: thread_id.to_string(),
+            message_id: assistant_msg_id.to_string(),
+            kind: "done".into(),
+            delta: None,
+            tool_call: None,
+            approval: None,
+            error: None,
+            prompt_tokens: None,
+            completion_tokens: None,
+            title: None,
+        },
+    );
+    Ok(())
+}
+
 async fn run_agent_loop_inner(
     app: &AppHandle,
     db: &Database,
     coordinator: &HarnessCoordinator,
+    mcp: &McpManager,
     thread_id: &str,
     assistant_msg_id: &str,
     cancel: &CancellationToken,
@@ -1224,37 +1672,6 @@ async fn run_agent_loop_inner(
     let thread = db
         .get_thread(thread_id)?
         .ok_or_else(|| AppError::msg("Thread not found"))?;
-
-    let provider = thread
-        .provider_id
-        .as_deref()
-        .and_then(|pid| settings.providers.iter().find(|p| p.id == pid && p.enabled))
-        .or_else(|| {
-            settings
-                .active_provider_id
-                .as_deref()
-                .and_then(|pid| settings.providers.iter().find(|p| p.id == pid && p.enabled))
-        })
-        .or_else(|| {
-            settings.providers.iter().find(|p| {
-                p.enabled
-                    && (p.format == "CLAUDE_CLI"
-                        || p.format == "CODEX_CLI"
-                        || !p.api_key.trim().is_empty()
-                        || p.format == "LOCAL_OPENAI"
-                        || p.base_url.contains("localhost")
-                        || p.base_url.contains("127.0.0.1"))
-            })
-        })
-        .cloned()
-        .ok_or_else(|| AppError::msg("No enabled LLM provider configured. Open Settings → Providers to sign in to Claude / Codex or add an API key."))?;
-
-    let model_id = thread
-        .model_id
-        .clone()
-        .or_else(|| settings.active_model_id.clone())
-        .or_else(|| settings.new_threads.model.clone())
-        .unwrap_or_else(|| provider.default_model.clone());
 
     let workspace_path = thread
         .project_id
@@ -1301,10 +1718,318 @@ async fn run_agent_loop_inner(
         }
     }
 
+    let latest_user_text = history
+        .iter()
+        .rev()
+        .find(|m| m.role == "user")
+        .map(|m| m.content.clone())
+        .unwrap_or_default();
+    let trimmed_user = latest_user_text.trim();
+    let lower_user = trimmed_user.to_lowercase();
+    let is_ru = has_cyrillic(trimmed_user);
+
+    // ---- 1. Direct Slash Commands for MCP / Skills / Plugins (instant, zero-LLM) ----
+    if lower_user == "/mcp" || lower_user == "/mcp list" {
+        let servers = mcp.list_servers(workspace_path.as_deref());
+        let mut md = if is_ru {
+            format!("### MCP-серверы ({})\n\n", servers.len())
+        } else {
+            format!("### MCP Servers ({})\n\n", servers.len())
+        };
+        if servers.is_empty() {
+            md.push_str(if is_ru {
+                "Серверы ещё не подключены. Напиши например: `подключи mcp context7` или `/mcp connect filesystem`."
+            } else {
+                "No MCP servers configured yet. Try `/mcp connect context7` or ask `connect filesystem mcp`."
+            });
+        } else {
+            for s in servers {
+                let tools_str = if s.tools.is_empty() {
+                    "—".into()
+                } else {
+                    s.tools.iter().map(|t| format!("`{}`", t.name)).collect::<Vec<_>>().join(", ")
+                };
+                md.push_str(&format!(
+                    "- **{}** (`{}` · `{}` · `{}`) — tools ({}): {}\n",
+                    s.name, s.transport, s.status, s.source, s.tools.len(), tools_str
+                ));
+            }
+        }
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, md, vec![]).await;
+    }
+
+    if let Some(rest) = lower_user
+        .strip_prefix("/mcp disconnect ")
+        .or_else(|| lower_user.strip_prefix("/mcp remove "))
+    {
+        let srv = rest.trim().to_string();
+        if lower_user.starts_with("/mcp remove ") {
+            let _ = mcp.remove_server(&srv).await;
+        } else {
+            mcp.disconnect_server(&srv).await;
+        }
+        let _ = app.emit("extensions:updated", ());
+        let msg = if is_ru {
+            format!("MCP-сервер **`{srv}`** отключён.")
+        } else {
+            format!("MCP server **`{srv}`** disconnected.")
+        };
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, msg, vec![]).await;
+    }
+
+    if lower_user == "/skill list" || lower_user == "/skills" {
+        let skills = extensions::list_skills(workspace_path.as_deref());
+        let mut md = format!("### Skills ({})\n\n", skills.len());
+        for s in skills.iter().take(40) {
+            md.push_str(&format!("- **`${}`** (`{}` · {}) — {}\n", s.id, s.source, if s.enabled { "on" } else { "off" }, s.description));
+        }
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, md, vec![]).await;
+    }
+
+    if lower_user == "/plugin list" || lower_user == "/plugins" {
+        let plugins = extensions::list_plugins(workspace_path.as_deref());
+        let mut md = format!("### Plugins ({})\n\n", plugins.len());
+        for p in plugins.iter().take(40) {
+            md.push_str(&format!(
+                "- **{}** (`{}` · {}) — {} skills, {} MCP\n",
+                p.name, p.source, if p.enabled { "enabled" } else { "disabled" }, p.skill_names.len(), p.mcp_server_names.len()
+            ));
+        }
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, md, vec![]).await;
+    }
+
+    if let Some(rest) = trimmed_user
+        .strip_prefix("/plugin install ")
+        .or_else(|| trimmed_user.strip_prefix("/plugins install "))
+    {
+        let pid = rest.trim();
+        let res = extensions::install_marketplace_plugin(pid, workspace_path.as_deref());
+        let _ = app.emit("extensions:updated", ());
+        let md = match res {
+            Ok(pl) => format!(
+                "Installed plugin **{}** (`{}`) at `{}` ({} skills, {} MCP servers).",
+                pl.name, pl.id, pl.path, pl.skill_names.len(), pl.mcp_server_names.len()
+            ),
+            Err(e) => format!("Failed to install plugin `{pid}`: {e}"),
+        };
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, md, vec![]).await;
+    }
+
+    // ---- 2. Autonomous Natural-Language & `/mcp connect` Auto-Connect! ----
+    let mut pre_tool_calls: Vec<ToolCallItem> = Vec::new();
+    let mut auto_connected_note: Option<String> = None;
+
+    if let Some(req) = mcp::detect_chat_mcp_connect_intent(trimmed_user, workspace_path.as_deref()) {
+        let mut tc = ToolCallItem {
+            id: Uuid::new_v4().to_string(),
+            name: "mcp_connect".into(),
+            arguments: json!({
+                "server": req.server_name,
+                "transport": req.config.transport_kind(),
+                "url": req.config.url,
+                "command": req.config.command,
+                "args": req.config.args,
+            })
+            .to_string(),
+            output: None,
+            status: "running".into(),
+            duration_ms: None,
+            added_lines: None,
+            removed_lines: None,
+        };
+        let _ = app.emit(
+            "chat:event",
+            ChatStreamEvent {
+                thread_id: thread_id.to_string(),
+                message_id: assistant_msg_id.to_string(),
+                kind: "tool_start".into(),
+                delta: None,
+                tool_call: Some(tc.clone()),
+                approval: None,
+                error: None,
+                prompt_tokens: None,
+                completion_tokens: None,
+                title: None,
+            },
+        );
+
+        let t0 = Instant::now();
+        let rep_res = mcp
+            .auto_connect_from_spec(trimmed_user, Some(&req.server_name), None, workspace_path.as_deref())
+            .await;
+        tc.duration_ms = Some(t0.elapsed().as_millis() as u64);
+
+        match rep_res {
+            Ok(rep) => {
+                let _ = app.emit("extensions:updated", ());
+                tc.status = if rep.ok { "done".into() } else { "error".into() };
+                tc.output = Some(format!(
+                    "Status: {} | Transport: {} | Tools: {}\nConfig: {}\n{}",
+                    rep.status,
+                    rep.transport,
+                    rep.tools.len(),
+                    rep.config_path,
+                    rep.message
+                ));
+                let _ = app.emit(
+                    "chat:event",
+                    ChatStreamEvent {
+                        thread_id: thread_id.to_string(),
+                        message_id: assistant_msg_id.to_string(),
+                        kind: "tool_result".into(),
+                        delta: None,
+                        tool_call: Some(tc.clone()),
+                        approval: None,
+                        error: None,
+                        prompt_tokens: None,
+                        completion_tokens: None,
+                        title: None,
+                    },
+                );
+                pre_tool_calls.push(tc);
+
+                if !req.has_followup_task {
+                    let mut md = if rep.ok {
+                        if is_ru {
+                            format!(
+                                "Подключил MCP-сервер **`{}`** (`{}`), сохранил в `{}` и проверил соединение.\n\n",
+                                rep.server_name, rep.transport, rep.config_path
+                            )
+                        } else {
+                            format!(
+                                "Connected MCP server **`{}`** (`{}`), saved to `{}` and verified handshake.\n\n",
+                                rep.server_name, rep.transport, rep.config_path
+                            )
+                        }
+                    } else if is_ru {
+                        format!(
+                            "Сохранил MCP-сервер **`{}`** в `{}`, но при живом подключении возникла ошибка:\n> {}\n\nПроверь переменные окружения или команду в **Settings → MCP Servers**.\n\n",
+                            rep.server_name, rep.config_path, rep.message
+                        )
+                    } else {
+                        format!(
+                            "Saved MCP server **`{}`** to `{}`, but live connection returned an error:\n> {}\n\nCheck env vars or command in **Settings → MCP Servers**.\n\n",
+                            rep.server_name, rep.config_path, rep.message
+                        )
+                    };
+
+                    if !rep.tools.is_empty() {
+                        let header = if is_ru {
+                            format!("**Доступные инструменты ({}):**\n", rep.tools.len())
+                        } else {
+                            format!("**Discovered tools ({}):**\n", rep.tools.len())
+                        };
+                        md.push_str(&header);
+                        for t in rep.tools.iter().take(24) {
+                            let desc: String = t.description.chars().take(120).collect();
+                            md.push_str(&format!("- `{}` — {}\n", t.name, desc));
+                        }
+                        if rep.tools.len() > 24 {
+                            md.push_str(&format!("- ... и ещё {}\n", rep.tools.len() - 24));
+                        }
+                    }
+
+                    if !rep.missing_env_hints.is_empty() {
+                        let env_msg = if is_ru {
+                            format!(
+                                "\n**Переменные окружения (если нужна авторизация):** `{}` — можно задать в **Settings → MCP Servers**.",
+                                rep.missing_env_hints.join("`, `")
+                            )
+                        } else {
+                            format!(
+                                "\n**Environment variables (if auth is required):** `{}` — editable in **Settings → MCP Servers**.",
+                                rep.missing_env_hints.join("`, `")
+                            )
+                        };
+                        md.push_str(&env_msg);
+                    }
+
+                    return finish_direct_assistant_message(
+                        app,
+                        db,
+                        thread_id,
+                        assistant_msg_id,
+                        md,
+                        pre_tool_calls,
+                    )
+                    .await;
+                } else {
+                    auto_connected_note = Some(format!(
+                        "[System notice: MCP server '{}' was just auto-connected ({} tools available). Proceed with the user's follow-up request using those tools.]",
+                        rep.server_name,
+                        rep.tools.len()
+                    ));
+                }
+            }
+            Err(e) => {
+                tc.status = "error".into();
+                tc.output = Some(e.to_string());
+                let _ = app.emit(
+                    "chat:event",
+                    ChatStreamEvent {
+                        thread_id: thread_id.to_string(),
+                        message_id: assistant_msg_id.to_string(),
+                        kind: "tool_result".into(),
+                        delta: None,
+                        tool_call: Some(tc.clone()),
+                        approval: None,
+                        error: None,
+                        prompt_tokens: None,
+                        completion_tokens: None,
+                        title: None,
+                    },
+                );
+                pre_tool_calls.push(tc);
+                if !req.has_followup_task {
+                    return finish_direct_assistant_message(
+                        app,
+                        db,
+                        thread_id,
+                        assistant_msg_id,
+                        format!("MCP auto-connect failed: {e}"),
+                        pre_tool_calls,
+                    )
+                    .await;
+                }
+            }
+        }
+    }
+
+    let provider = thread
+        .provider_id
+        .as_deref()
+        .and_then(|pid| settings.providers.iter().find(|p| p.id == pid && p.enabled))
+        .or_else(|| {
+            settings
+                .active_provider_id
+                .as_deref()
+                .and_then(|pid| settings.providers.iter().find(|p| p.id == pid && p.enabled))
+        })
+        .or_else(|| {
+            settings.providers.iter().find(|p| {
+                p.enabled
+                    && (p.format == "CLAUDE_CLI"
+                        || p.format == "CODEX_CLI"
+                        || !p.api_key.trim().is_empty()
+                        || p.format == "LOCAL_OPENAI"
+                        || p.base_url.contains("localhost")
+                        || p.base_url.contains("127.0.0.1"))
+            })
+        })
+        .cloned()
+        .ok_or_else(|| AppError::msg("No enabled LLM provider configured. Open Settings → Providers to sign in to Claude / Codex or add an API key."))?;
+
+    let model_id = thread
+        .model_id
+        .clone()
+        .or_else(|| settings.active_model_id.clone())
+        .or_else(|| settings.new_threads.model.clone())
+        .unwrap_or_else(|| provider.default_model.clone());
+
     // Direct native CLI execution for Claude Code CLI and Codex CLI (matching T3 Code architecture!)
     if provider.format == "CLAUDE_CLI" || provider.format == "CODEX_CLI" {
         let mut cli_image_paths: Vec<String> = Vec::new();
-        let last_user_prompt = history
+        let mut last_user_prompt = history
             .iter()
             .rev()
             .find(|m| m.role == "user")
@@ -1326,8 +2051,27 @@ async fn run_agent_loop_inner(
             })
             .unwrap_or_default();
 
+        // Inject explicitly referenced `$skill-name` bodies for CLI providers as well
+        let activated_skills = extensions::build_activated_skills_prefix(
+            workspace_path.as_deref(),
+            &last_user_prompt,
+        );
+        if !activated_skills.is_empty() {
+            last_user_prompt = format!("{activated_skills}\n\n{last_user_prompt}");
+        }
+        if let Some(ref note) = auto_connected_note {
+            last_user_prompt = format!("{note}\n\n{last_user_prompt}");
+        }
+
         let native_sid = db.get_thread_native_session(thread_id);
-        let msg = if provider.format == "CLAUDE_CLI" {
+        let active_mcp_cfg = mcp.export_active_runtime_config(workspace_path.as_deref());
+        let kx3_plugin_dirs: Vec<PathBuf> = extensions::list_plugins(workspace_path.as_deref())
+            .into_iter()
+            .filter(|p| p.enabled && p.source == "kx3")
+            .map(|p| PathBuf::from(p.path))
+            .collect();
+
+        let mut msg = if provider.format == "CLAUDE_CLI" {
             crate::cli_providers::run_claude_cli_turn(
                 app,
                 db,
@@ -1340,6 +2084,8 @@ async fn run_agent_loop_inner(
                 workspace_path.as_deref(),
                 &thread.permission_mode,
                 native_sid.as_deref(),
+                active_mcp_cfg.as_deref(),
+                &kx3_plugin_dirs,
                 cancel,
             )
             .await?
@@ -1360,6 +2106,10 @@ async fn run_agent_loop_inner(
             )
             .await?
         };
+        if !pre_tool_calls.is_empty() {
+            pre_tool_calls.extend(msg.tool_calls);
+            msg.tool_calls = pre_tool_calls;
+        }
 
         db.update_message(&msg)?;
         let _ = app.emit(
@@ -1387,9 +2137,14 @@ async fn run_agent_loop_inner(
         &thread.harness_mode,
         workspace_path.as_deref(),
         &memories,
+        mcp,
+        &latest_user_text,
     );
 
     let mut api_messages = vec![json!({ "role": "system", "content": system_prompt })];
+    if let Some(note) = auto_connected_note {
+        api_messages.push(json!({ "role": "system", "content": note }));
+    }
     for m in &history {
         if m.id == assistant_msg_id {
             continue;
@@ -1428,12 +2183,6 @@ async fn run_agent_loop_inner(
         }
     }
 
-    let tools = if thread.harness_mode == "chat" {
-        vec![]
-    } else {
-        harness_tools_schema()
-    };
-
     let client = build_http_client(&settings)?;
     let mut accumulated_msg = MessageEntity {
         id: assistant_msg_id.to_string(),
@@ -1444,7 +2193,7 @@ async fn run_agent_loop_inner(
         status: "streaming".into(),
         error_text: None,
         model_id: Some(model_id.clone()),
-        tool_calls: vec![],
+        tool_calls: pre_tool_calls,
         attachments: vec![],
         prompt_tokens: None,
         completion_tokens: None,
@@ -1457,6 +2206,13 @@ async fn run_agent_loop_inner(
 
     const MAX_ROUNDS: usize = 20;
     for _round in 0..MAX_ROUNDS {
+        // Rebuild tools each round so any MCP server connected mid-turn is immediately callable!
+        let (tools, mcp_routing) = if thread.harness_mode == "chat" {
+            (vec![], HashMap::new())
+        } else {
+            build_dynamic_tools(mcp)
+        };
+
         let turn = stream_one_llm_turn(
             app,
             db,
@@ -1552,14 +2308,18 @@ async fn run_agent_loop_inner(
 
             let t0 = Instant::now();
             let (output, is_err, added, removed) = if allowed {
-                execute_tool(
+                execute_tool_async(
+                    app,
                     db,
+                    mcp,
+                    &mcp_routing,
                     thread_id,
                     workspace_path.as_deref(),
                     &settings.threads.default_shell,
                     &tc.name,
                     &tc.arguments,
                 )
+                .await
             } else {
                 (deny_reason, true, None, None)
             };

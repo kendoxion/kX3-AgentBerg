@@ -4,17 +4,24 @@ use crate::db::{
     ProjectEntity, ScheduledTask, SnapshotEntry, ThreadEntity, ThreadSearchHit, UsageStats,
 };
 use crate::error::{AppError, AppResult};
+use crate::extensions::{
+    self, AntigravityImportReport, ExtensionsStateFile, MarketplaceItem, PluginItem, SkillDetail,
+    SkillItem,
+};
 use crate::git::{self, GitSummary};
 use crate::llm::{self, HarnessCoordinator, ModelInfo, ProviderTestResult};
+use crate::mcp::{McpConnectReport, McpManager, McpServerConfig, McpServerState};
 use crate::pty::{PtyManager, PtySpawnResult};
 use crate::settings::{find_legacy_kx3_userdata_dir, AppSettings, HeaderEntry, ProviderProfile};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::collections::HashMap;
 use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 use sysinfo::System;
-use tauri::{AppHandle, State};
+use tauri::{AppHandle, Emitter, State};
 use uuid::Uuid;
 
 #[cfg(windows)]
@@ -26,6 +33,7 @@ pub struct AppState {
     pub db: Arc<Database>,
     pub pty: Arc<PtyManager>,
     pub harness: Arc<HarnessCoordinator>,
+    pub mcp: Arc<McpManager>,
 }
 
 // ---- Settings Commands ----
@@ -403,11 +411,12 @@ pub async fn chat_send(
 
     let db = Arc::clone(&state.db);
     let harness = Arc::clone(&state.harness);
+    let mcp = Arc::clone(&state.mcp);
     let tid = input.thread_id;
     let aid = assistant_id.clone();
 
     tauri::async_runtime::spawn(async move {
-        llm::run_agent_turn(app, db, harness, tid, aid).await;
+        llm::run_agent_turn(app, db, harness, mcp, tid, aid).await;
     });
 
     Ok(ChatSendAck {
@@ -1026,5 +1035,248 @@ pub fn shell_open_in_explorer(path: String) -> AppResult<()> {
     {
         Command::new("xdg-open").arg(&target).spawn()?;
     }
+    Ok(())
+}
+
+// ---- Antigravity-style Skills, Plugins, Marketplace & Live MCP Commands ----
+
+#[tauri::command]
+pub fn skills_list(workspace: Option<String>) -> Vec<SkillItem> {
+    extensions::list_skills(workspace.as_deref())
+}
+
+#[tauri::command]
+pub fn skills_read(skill_id: String, workspace: Option<String>) -> AppResult<SkillDetail> {
+    extensions::read_skill(&skill_id, workspace.as_deref())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveSkillInput {
+    pub name: String,
+    pub description: String,
+    pub body: String,
+    pub scope: String, // "global" | "workspace"
+    pub workspace: Option<String>,
+}
+
+#[tauri::command]
+pub fn skills_save(app: AppHandle, input: SaveSkillInput) -> AppResult<SkillItem> {
+    let item = extensions::create_or_update_skill(
+        &input.name,
+        &input.description,
+        &input.body,
+        &input.scope,
+        input.workspace.as_deref(),
+    )?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(item)
+}
+
+#[tauri::command]
+pub fn skills_toggle(app: AppHandle, skill_id: String, enabled: bool) -> AppResult<()> {
+    extensions::toggle_skill(&skill_id, enabled)?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn skills_delete(app: AppHandle, skill_id: String, workspace: Option<String>) -> AppResult<()> {
+    extensions::delete_skill(&skill_id, workspace.as_deref())?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn plugins_list(workspace: Option<String>) -> Vec<PluginItem> {
+    extensions::list_plugins(workspace.as_deref())
+}
+
+#[tauri::command]
+pub fn plugins_toggle(app: AppHandle, plugin_id: String, enabled: bool) -> AppResult<()> {
+    extensions::toggle_plugin(&plugin_id, enabled)?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn plugins_install(
+    app: AppHandle,
+    preset_id: String,
+    workspace: Option<String>,
+) -> AppResult<PluginItem> {
+    let pl = extensions::install_marketplace_plugin(&preset_id, workspace.as_deref())?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(pl)
+}
+
+#[tauri::command]
+pub fn plugins_uninstall(app: AppHandle, plugin_id: String) -> AppResult<()> {
+    extensions::uninstall_plugin(&plugin_id)?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub fn marketplace_list(workspace: Option<String>) -> Vec<MarketplaceItem> {
+    extensions::marketplace_catalog(workspace.as_deref())
+}
+
+#[tauri::command]
+pub fn extensions_get_state() -> ExtensionsStateFile {
+    extensions::load_extensions_state()
+}
+
+#[tauri::command]
+pub fn extensions_set_sync_antigravity(
+    app: AppHandle,
+    enabled: bool,
+) -> AppResult<ExtensionsStateFile> {
+    let st = extensions::set_sync_antigravity(enabled)?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(st)
+}
+
+#[tauri::command]
+pub fn extensions_import_antigravity(
+    app: AppHandle,
+    workspace: Option<String>,
+) -> AppResult<AntigravityImportReport> {
+    let rep = extensions::import_from_antigravity(workspace.as_deref())?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(rep)
+}
+
+#[tauri::command]
+pub fn mcp_list_servers(state: State<'_, AppState>, workspace: Option<String>) -> Vec<McpServerState> {
+    state.mcp.list_servers(workspace.as_deref())
+}
+
+#[tauri::command]
+pub async fn mcp_upsert_server(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    config: McpServerConfig,
+    auto_connect: bool,
+    workspace: Option<String>,
+) -> AppResult<McpServerState> {
+    state.mcp.upsert_server_config(&name, &config)?;
+    let slug = extensions::sanitize_slug(&name);
+    let res = if auto_connect && !config.disabled {
+        state
+            .mcp
+            .connect_server(&slug, workspace.as_deref())
+            .await
+            .or_else(|_| {
+                state
+                    .mcp
+                    .list_servers(workspace.as_deref())
+                    .into_iter()
+                    .find(|s| s.name == slug)
+                    .ok_or_else(|| AppError::msg("Saved MCP server could not be loaded"))
+            })?
+    } else {
+        state
+            .mcp
+            .list_servers(workspace.as_deref())
+            .into_iter()
+            .find(|s| s.name == slug)
+            .ok_or_else(|| AppError::msg("Saved MCP server could not be loaded"))?
+    };
+    let _ = app.emit("extensions:updated", ());
+    Ok(res)
+}
+
+#[tauri::command]
+pub async fn mcp_remove_server(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> AppResult<()> {
+    state.mcp.remove_server(&name).await?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mcp_toggle_server(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    enabled: bool,
+) -> AppResult<()> {
+    state.mcp.toggle_server(&name, enabled).await?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mcp_connect_server(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+    workspace: Option<String>,
+) -> AppResult<McpServerState> {
+    let res = state.mcp.connect_server(&name, workspace.as_deref()).await;
+    let _ = app.emit("extensions:updated", ());
+    res
+}
+
+#[tauri::command]
+pub async fn mcp_disconnect_server(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    name: String,
+) -> AppResult<()> {
+    state.mcp.disconnect_server(&name).await;
+    let _ = app.emit("extensions:updated", ());
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn mcp_auto_connect(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    spec: String,
+    name: Option<String>,
+    env: Option<HashMap<String, String>>,
+    workspace: Option<String>,
+) -> AppResult<McpConnectReport> {
+    let rep = state
+        .mcp
+        .auto_connect_from_spec(&spec, name.as_deref(), env, workspace.as_deref())
+        .await?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(rep)
+}
+
+#[tauri::command]
+pub async fn mcp_call_tool(
+    state: State<'_, AppState>,
+    server_name: String,
+    tool_name: String,
+    arguments: Value,
+    workspace: Option<String>,
+) -> AppResult<String> {
+    state
+        .mcp
+        .call_tool(&server_name, &tool_name, arguments, workspace.as_deref())
+        .await
+}
+
+#[tauri::command]
+pub fn mcp_read_raw_config(state: State<'_, AppState>) -> String {
+    state.mcp.read_raw_config_json()
+}
+
+#[tauri::command]
+pub fn mcp_save_raw_config(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    raw: String,
+) -> AppResult<()> {
+    state.mcp.save_raw_config_json(&raw)?;
+    let _ = app.emit("extensions:updated", ());
     Ok(())
 }

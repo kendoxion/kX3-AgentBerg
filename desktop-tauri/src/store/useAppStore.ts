@@ -6,17 +6,22 @@ import type {
   AttachmentItem,
   ChatStreamEvent,
   CliProviderStatus,
+  ExtensionsStateFile,
   GitSummary,
   HarnessMode,
+  MarketplaceItem,
+  McpServerState,
   MemoryEntity,
   MessageEntity,
   ModelInfo,
   PermissionMode,
+  PluginItem,
   ProjectEntity,
   ReasoningEffort,
   RightPanelTab,
   ScheduledTask,
   SettingsSectionId,
+  SkillItem,
   SnapshotEntry,
   SystemDiagnostics,
   ThreadEntity,
@@ -52,6 +57,11 @@ interface AppState {
   memories: MemoryEntity[];
   diagnostics: SystemDiagnostics | null;
   usageStats: UsageStats | null;
+  skills: SkillItem[];
+  plugins: PluginItem[];
+  marketplace: MarketplaceItem[];
+  mcpServers: McpServerState[];
+  extensionsState: ExtensionsStateFile | null;
 
   // Navigation history (<- / -> buttons in sidebar header)
   historyStack: string[];
@@ -128,6 +138,7 @@ interface AppState {
   refreshCliStatuses: () => Promise<void>;
   refreshGit: () => Promise<void>;
   refreshExtras: () => Promise<void>;
+  refreshExtensions: () => Promise<void>;
 }
 
 function applyThemeToDom(settings: AppSettings) {
@@ -171,6 +182,11 @@ export const useAppStore = create<AppState>((set, get) => ({
   memories: [],
   diagnostics: null,
   usageStats: null,
+  skills: [],
+  plugins: [],
+  marketplace: [],
+  mcpServers: [],
+  extensionsState: null,
 
   historyStack: [],
   historyIndex: -1,
@@ -266,6 +282,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       void get().refreshCliStatuses();
       void get().refreshGit();
       void get().refreshExtras();
+      void get().refreshExtensions();
     } catch (err) {
       set({ loading: false, initialized: true });
       get().pushToast("Initialization error", String(err), "error");
@@ -366,6 +383,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       await get().updateThread(tid, { projectId });
     }
     await get().refreshGit();
+    void get().refreshExtensions();
   },
 
   selectThread: async (threadId, recordHistory = true) => {
@@ -714,6 +732,23 @@ export const useAppStore = create<AppState>((set, get) => ({
         tauriBridge.extras.usageStats(),
       ]);
       set({ snapshots, scheduledTasks, memories, diagnostics, usageStats });
+    } catch {
+      // ignore non-critical refresh errors
+    }
+  },
+
+  refreshExtensions: async () => {
+    try {
+      const { projects, activeProjectId } = get();
+      const ws = projects.find((p) => p.id === activeProjectId)?.path ?? null;
+      const [skills, plugins, marketplace, mcpServers, extensionsState] = await Promise.all([
+        tauriBridge.extensions.listSkills(ws),
+        tauriBridge.extensions.listPlugins(ws),
+        tauriBridge.extensions.listMarketplace(ws),
+        tauriBridge.mcp.listServers(ws),
+        tauriBridge.extensions.getState(),
+      ]);
+      set({ skills, plugins, marketplace, mcpServers, extensionsState });
     } catch {
       // ignore non-critical refresh errors
     }

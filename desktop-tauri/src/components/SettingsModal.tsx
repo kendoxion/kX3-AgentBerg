@@ -17,8 +17,10 @@ import {
   MessageSquare,
   MessagesSquare,
   Mic,
+  Package,
   Palette,
   Play,
+  PlugZap,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -28,6 +30,7 @@ import {
   Shield,
   SlidersHorizontal,
   Smartphone,
+  Sparkles,
   Trash2,
   Wrench,
   X,
@@ -35,6 +38,11 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
 import { ProvidersSettingsPanel } from "@/components/ProvidersSettingsPanel";
+import {
+  McpSettingsPanel,
+  PluginsSettingsPanel,
+  SkillsSettingsPanel,
+} from "@/components/ExtensionsSettingsPanel";
 import { DOTA_TIERS, evaluateProfile } from "@/domain/profileProgress";
 import type { AppSettings, SettingsSectionId } from "@/types";
 
@@ -56,6 +64,9 @@ const NAV_ITEMS: NavItem[] = [
   { id: "snapshots", label: "SnapShots", icon: Scan, keywords: "checkpoint backup restore snapshot" },
 
   { id: "providers", label: "Providers", icon: Bot, group: "Agents", keywords: "openai anthropic claude gemini deepseek openrouter local gateway api key" },
+  { id: "skills", label: "Skills", icon: Sparkles, group: "Agents", keywords: "skills skill.md antigravity workflow progressive disclosure $skill" },
+  { id: "plugins", label: "Plugins", icon: Package, group: "Agents", keywords: "plugins marketplace extensions antigravity bundle install" },
+  { id: "mcp", label: "MCP Servers", icon: PlugZap, group: "Agents", keywords: "mcp server stdio http context7 filesystem playwright github tools mcp_config" },
   { id: "threads", label: "Threads", icon: MessagesSquare, group: "Agents", keywords: "title instructions settle shell pwsh agent preset" },
   { id: "browser", label: "Browser", icon: Globe, group: "Agents", keywords: "viewport zoom links search engine" },
   { id: "devices", label: "Devices", icon: Smartphone, group: "Agents", keywords: "mobile connect trusted devices" },
@@ -784,6 +795,12 @@ export function SettingsModal() {
             {section === "providers" && (
               <ProvidersSettingsPanel settings={settings} patch={patch} />
             )}
+
+            {section === "skills" && <SkillsSettingsPanel />}
+
+            {section === "plugins" && <PluginsSettingsPanel />}
+
+            {section === "mcp" && <McpSettingsPanel />}
 
             {section === "threads" && (
               <>

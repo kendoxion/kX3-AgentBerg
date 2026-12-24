@@ -15,6 +15,7 @@ import {
   ListFilter,
   PanelLeftClose,
   Pin,
+  PlugZap,
   Search,
   Server,
   Settings,
@@ -63,6 +64,7 @@ export function Sidebar() {
   const historyStack = useAppStore((s) => s.historyStack);
   const usageStats = useAppStore((s) => s.usageStats);
   const cliStatuses = useAppStore((s) => s.cliStatuses);
+  const mcpServers = useAppStore((s) => s.mcpServers);
   const usagePopoverOpen = useAppStore((s) => s.usagePopoverOpen);
   const setUsagePopoverOpen = useAppStore((s) => s.setUsagePopoverOpen);
 
@@ -557,6 +559,18 @@ export function Sidebar() {
               <CircleDot className="h-3.5 w-3.5" />
             </button>
           )}
+
+          <button
+            type="button"
+            onClick={() => openSettings("mcp")}
+            title="MCP Servers, Plugins & Skills"
+            className="relative flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+          >
+            <PlugZap className="h-3.5 w-3.5" />
+            {mcpServers.some((m) => m.status === "connected") && (
+              <span className="absolute right-1 top-1 h-1.5 w-1.5 rounded-full bg-emerald-400" />
+            )}
+          </button>
 
           {navEntries.usage && (
             <button

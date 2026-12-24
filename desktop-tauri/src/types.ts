@@ -30,6 +30,9 @@ export type SettingsSectionId =
   | "voice"
   | "snapshots"
   | "providers"
+  | "skills"
+  | "plugins"
+  | "mcp"
   | "threads"
   | "browser"
   | "devices"
@@ -459,4 +462,124 @@ export interface UsageStats {
   totalPromptTokens: number;
   totalCompletionTokens: number;
   totalRevisions: number;
+}
+
+// ---- Antigravity-style Skills, Plugins, Marketplace & Live MCP ----
+
+export interface SkillItem {
+  id: string;
+  name: string;
+  description: string;
+  source: "kx3" | "workspace" | "plugin" | "antigravity" | string;
+  pluginId: string | null;
+  path: string;
+  enabled: boolean;
+  editable: boolean;
+  contentPreview: string;
+}
+
+export interface SkillDetail {
+  item: SkillItem;
+  content: string;
+}
+
+export interface PluginItem {
+  id: string;
+  name: string;
+  description: string;
+  version: string | null;
+  author: string | null;
+  homepage: string | null;
+  repository: string | null;
+  suggestedPrompts: string[];
+  source: "kx3" | "workspace" | "antigravity" | string;
+  path: string;
+  enabled: boolean;
+  removable: boolean;
+  skillNames: string[];
+  mcpServerNames: string[];
+  ruleFiles: string[];
+  hasHooks: boolean;
+}
+
+export interface MarketplaceItem {
+  id: string;
+  name: string;
+  kind: "mcp" | "plugin" | "skill" | string;
+  category: string;
+  description: string;
+  aliases: string[];
+  transport: "stdio" | "http" | null;
+  command: string | null;
+  args: string[];
+  url: string | null;
+  envKeys: string[];
+  needsWorkspaceArg: boolean;
+  homepage: string | null;
+  skillMarkdown: string | null;
+  installed: boolean;
+}
+
+export interface ExtensionsStateFile {
+  disabledSkills: string[];
+  disabledPlugins: string[];
+  disabledMcpServers: string[];
+  syncAntigravity: boolean;
+}
+
+export interface AntigravityImportReport {
+  importedMcpServers: number;
+  discoveredPlugins: number;
+  discoveredSkills: number;
+  message: string;
+}
+
+export interface McpServerConfig {
+  command?: string | null;
+  args?: string[];
+  env?: Record<string, string>;
+  url?: string | null;
+  headers?: Record<string, string>;
+  disabled?: boolean;
+}
+
+export interface McpToolInfo {
+  serverName: string;
+  name: string;
+  description: string;
+  inputSchema: Record<string, unknown>;
+}
+
+export interface McpResourceInfo {
+  serverName: string;
+  uri: string;
+  name: string;
+  description: string | null;
+  mimeType: string | null;
+}
+
+export interface McpServerState {
+  name: string;
+  source: string;
+  transport: "stdio" | "http" | string;
+  config: McpServerConfig;
+  enabled: boolean;
+  removable: boolean;
+  status: "disconnected" | "connecting" | "connected" | "error" | string;
+  serverVersion: string | null;
+  tools: McpToolInfo[];
+  resources: McpResourceInfo[];
+  lastError: string | null;
+  connectedAt: number | null;
+}
+
+export interface McpConnectReport {
+  ok: boolean;
+  serverName: string;
+  transport: string;
+  status: string;
+  configPath: string;
+  tools: McpToolInfo[];
+  missingEnvHints: string[];
+  message: string;
 }

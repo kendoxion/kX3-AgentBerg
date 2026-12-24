@@ -2,14 +2,17 @@ pub mod cli_providers;
 pub mod commands;
 pub mod db;
 pub mod error;
+pub mod extensions;
 pub mod git;
 pub mod llm;
+pub mod mcp;
 pub mod pty;
 pub mod settings;
 
 use commands::AppState;
 use db::Database;
 use llm::HarnessCoordinator;
+use mcp::McpManager;
 use pty::PtyManager;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -27,11 +30,18 @@ pub fn run() {
     let db = Arc::new(Database::open(resolve_db_path()).expect("Failed to initialize SQLite database"));
     let pty = Arc::new(PtyManager::new());
     let harness = Arc::new(HarnessCoordinator::new());
+    let mcp = Arc::new(McpManager::new());
 
     let pty_shutdown = Arc::clone(&pty);
+    let mcp_shutdown = Arc::clone(&mcp);
 
     let app = tauri::Builder::default()
-        .manage(AppState { db, pty, harness })
+        .manage(AppState {
+            db,
+            pty,
+            harness,
+            mcp,
+        })
         .invoke_handler(tauri::generate_handler![
             commands::settings_get,
             commands::settings_save,
@@ -88,6 +98,30 @@ pub fn run() {
             commands::maintenance_vacuum_db,
             commands::maintenance_clear_archived,
             commands::shell_open_in_explorer,
+            // Antigravity-style Skills, Plugins, Marketplace & Live MCP Server Engine
+            commands::skills_list,
+            commands::skills_read,
+            commands::skills_save,
+            commands::skills_toggle,
+            commands::skills_delete,
+            commands::plugins_list,
+            commands::plugins_toggle,
+            commands::plugins_install,
+            commands::plugins_uninstall,
+            commands::marketplace_list,
+            commands::extensions_get_state,
+            commands::extensions_set_sync_antigravity,
+            commands::extensions_import_antigravity,
+            commands::mcp_list_servers,
+            commands::mcp_upsert_server,
+            commands::mcp_remove_server,
+            commands::mcp_toggle_server,
+            commands::mcp_connect_server,
+            commands::mcp_disconnect_server,
+            commands::mcp_auto_connect,
+            commands::mcp_call_tool,
+            commands::mcp_read_raw_config,
+            commands::mcp_save_raw_config,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent KX3 Tauri application");
@@ -95,6 +129,7 @@ pub fn run() {
     app.run(move |_handle, event| {
         if let RunEvent::Exit = event {
             pty_shutdown.kill_all();
+            tauri::async_runtime::block_on(mcp_shutdown.disconnect_all());
         }
     });
 }
