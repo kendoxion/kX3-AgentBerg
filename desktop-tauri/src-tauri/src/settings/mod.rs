@@ -161,6 +161,12 @@ pub struct ChatSettings {
     pub default_harness_mode: String,
     pub default_permission_mode: String,
     pub default_reasoning_effort: String,
+    #[serde(default = "default_speed_mode")]
+    pub speed_mode: String,
+}
+
+fn default_speed_mode() -> String {
+    "standard".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -349,7 +355,8 @@ impl Default for AppSettings {
                 prompt_profile: "standard".to_string(),
                 default_harness_mode: "build".to_string(),
                 default_permission_mode: "full_access".to_string(),
-                default_reasoning_effort: "medium".to_string(),
+                default_reasoning_effort: "low".to_string(),
+                speed_mode: "standard".to_string(),
             },
             diffs: DiffsSettings {
                 layout: "unified".to_string(),

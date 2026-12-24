@@ -17,25 +17,28 @@ import {
   Play,
   Plug,
   PlugZap,
-  Settings,
-  Shield,
   ShieldAlert,
-  ShieldCheck,
-  ShieldOff,
   Sparkles,
   Square,
   Terminal as TerminalIcon,
   Wrench,
   X,
+  Zap,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
 import { ProviderFormatIcon, shortModelLabel } from "@/components/ProviderIcons";
+import {
+  ModelPickerPopover,
+  PERMISSION_OPTIONS,
+  REASONING_LEVELS,
+} from "@/components/ModelPickerPopover";
 import type {
   AttachmentItem,
   MessageEntity,
   PermissionMode,
   ReasoningEffort,
+  SpeedMode,
   ToolCallItem,
 } from "@/types";
 
@@ -43,26 +46,6 @@ marked.setOptions({
   gfm: true,
   breaks: true,
 });
-
-const PERMISSION_MODES: Array<{
-  id: PermissionMode;
-  label: string;
-  desc: string;
-  icon: typeof ShieldOff;
-}> = [
-  { id: "full_access", label: "Full access", desc: "Auto-approve all workspace tools & commands", icon: ShieldOff },
-  { id: "accept_edits", label: "Accept edits", desc: "Auto-approve file edits, ask before shell", icon: ShieldCheck },
-  { id: "ask", label: "Ask first", desc: "Require confirmation before edits & shell", icon: ShieldAlert },
-  { id: "plan", label: "Plan (read-only)", desc: "Inspect & plan without modifying files", icon: Shield },
-];
-
-const EFFORT_OPTIONS: Array<{ id: ReasoningEffort; label: string }> = [
-  { id: "low", label: "Low" },
-  { id: "medium", label: "Medium" },
-  { id: "high", label: "High" },
-  { id: "xhigh", label: "XHigh" },
-  { id: "max", label: "Max" },
-];
 
 function ToolCallCard({ tc }: { tc: ToolCallItem }) {
   const [open, setOpen] = useState(tc.status === "error");
@@ -381,7 +364,6 @@ export function ThreadView() {
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mcpPopoverOpen, setMcpPopoverOpen] = useState(false);
   const [mcpQuickBusy, setMcpQuickBusy] = useState<string | null>(null);
-  const [pickerProviderId, setPickerProviderId] = useState<string | null>(null);
   const [listeningVoice, setListeningVoice] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
@@ -433,11 +415,12 @@ export function ThreadView() {
 
   const currentEffort: ReasoningEffort =
     activeThread?.reasoningEffort ?? settings?.chat.defaultReasoningEffort ?? "low";
-  const effortLabel = EFFORT_OPTIONS.find((e) => e.id === currentEffort)?.label ?? "Low";
+  const effortLabel = REASONING_LEVELS.find((e) => e.id === currentEffort)?.shortLabel ?? "Low";
+  const speedMode: SpeedMode = settings?.chat.speedMode ?? "standard";
 
   const hasProviderReady = readyProviders.length > 0;
   const currentPerm = activeThread?.permissionMode ?? settings?.chat.defaultPermissionMode ?? "full_access";
-  const permMeta = PERMISSION_MODES.find((m) => m.id === currentPerm) ?? PERMISSION_MODES[0];
+  const permMeta = PERMISSION_OPTIONS.find((m) => m.id === currentPerm) ?? PERMISSION_OPTIONS[0];
   const PermIcon = permMeta.icon;
 
   const threadApprovals = Object.values(pendingApprovals).filter(
@@ -578,33 +561,29 @@ export function ThreadView() {
   const openUnifiedPicker = () => {
     const next = !pickerOpen;
     setPickerOpen(next);
-    if (next) {
-      const targetPid = activeProvider?.id ?? allProviders[0]?.id ?? null;
-      setPickerProviderId(targetPid);
-      if (targetPid) void fetchModelsForProvider(targetPid);
+    if (next && activeProvider) {
+      void fetchModelsForProvider(activeProvider.id);
     }
   };
 
-  const switchPickerProvider = (pid: string) => {
-    setPickerProviderId(pid);
-    void fetchModelsForProvider(pid);
-  };
-
-  const selectProviderAndModel = async (providerId: string, modelId: string) => {
-    setPickerOpen(false);
-    if (activeThread) {
-      await updateThread(activeThread.id, { providerId, modelId });
-    }
-    if (settings) {
-      const next = structuredClone(settings);
-      next.activeProviderId = providerId;
-      next.activeModelId = modelId;
-      next.newThreads.model = `${providerId}::${modelId}`;
-      const p = next.providers.find((x) => x.id === providerId);
-      if (p && !p.enabled) p.enabled = true;
-      await saveSettings(next);
-    }
-  };
+  const selectProviderAndModel = useCallback(
+    async (providerId: string, modelId: string) => {
+      setPickerOpen(false);
+      if (activeThread) {
+        await updateThread(activeThread.id, { providerId, modelId });
+      }
+      if (settings) {
+        const next = structuredClone(settings);
+        next.activeProviderId = providerId;
+        next.activeModelId = modelId;
+        next.newThreads.model = `${providerId}::${modelId}`;
+        const p = next.providers.find((x) => x.id === providerId);
+        if (p && !p.enabled) p.enabled = true;
+        await saveSettings(next);
+      }
+    },
+    [activeThread, settings, updateThread, saveSettings],
+  );
 
   const selectEffort = async (effort: ReasoningEffort) => {
     if (activeThread) {
@@ -618,13 +597,44 @@ export function ThreadView() {
     }
   };
 
-  const inspectedProvider =
-    allProviders.find((p) => p.id === (pickerProviderId ?? activeProvider?.id)) ?? allProviders[0] ?? null;
-  const inspectedModels = inspectedProvider
-    ? modelsByProvider[inspectedProvider.id] ?? [
-        { id: inspectedProvider.defaultModel, name: inspectedProvider.defaultModel, providerId: inspectedProvider.id },
-      ]
-    : [];
+  const selectSpeedMode = async (mode: SpeedMode) => {
+    if (!settings) return;
+    await saveSettings({
+      ...settings,
+      chat: { ...settings.chat, speedMode: mode },
+    });
+  };
+
+  const selectPermissionMode = async (mode: PermissionMode) => {
+    if (activeThread) {
+      await updateThread(activeThread.id, { permissionMode: mode });
+    }
+    if (settings) {
+      await saveSettings({
+        ...settings,
+        chat: { ...settings.chat, defaultPermissionMode: mode },
+        newThreads: { ...settings.newThreads, permissions: mode },
+      });
+    }
+  };
+
+  // Live Ctrl+1 .. Ctrl+4 quick model switching matching the menu shortcut badges
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return;
+      if (!["1", "2", "3", "4"].includes(e.key)) return;
+      if (!activeProvider) return;
+      const list = modelsByProvider[activeProvider.id];
+      const idx = Number(e.key) - 1;
+      const target = list?.[idx];
+      if (!target) return;
+      e.preventDefault();
+      void selectProviderAndModel(activeProvider.id, target.id);
+      pushToast("Model switched", `${target.name || target.id} (Ctrl+${e.key})`, "info");
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [activeProvider, modelsByProvider, selectProviderAndModel, pushToast]);
 
   // Interactive `$` Skills & `/` Slash Commands autocomplete matching Antigravity
   const dollarMatch = /(?:^|\s)\$([a-zA-Z0-9_-]*)$/.exec(input);
@@ -967,12 +977,12 @@ export function ThreadView() {
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Unified Provider + Model + Effort switcher right where the model sits (Screenshot 4) */}
+            {/* Unified Provider + Model + Reasoning + Speed + Permission switcher (T3 Code 1:1) */}
             <div className="relative">
               <button
                 type="button"
                 onClick={openUnifiedPicker}
-                title="Switch provider, model, and reasoning effort"
+                title="Switch provider, model, reasoning effort, speed, and access mode"
                 className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] text-foreground/90 transition-colors hover:bg-white/[0.07]"
               >
                 <ProviderFormatIcon format={activeProvider?.format} className="h-3.5 w-3.5 shrink-0" />
@@ -980,132 +990,29 @@ export function ThreadView() {
                   {activeModelId ? shortModelLabel(activeModelId) : activeProvider?.name ?? "Select provider"}
                 </span>
                 <span className="text-muted-foreground">{effortLabel}</span>
+                {speedMode === "fast" && (
+                  <Zap className="h-3 w-3 shrink-0 fill-amber-300 text-amber-300" />
+                )}
               </button>
 
-              {pickerOpen && (
-                <div className="absolute bottom-9 right-0 z-50 w-[360px] overflow-hidden rounded-xl border border-white/[0.12] bg-popover shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
-                  {/* Provider switcher row */}
-                  <div className="border-b border-white/[0.07] bg-black/20 p-2">
-                    <div className="mb-1.5 px-1 text-[10.5px] font-medium text-muted-foreground">
-                      Provider
-                    </div>
-                    <div className="flex flex-wrap gap-1">
-                      {allProviders.map((prov) => {
-                        const ready = isProviderReady(prov);
-                        const selected = prov.id === inspectedProvider?.id;
-                        return (
-                          <button
-                            key={prov.id}
-                            type="button"
-                            onClick={() => switchPickerProvider(prov.id)}
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11.5px] transition-colors ${
-                              selected
-                                ? "border-primary/70 bg-primary/15 text-foreground font-medium"
-                                : "border-white/[0.08] bg-white/[0.03] text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
-                            }`}
-                          >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                ready ? "bg-emerald-400" : "bg-white/25"
-                              }`}
-                            />
-                            <ProviderFormatIcon format={prov.format} className="h-3 w-3" />
-                            <span>{prov.name}</span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Models for selected provider */}
-                  <div className="max-h-56 overflow-y-auto p-1.5">
-                    {inspectedProvider && !isProviderReady(inspectedProvider) && (
-                      <div className="mb-1.5 flex items-center justify-between rounded-lg border border-amber-500/25 bg-amber-500/[0.07] px-2.5 py-1.5 text-[11.5px] text-amber-200">
-                        <span>
-                          {inspectedProvider.format === "CLAUDE_CLI" || inspectedProvider.format === "CODEX_CLI"
-                            ? `${inspectedProvider.name} needs Sign in or Install`
-                            : `${inspectedProvider.name} needs an API key`}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setPickerOpen(false);
-                            openSettings("providers");
-                          }}
-                          className="font-medium text-primary hover:underline"
-                        >
-                          Configure
-                        </button>
-                      </div>
-                    )}
-
-                    {inspectedModels.map((m) => {
-                      const isCur =
-                        activeProvider?.id === inspectedProvider?.id && activeModelId === m.id;
-                      return (
-                        <button
-                          key={`${inspectedProvider?.id}:${m.id}`}
-                          type="button"
-                          onClick={() =>
-                            inspectedProvider && void selectProviderAndModel(inspectedProvider.id, m.id)
-                          }
-                          className={`flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[12.5px] transition-colors ${
-                            isCur
-                              ? "bg-white/[0.09] text-foreground"
-                              : "text-muted-foreground hover:bg-white/[0.05] hover:text-foreground"
-                          }`}
-                        >
-                          <div className="min-w-0">
-                            <div className="truncate font-medium text-foreground/90">
-                              {shortModelLabel(m.id)}
-                            </div>
-                            <div className="truncate font-mono text-[10.5px] text-muted-foreground/75">
-                              {m.id}
-                            </div>
-                          </div>
-                          {isCur && <Check className="h-3.5 w-3.5 shrink-0 text-primary" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {/* Reasoning Effort selector row */}
-                  <div className="border-t border-white/[0.07] bg-black/20 p-2">
-                    <div className="mb-1.5 flex items-center justify-between px-1">
-                      <span className="text-[10.5px] font-medium text-muted-foreground">
-                        Reasoning effort
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setPickerOpen(false);
-                          openSettings("providers");
-                        }}
-                        className="inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground"
-                      >
-                        <Settings className="h-3 w-3" />
-                        <span>Providers</span>
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-5 gap-1">
-                      {EFFORT_OPTIONS.map((ef) => (
-                        <button
-                          key={ef.id}
-                          type="button"
-                          onClick={() => void selectEffort(ef.id)}
-                          className={`rounded-md py-1 text-[11px] transition-colors ${
-                            currentEffort === ef.id
-                              ? "bg-primary font-medium text-white"
-                              : "bg-white/[0.04] text-muted-foreground hover:bg-white/[0.08] hover:text-foreground"
-                          }`}
-                        >
-                          {ef.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
+              <ModelPickerPopover
+                open={pickerOpen}
+                onClose={() => setPickerOpen(false)}
+                providers={allProviders}
+                modelsByProvider={modelsByProvider}
+                isProviderReady={isProviderReady}
+                activeProvider={activeProvider}
+                activeModelId={activeModelId}
+                currentEffort={currentEffort}
+                speedMode={speedMode}
+                permissionMode={currentPerm}
+                onFetchModels={(pid) => void fetchModelsForProvider(pid)}
+                onSelectModel={(pid, mid) => void selectProviderAndModel(pid, mid)}
+                onSelectEffort={(ef) => void selectEffort(ef)}
+                onSelectSpeedMode={(sm) => void selectSpeedMode(sm)}
+                onSelectPermission={(pm) => void selectPermissionMode(pm)}
+                onOpenProvidersSettings={() => openSettings("providers")}
+              />
             </div>
 
             {/* Mic button */}
@@ -1154,7 +1061,7 @@ export function ThreadView() {
 
           {permMenuOpen && (
             <div className="absolute bottom-8 right-0 z-40 w-64 rounded-xl border border-border bg-popover p-1.5 shadow-2xl">
-              {PERMISSION_MODES.map((pm) => {
+              {PERMISSION_OPTIONS.map((pm) => {
                 const Icon = pm.icon;
                 return (
                   <button
@@ -1162,7 +1069,7 @@ export function ThreadView() {
                     type="button"
                     onClick={() => {
                       setPermMenuOpen(false);
-                      if (activeThread) void updateThread(activeThread.id, { permissionMode: pm.id });
+                      void selectPermissionMode(pm.id);
                     }}
                     className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors ${
                       currentPerm === pm.id

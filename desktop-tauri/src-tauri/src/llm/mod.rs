@@ -255,11 +255,11 @@ pub async fn list_models(settings: &AppSettings, provider: &ProviderProfile) -> 
             ("sonar", "Perplexity Sonar", 128_000, false),
         ],
         "OPENAI" | "OPENAI_RESPONSES" | "KX3_GATEWAY" => vec![
-            ("gpt-6.3-astra", "GPT-6.3 Astra", 1_050_000, true),
-            ("gpt-6.2-sol", "GPT-6.2 Sol", 1_050_000, true),
-            ("gpt-6.1-sol", "GPT-6.1 Sol", 1_050_000, true),
+            ("gpt-6.3-astra", "GPT-6.3-Astra", 1_050_000, true),
+            ("gpt-6.2-sol", "GPT-6.2-Sol", 1_050_000, true),
             ("gpt-6.1-terra", "GPT-6.1 Terra", 1_050_000, true),
-            ("gpt-6-luna", "GPT-6 Luna", 256_000, false),
+            ("gpt-6-luna", "GPT-6-Luna", 256_000, false),
+            ("gpt-6.1-sol", "GPT-6.1-Sol", 1_050_000, true),
             ("gpt-5.6", "GPT-5.6", 400_000, true),
         ],
         _ => vec![(provider.default_model.as_str(), provider.default_model.as_str(), 128_000, false)],
@@ -1135,6 +1135,10 @@ fn build_system_prompt(
         parts.push(mcp_block);
     }
 
+    if settings.chat.speed_mode == "fast" {
+        parts.push("SPEED MODE: FAST. Prioritize minimal latency and direct, concise execution.".into());
+    }
+
     let instant_mems: Vec<String> = memories
         .iter()
         .filter(|m| m.tier == "instant")
@@ -1163,6 +1167,7 @@ async fn stream_one_llm_turn(
     settings: &AppSettings,
     provider: &ProviderProfile,
     model_id: &str,
+    reasoning_effort: &str,
     thread_id: &str,
     assistant_msg_id: &str,
     messages_payload: &[Value],
@@ -1322,6 +1327,16 @@ async fn stream_one_llm_turn(
                 if !quirk.omit_stream_options {
                     payload["stream_options"] = json!({ "include_usage": true });
                 }
+                if !quirk.omit_reasoning_effort && reasoning_effort != "none" && !reasoning_effort.is_empty() {
+                    let api_effort = match reasoning_effort {
+                        "low" => "low",
+                        "medium" => "medium",
+                        "high" => "high",
+                        "xhigh" | "max" | "ultra" | "persistent" => "high",
+                        _ => "medium",
+                    };
+                    payload["reasoning_effort"] = json!(api_effort);
+                }
                 if !tools.is_empty() && !quirk.use_xml_tools {
                     payload["tools"] = Value::Array(tools.to_vec());
                 }
@@ -1345,6 +1360,10 @@ async fn stream_one_llm_turn(
                 let mut repaired = false;
                 if lower.contains("stream_options") && !quirk.omit_stream_options {
                     quirk.omit_stream_options = true;
+                    repaired = true;
+                }
+                if lower.contains("reasoning_effort") && !quirk.omit_reasoning_effort {
+                    quirk.omit_reasoning_effort = true;
                     repaired = true;
                 }
                 if lower.contains("tools") && !quirk.use_xml_tools {
@@ -2204,8 +2223,12 @@ async fn run_agent_loop_inner(
     let mut total_prompt = 0u64;
     let mut total_completion = 0u64;
 
-    const MAX_ROUNDS: usize = 20;
-    for _round in 0..MAX_ROUNDS {
+    let max_rounds: usize = match thread.reasoning_effort.as_str() {
+        "persistent" => 36,
+        "ultra" | "max" => 28,
+        _ => 20,
+    };
+    for _round in 0..max_rounds {
         // Rebuild tools each round so any MCP server connected mid-turn is immediately callable!
         let (tools, mcp_routing) = if thread.harness_mode == "chat" {
             (vec![], HashMap::new())
@@ -2220,6 +2243,7 @@ async fn run_agent_loop_inner(
             &settings,
             &provider,
             &model_id,
+            &thread.reasoning_effort,
             thread_id,
             assistant_msg_id,
             &api_messages,

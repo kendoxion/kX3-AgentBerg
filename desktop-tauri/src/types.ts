@@ -12,7 +12,17 @@ export type ApiFormat =
 
 export type HarnessMode = "chat" | "plan" | "build" | "ultra_codex" | "debug";
 export type PermissionMode = "full_access" | "accept_edits" | "plan" | "ask";
-export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh" | "max";
+export type ReasoningEffort =
+  | "none"
+  | "low"
+  | "medium"
+  | "high"
+  | "xhigh"
+  | "max"
+  | "ultra"
+  | "persistent";
+
+export type SpeedMode = "standard" | "fast";
 
 export interface ProjectScript {
   id: string;
@@ -206,6 +216,7 @@ export interface AppSettings {
     defaultHarnessMode: HarnessMode;
     defaultPermissionMode: PermissionMode;
     defaultReasoningEffort: ReasoningEffort;
+    speedMode?: SpeedMode;
   };
   diffs: {
     layout: "unified" | "split";

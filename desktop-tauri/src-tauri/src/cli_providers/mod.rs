@@ -51,12 +51,12 @@ pub fn default_cli_models(provider_id: &str, kind: &str) -> Vec<ModelInfo> {
             ModelInfo { id: "claude-haiku-5-5".into(), name: "Claude Haiku 5.5".into(), provider_id: provider_id.into(), context_window: Some(1_000_000), reasoning: Some(false) },
         ],
         "codex" => vec![
-            ModelInfo { id: "gpt-6.3-astra".into(), name: "GPT-6.3 Astra".into(), provider_id: provider_id.into(), context_window: Some(1_050_000), reasoning: Some(true) },
-            ModelInfo { id: "gpt-6.2-sol".into(), name: "GPT-6.2 Sol".into(), provider_id: provider_id.into(), context_window: Some(1_050_000), reasoning: Some(true) },
-            ModelInfo { id: "gpt-6.1-sol".into(), name: "GPT-6.1 Sol".into(), provider_id: provider_id.into(), context_window: Some(1_050_000), reasoning: Some(true) },
+            ModelInfo { id: "gpt-6.3-astra".into(), name: "GPT-6.3-Astra".into(), provider_id: provider_id.into(), context_window: Some(1_050_000), reasoning: Some(true) },
+            ModelInfo { id: "gpt-6.2-sol".into(), name: "GPT-6.2-Sol".into(), provider_id: provider_id.into(), context_window: Some(1_050_000), reasoning: Some(true) },
             ModelInfo { id: "gpt-6.1-terra".into(), name: "GPT-6.1 Terra".into(), provider_id: provider_id.into(), context_window: Some(1_050_000), reasoning: Some(true) },
-            ModelInfo { id: "gpt-6-luna".into(), name: "GPT-6 Luna".into(), provider_id: provider_id.into(), context_window: Some(256_000), reasoning: Some(false) },
-            ModelInfo { id: "gpt-5.3-codex".into(), name: "GPT-5.3 Codex".into(), provider_id: provider_id.into(), context_window: Some(400_000), reasoning: Some(true) },
+            ModelInfo { id: "gpt-6-luna".into(), name: "GPT-6-Luna".into(), provider_id: provider_id.into(), context_window: Some(256_000), reasoning: Some(false) },
+            ModelInfo { id: "gpt-6.1-sol".into(), name: "GPT-6.1-Sol".into(), provider_id: provider_id.into(), context_window: Some(1_050_000), reasoning: Some(true) },
+            ModelInfo { id: "gpt-5.3-codex".into(), name: "GPT-5.3-Codex".into(), provider_id: provider_id.into(), context_window: Some(400_000), reasoning: Some(true) },
         ],
         _ => vec![],
     }
