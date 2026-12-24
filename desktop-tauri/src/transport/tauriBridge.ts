@@ -78,6 +78,26 @@ export const tauriBridge = {
       if (!isTauriRuntime()) return;
       await getCurrentWindow().startDragging();
     },
+    setZoom: async (zoom: number): Promise<number> => {
+      if (!isTauriRuntime()) return zoom;
+      return invoke<number>("app_set_zoom", { zoom });
+    },
+  },
+
+  // Native Embedded WebView2 Browser Preview (zero X-Frame-Options blocks)
+  browserPreview: {
+    sync: (args: {
+      url: string;
+      navigate: boolean;
+      x: number;
+      y: number;
+      width: number;
+      height: number;
+      zoom: number;
+      visible: boolean;
+    }) => invoke<string>("browser_preview_sync", args),
+    eval: (script: string) => invoke<void>("browser_preview_eval", { script }),
+    close: () => invoke<void>("browser_preview_close"),
   },
 
   // Settings

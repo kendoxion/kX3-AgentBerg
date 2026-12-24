@@ -4,6 +4,8 @@ import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import {
+  ArrowLeft,
+  ArrowRight,
   Check,
   ChevronRight,
   CircleDot,
@@ -18,6 +20,8 @@ import {
   Globe,
   Image as ImageIcon,
   Loader2,
+  Maximize2,
+  Minimize2,
   Monitor,
   Plus,
   RefreshCw,
@@ -27,9 +31,11 @@ import {
   Tablet,
   Terminal as TerminalIcon,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
-import { tauriBridge } from "@/transport/tauriBridge";
+import { isTauriRuntime, tauriBridge } from "@/transport/tauriBridge";
 import type { FileEntry, FileRevisionEntity, GitHubRepoFeed, GitHubWorkItem } from "@/types";
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "ico"]);
@@ -469,16 +475,132 @@ function DiffPanel({ rootPath }: { rootPath: string | null }) {
   );
 }
 
-/** Live Browser & HTML Artifact Preview Panel (T3 Code `PreviewPanel` parity) */
+/**
+ * Live Browser & HTML Artifact Preview Panel powered by a native Tauri v2 child WebView2
+ * so ANY website (google.com, github.com, youtube.com, localhost, etc.) loads natively
+ * with zero X-Frame-Options / CSP frame-ancestors blocks, full zoom, and fullscreen toggle.
+ */
 function PreviewPanel() {
+  const settings = useAppStore((s) => s.settings);
+  const browserPreviewUrl = useAppStore((s) => s.browserPreviewUrl);
+  const openInAppBrowser = useAppStore((s) => s.openInAppBrowser);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const usagePopoverOpen = useAppStore((s) => s.usagePopoverOpen);
+  const commandPaletteOpen = useAppStore((s) => s.commandPaletteOpen);
+  const rightPanelMaximized = useAppStore((s) => s.rightPanelMaximized);
+
   const [mode, setMode] = useState<"url" | "sandbox">("url");
-  const [urlInput, setUrlInput] = useState("http://localhost:5173");
-  const [activeUrl, setActiveUrl] = useState("http://localhost:5173");
-  const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
-  const [reloadNonce, setReloadNonce] = useState(0);
-  const [sandboxHtml, setSandboxHtml] = useState(
-    `<!doctype html><html><body style="margin:0;background:#18131a;color:#f5f5f5;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;height:100vh"><div style="text-align:center;padding:24px;border:1px solid rgba(255,255,255,0.12);border-radius:16px;background:#211b24"><h2 style="margin:0 0 8px">KX3 Live Sandbox</h2><p style="margin:0;color:#9c92a3;font-size:13px">Paste HTML/CSS/JS or point URL mode to any localhost dev server.</p></div></body></html>`,
+  const [urlInput, setUrlInput] = useState(browserPreviewUrl || "https://www.google.com");
+  const [activeUrl, setActiveUrl] = useState(browserPreviewUrl || "https://www.google.com");
+  const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">(
+    settings?.browser.viewport ?? "desktop",
   );
+  const [zoomPct, setZoomPct] = useState<number>(settings?.browser.zoomPercent ?? 100);
+  const [navNonce, setNavNonce] = useState(0);
+  const [sandboxHtml, setSandboxHtml] = useState(
+    `<!doctype html><html><body style="margin:0;background:#18131a;color:#f5f5f5;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;height:100vh"><div style="text-align:center;padding:24px;border:1px solid rgba(255,255,255,0.12);border-radius:16px;background:#211b24"><h2 style="margin:0 0 8px">KX3 Live Sandbox</h2><p style="margin:0;color:#9c92a3;font-size:13px">Paste HTML/CSS/JS or switch to URL mode to browse any site natively.</p></div></body></html>`,
+  );
+
+  const hostRef = useRef<HTMLDivElement | null>(null);
+  const lastNavUrlRef = useRef<string>("");
+  const lastNavNonceRef = useRef<number>(-1);
+  const tauriNative = isTauriRuntime();
+  const modalObscuring = settingsOpen || usagePopoverOpen || commandPaletteOpen;
+
+  // React to store-driven URL opens (e.g. clicking a link in Chat / PRs / Issues)
+  useEffect(() => {
+    if (browserPreviewUrl && browserPreviewUrl !== activeUrl) {
+      setMode("url");
+      setUrlInput(browserPreviewUrl);
+      setActiveUrl(browserPreviewUrl);
+      setNavNonce((n) => n + 1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [browserPreviewUrl]);
+
+  // Sync defaults from Settings -> Browser
+  useEffect(() => {
+    if (settings?.browser.viewport) setViewport(settings.browser.viewport);
+  }, [settings?.browser.viewport]);
+
+  useEffect(() => {
+    if (settings?.browser.zoomPercent) setZoomPct(settings.browser.zoomPercent);
+  }, [settings?.browser.zoomPercent]);
+
+  const navigateTo = (raw: string) => {
+    const trimmed = raw.trim();
+    if (!trimmed) return;
+    setActiveUrl(trimmed);
+    openInAppBrowser(trimmed);
+    setNavNonce((n) => n + 1);
+  };
+
+  // Sync native WebView2 child window geometry, URL, zoom, and visibility
+  useEffect(() => {
+    if (!tauriNative) return;
+    const syncNative = () => {
+      const el = hostRef.current;
+      if (!el || mode !== "url" || modalObscuring) {
+        void tauriBridge.browserPreview
+          .sync({
+            url: activeUrl,
+            navigate: false,
+            x: 0,
+            y: 0,
+            width: 300,
+            height: 300,
+            zoom: zoomPct / 100,
+            visible: false,
+          })
+          .catch(() => {});
+        return;
+      }
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 40 || rect.height < 40) return;
+      const shouldNav =
+        lastNavUrlRef.current !== activeUrl || lastNavNonceRef.current !== navNonce;
+      lastNavUrlRef.current = activeUrl;
+      lastNavNonceRef.current = navNonce;
+
+      void tauriBridge.browserPreview
+        .sync({
+          url: activeUrl,
+          navigate: shouldNav,
+          x: Math.round(rect.left),
+          y: Math.round(rect.top),
+          width: Math.round(rect.width),
+          height: Math.round(rect.height),
+          zoom: zoomPct / 100,
+          visible: true,
+        })
+        .then((normalized) => {
+          if (shouldNav && normalized && normalized !== urlInput) {
+            setUrlInput(normalized);
+          }
+        })
+        .catch(() => {});
+    };
+
+    const raf = requestAnimationFrame(syncNative);
+    const el = hostRef.current;
+    const ro = el ? new ResizeObserver(syncNative) : null;
+    if (el && ro) ro.observe(el);
+    window.addEventListener("resize", syncNative);
+
+    return () => {
+      cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener("resize", syncNative);
+    };
+  }, [tauriNative, mode, activeUrl, navNonce, zoomPct, viewport, modalObscuring, rightPanelMaximized]);
+
+  // Destroy child WebView2 cleanly when closing or switching away from PreviewPanel
+  useEffect(() => {
+    if (!tauriNative) return;
+    return () => {
+      void tauriBridge.browserPreview.close().catch(() => {});
+    };
+  }, [tauriNative]);
 
   const frameWidth = viewport === "mobile" ? "390px" : viewport === "tablet" ? "768px" : "100%";
 
@@ -494,7 +616,7 @@ function PreviewPanel() {
             }`}
           >
             <Globe className="h-3 w-3" />
-            <span>URL</span>
+            <span>Browser</span>
           </button>
           <button
             type="button"
@@ -508,7 +630,35 @@ function PreviewPanel() {
           </button>
         </div>
 
+        {/* Zoom controls (- 100% +) */}
         <div className="ml-auto flex items-center gap-0.5">
+          <div className="mr-1 inline-flex items-center rounded-md border border-white/[0.08] bg-black/25 px-0.5">
+            <button
+              type="button"
+              title="Zoom out"
+              onClick={() => setZoomPct((z) => Math.max(50, z - 10))}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+            >
+              <ZoomOut className="h-3 w-3" />
+            </button>
+            <button
+              type="button"
+              title="Reset zoom to 100%"
+              onClick={() => setZoomPct(100)}
+              className="px-1 font-mono text-[10.5px] tabular-nums text-foreground/85 hover:text-white"
+            >
+              {zoomPct}%
+            </button>
+            <button
+              type="button"
+              title="Zoom in"
+              onClick={() => setZoomPct((z) => Math.min(200, z + 10))}
+              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:text-foreground"
+            >
+              <ZoomIn className="h-3 w-3" />
+            </button>
+          </div>
+
           {(
             [
               { id: "desktop", icon: Monitor },
@@ -531,19 +681,15 @@ function PreviewPanel() {
               </button>
             );
           })}
-          <button
-            type="button"
-            onClick={() => setReloadNonce((n) => n + 1)}
-            title="Reload preview"
-            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-white/[0.08] hover:text-foreground"
-          >
-            <RefreshCw className="h-3.5 w-3.5" />
-          </button>
           {mode === "url" && (
             <button
               type="button"
-              onClick={() => void tauriBridge.extras.openUrl(activeUrl)}
-              title="Open in default browser"
+              onClick={() =>
+                void tauriBridge.extras.openUrl(
+                  activeUrl.startsWith("http") ? activeUrl : `https://${activeUrl}`,
+                )
+              }
+              title="Open in default Windows browser"
               className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-white/[0.08] hover:text-foreground"
             >
               <ExternalLink className="h-3.5 w-3.5" />
@@ -553,26 +699,50 @@ function PreviewPanel() {
       </div>
 
       {mode === "url" ? (
-        <div className="flex items-center gap-1.5 border-b border-border/60 px-2.5 py-1.5">
+        <div className="flex items-center gap-1 border-b border-border/60 px-2 py-1.5">
+          <button
+            type="button"
+            title="Back"
+            onClick={() => void tauriBridge.browserPreview.eval("window.history.back()").catch(() => {})}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Forward"
+            onClick={() => void tauriBridge.browserPreview.eval("window.history.forward()").catch(() => {})}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
+          >
+            <ArrowRight className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            title="Reload"
+            onClick={() => {
+              if (tauriNative) {
+                void tauriBridge.browserPreview.eval("window.location.reload()").catch(() => {});
+              } else {
+                setNavNonce((n) => n + 1);
+              }
+            }}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-white/[0.07] hover:text-foreground"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
           <input
             value={urlInput}
             onChange={(e) => setUrlInput(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                const u = urlInput.trim();
-                setActiveUrl(u.startsWith("http") ? u : `http://${u}`);
-              }
+              if (e.key === "Enter") navigateTo(urlInput);
             }}
-            placeholder="http://localhost:5173"
-            className="h-7 flex-1 rounded-md border border-white/[0.1] bg-[#111114] px-2 font-mono text-[11.5px] text-foreground outline-none focus:border-primary"
+            placeholder="URL or search (e.g. google.com, github.com, localhost:5173)"
+            className="h-7 min-w-0 flex-1 rounded-md border border-white/[0.1] bg-[#111114] px-2 font-mono text-[11.5px] text-foreground outline-none focus:border-primary"
           />
           <button
             type="button"
-            onClick={() => {
-              const u = urlInput.trim();
-              setActiveUrl(u.startsWith("http") ? u : `http://${u}`);
-            }}
-            className="h-7 rounded-md bg-primary/90 px-2.5 text-[11px] font-medium text-white"
+            onClick={() => navigateTo(urlInput)}
+            className="h-7 shrink-0 rounded-md bg-primary/90 px-2.5 text-[11px] font-medium text-white hover:bg-primary"
           >
             Go
           </button>
@@ -588,16 +758,30 @@ function PreviewPanel() {
         </div>
       )}
 
-      <div className="flex min-h-0 flex-1 justify-center overflow-auto bg-[#0b090e] p-2">
-        <iframe
-          key={`${mode}:${activeUrl}:${reloadNonce}`}
-          title="KX3 Preview"
-          src={mode === "url" ? activeUrl : undefined}
-          srcDoc={mode === "sandbox" ? sandboxHtml : undefined}
-          sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
-          style={{ width: frameWidth }}
-          className="h-full rounded-lg border border-white/[0.08] bg-white transition-all"
-        />
+      <div className="flex min-h-0 flex-1 justify-center overflow-hidden bg-[#0b090e] p-2">
+        {mode === "url" && tauriNative ? (
+          <div
+            ref={hostRef}
+            style={{ width: frameWidth }}
+            className="relative flex h-full items-center justify-center rounded-lg border border-white/[0.08] bg-[#120e15] text-[12px] text-muted-foreground transition-all"
+          >
+            {modalObscuring ? "Embedded WebView2 paused while modal is open" : "Loading native WebView2…"}
+          </div>
+        ) : (
+          <iframe
+            key={`${mode}:${activeUrl}:${navNonce}`}
+            title="KX3 Preview"
+            src={mode === "url" ? (activeUrl.startsWith("http") ? activeUrl : `https://${activeUrl}`) : undefined}
+            srcDoc={mode === "sandbox" ? sandboxHtml : undefined}
+            sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+            style={{
+              width: frameWidth,
+              transform: zoomPct !== 100 ? `scale(${zoomPct / 100})` : undefined,
+              transformOrigin: "top left",
+            }}
+            className="h-full rounded-lg border border-white/[0.08] bg-white transition-all"
+          />
+        )}
       </div>
     </div>
   );
@@ -947,10 +1131,12 @@ function TerminalPanel({ rootPath }: { rootPath: string | null }) {
 export function RightWorkbench() {
   const rightPanel = useAppStore((s) => s.rightPanel);
   const setRightPanel = useAppStore((s) => s.setRightPanel);
+  const rightPanelMaximized = useAppStore((s) => s.rightPanelMaximized);
+  const setRightPanelMaximized = useAppStore((s) => s.setRightPanelMaximized);
   const projects = useAppStore((s) => s.projects);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
 
-  const [width, setWidth] = useState(460);
+  const [width, setWidth] = useState(520);
 
   if (!rightPanel) return null;
 
@@ -964,11 +1150,12 @@ export function RightWorkbench() {
   };
 
   const startResize = (e: React.MouseEvent) => {
+    if (rightPanelMaximized) return;
     e.preventDefault();
     const startX = e.clientX;
     const startW = width;
     const onMove = (ev: MouseEvent) => {
-      setWidth(Math.max(340, Math.min(820, startW - (ev.clientX - startX))));
+      setWidth(Math.max(360, Math.min(1100, startW - (ev.clientX - startX))));
     };
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
@@ -980,24 +1167,43 @@ export function RightWorkbench() {
 
   return (
     <aside
-      style={{ width }}
-      className="relative flex h-full shrink-0 flex-col border-l border-border bg-background"
+      style={rightPanelMaximized ? undefined : { width }}
+      className={`relative flex h-full flex-col border-l border-border bg-background ${
+        rightPanelMaximized ? "min-w-0 flex-1" : "shrink-0"
+      }`}
     >
       {/* Left resize handle */}
-      <div
-        onMouseDown={startResize}
-        className="absolute bottom-0 left-0 top-0 z-20 w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/45"
-      />
+      {!rightPanelMaximized && (
+        <div
+          onMouseDown={startResize}
+          className="absolute bottom-0 left-0 top-0 z-20 w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/45"
+        />
+      )}
 
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/70 px-3">
         <span className="text-[12px] font-medium text-foreground">{titles[rightPanel]}</span>
-        <button
-          type="button"
-          onClick={() => setRightPanel(null)}
-          className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => setRightPanelMaximized(!rightPanelMaximized)}
+            title={rightPanelMaximized ? "Restore split view" : "Maximize panel"}
+            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+          >
+            {rightPanelMaximized ? (
+              <Minimize2 className="h-3.5 w-3.5" />
+            ) : (
+              <Maximize2 className="h-3.5 w-3.5" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setRightPanel(null)}
+            title="Close panel"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       {rightPanel === "files" && <FilesPanel rootPath={activeProject?.path ?? null} />}

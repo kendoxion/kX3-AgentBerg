@@ -140,6 +140,11 @@ pub fn run() {
             commands::workflows_delete,
             commands::workflows_run,
             commands::github_repo_feed,
+            // Native embedded WebView2 Browser Preview (opens ALL sites without X-Frame-Options) + App Zoom
+            commands::browser_preview_sync,
+            commands::browser_preview_eval,
+            commands::browser_preview_close,
+            commands::app_set_zoom,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent KX3 Tauri application");

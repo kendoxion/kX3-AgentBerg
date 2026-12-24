@@ -6,6 +6,7 @@ import { ThreadView } from "@/components/ThreadView";
 import { RightWorkbench } from "@/components/RightWorkbench";
 import { SettingsModal } from "@/components/SettingsModal";
 import { CommandPalette } from "@/components/CommandPalette";
+import { IssuesView, PullRequestsView, UsageModal } from "@/components/WorkspaceViews";
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
 import { playSnapshotSound } from "@/utils/sounds";
@@ -25,6 +26,13 @@ export function App() {
   const closeSettings = useAppStore((s) => s.closeSettings);
   const settingsOpen = useAppStore((s) => s.settingsOpen);
   const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
+  const rightPanel = useAppStore((s) => s.rightPanel);
+  const rightPanelMaximized = useAppStore((s) => s.rightPanelMaximized);
+  const mainView = useAppStore((s) => s.mainView);
+  const usagePopoverOpen = useAppStore((s) => s.usagePopoverOpen);
+  const setUsagePopoverOpen = useAppStore((s) => s.setUsagePopoverOpen);
+  const appZoom = useAppStore((s) => s.appZoom);
+  const setAppZoom = useAppStore((s) => s.setAppZoom);
   const commandPaletteOpen = useAppStore((s) => s.commandPaletteOpen);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
@@ -112,6 +120,18 @@ export function App() {
             pushToast("SnapShot captured", label, "success");
           })
           .catch(() => {});
+      } else if (mod && (e.key === "=" || e.key === "+")) {
+        e.preventDefault();
+        void setAppZoom(appZoom + 0.1);
+      } else if (mod && e.key === "-") {
+        e.preventDefault();
+        void setAppZoom(appZoom - 0.1);
+      } else if (mod && e.key === "0") {
+        e.preventDefault();
+        void setAppZoom(1);
+      } else if (e.key === "Escape" && usagePopoverOpen) {
+        e.preventDefault();
+        setUsagePopoverOpen(false);
       } else if (e.key === "Escape" && commandPaletteOpen) {
         e.preventDefault();
         setCommandPaletteOpen(false);
@@ -130,6 +150,10 @@ export function App() {
     closeSettings,
     settingsOpen,
     toggleRightPanel,
+    appZoom,
+    setAppZoom,
+    usagePopoverOpen,
+    setUsagePopoverOpen,
     commandPaletteOpen,
     setCommandPaletteOpen,
     activeProjectId,
@@ -145,12 +169,21 @@ export function App() {
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <TitleBar />
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <ThreadView />
+          {!(rightPanelMaximized && rightPanel !== null) && (
+            mainView === "pull_requests" ? (
+              <PullRequestsView />
+            ) : mainView === "issues" ? (
+              <IssuesView />
+            ) : (
+              <ThreadView />
+            )
+          )}
           <RightWorkbench />
         </div>
       </div>
 
       <SettingsModal />
+      <UsageModal />
       <CommandPalette />
 
       {/* Toast stack */}

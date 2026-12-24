@@ -582,23 +582,29 @@ export function SettingsModal() {
                       <span className="rounded-lg border border-white/[0.1] bg-[#111114] px-2.5 py-1 text-[12px] text-foreground">
                         {navCount} of 3 on
                       </span>
-                      {(["git", "connections", "usage"] as const).map((k) => (
+                      {(
+                        [
+                          { key: "git", label: "Pull requests" },
+                          { key: "connections", label: "Issues" },
+                          { key: "usage", label: "Usage" },
+                        ] as const
+                      ).map((entry) => (
                         <button
-                          key={k}
+                          key={entry.key}
                           type="button"
                           onClick={() =>
                             patch((s) => {
-                              s.general.navigationEntries[k] = !s.general.navigationEntries[k];
+                              s.general.navigationEntries[entry.key] = !s.general.navigationEntries[entry.key];
                               return s;
                             })
                           }
-                          className={`rounded-md border px-2 py-1 text-[11px] capitalize ${
-                            settings.general.navigationEntries[k]
+                          className={`rounded-md border px-2 py-1 text-[11px] ${
+                            settings.general.navigationEntries[entry.key]
                               ? "border-primary/60 bg-primary/15 text-foreground"
                               : "border-border text-muted-foreground"
                           }`}
                         >
-                          {k}
+                          {entry.label}
                         </button>
                       ))}
                     </div>
@@ -1038,13 +1044,28 @@ export function SettingsModal() {
                     ]}
                   />
                 </SettingRow>
-                <SettingRow title="Open links in" description="Where external documentation links open.">
+                <SettingRow title="Default browser zoom" description="Initial zoom scale for the native embedded WebView2 browser (50%–200%).">
+                  <SelectBox
+                    value={String(settings.browser.zoomPercent || 100)}
+                    onChange={(v) => patch((s) => { s.browser.zoomPercent = Number(v) || 100; return s; })}
+                    className="w-36"
+                    options={[
+                      { value: "75", label: "75%" },
+                      { value: "90", label: "90%" },
+                      { value: "100", label: "100%" },
+                      { value: "110", label: "110%" },
+                      { value: "125", label: "125%" },
+                      { value: "150", label: "150%" },
+                    ]}
+                  />
+                </SettingRow>
+                <SettingRow title="Open links in" description="Where clicked links in chat, PRs, and Issues open.">
                   <SelectBox
                     value={settings.browser.openLinksIn}
                     onChange={(v) => patch((s) => { s.browser.openLinksIn = v; return s; })}
                     options={[
+                      { value: "app", label: "In-app native WebView2 browser" },
                       { value: "system", label: "System default browser" },
-                      { value: "app", label: "In-app preview" },
                     ]}
                   />
                 </SettingRow>

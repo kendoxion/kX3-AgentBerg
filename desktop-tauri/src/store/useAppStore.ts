@@ -74,12 +74,16 @@ interface AppState {
   historyIndex: number;
 
   // UI Chrome state
+  mainView: "chat" | "pull_requests" | "issues";
   sidebarOpen: boolean;
   sidebarWidth: number;
   settledCollapsed: boolean;
   searchQuery: string;
   threadFilter: "all" | "active" | "settled" | "pinned";
   rightPanel: RightPanelTab;
+  rightPanelMaximized: boolean;
+  browserPreviewUrl: string;
+  appZoom: number;
   settingsOpen: boolean;
   settingsSection: SettingsSectionId;
   settingsSearch: string;
@@ -95,12 +99,16 @@ interface AppState {
   pushToast: (title: string, description?: string, kind?: ToastNotice["kind"]) => void;
   dismissToast: (id: string) => void;
 
+  setMainView: (view: "chat" | "pull_requests" | "issues") => void;
   setSidebarOpen: (open: boolean) => void;
   setSidebarWidth: (width: number) => void;
   toggleSettledCollapsed: () => void;
   setSearchQuery: (q: string) => void;
   setThreadFilter: (f: AppState["threadFilter"]) => void;
   setRightPanel: (tab: RightPanelTab) => void;
+  setRightPanelMaximized: (max: boolean) => void;
+  openInAppBrowser: (url: string) => void;
+  setAppZoom: (zoom: number) => Promise<void>;
   toggleRightPanel: (tab: Exclude<RightPanelTab, null>) => void;
   openSettings: (section?: SettingsSectionId) => void;
   closeSettings: () => void;
@@ -257,12 +265,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   historyStack: [],
   historyIndex: -1,
 
+  mainView: "chat",
   sidebarOpen: true,
   sidebarWidth: 268,
   settledCollapsed: false,
   searchQuery: "",
   threadFilter: "all",
   rightPanel: null,
+  rightPanelMaximized: false,
+  browserPreviewUrl: "https://www.google.com",
+  appZoom: 1,
   settingsOpen: false,
   settingsSection: "general",
   settingsSearch: "",
@@ -283,14 +295,38 @@ export const useAppStore = create<AppState>((set, get) => ({
 
   dismissToast: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),
 
+  setMainView: (view) => set({ mainView: view }),
   setSidebarOpen: (open) => set({ sidebarOpen: open }),
   setSidebarWidth: (width) => set({ sidebarWidth: Math.max(220, Math.min(420, width)) }),
   toggleSettledCollapsed: () => set((s) => ({ settledCollapsed: !s.settledCollapsed })),
   setSearchQuery: (q) => set({ searchQuery: q }),
   setThreadFilter: (f) => set({ threadFilter: f }),
-  setRightPanel: (tab) => set({ rightPanel: tab }),
+  setRightPanel: (tab) =>
+    set((s) => ({
+      rightPanel: tab,
+      rightPanelMaximized: tab === null ? false : s.rightPanelMaximized,
+    })),
+  setRightPanelMaximized: (max) => set({ rightPanelMaximized: max }),
+  openInAppBrowser: (url) =>
+    set({
+      browserPreviewUrl: url,
+      rightPanel: "preview",
+      mainView: "chat",
+    }),
+  setAppZoom: async (zoom) => {
+    const clamped = Math.max(0.6, Math.min(2.0, Math.round(zoom * 20) / 20));
+    set({ appZoom: clamped });
+    try {
+      await tauriBridge.window.setZoom(clamped);
+    } catch {
+      // ignore if outside tauri runtime
+    }
+  },
   toggleRightPanel: (tab) =>
-    set((s) => ({ rightPanel: s.rightPanel === tab ? null : tab })),
+    set((s) => ({
+      rightPanel: s.rightPanel === tab ? null : tab,
+      rightPanelMaximized: s.rightPanel === tab ? false : s.rightPanelMaximized,
+    })),
   openSettings: (section) =>
     set((s) => ({
       settingsOpen: true,

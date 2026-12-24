@@ -62,7 +62,8 @@ export function Sidebar() {
   const setThreadFilter = useAppStore((s) => s.setThreadFilter);
   const historyIndex = useAppStore((s) => s.historyIndex);
   const historyStack = useAppStore((s) => s.historyStack);
-  const usageStats = useAppStore((s) => s.usageStats);
+  const mainView = useAppStore((s) => s.mainView);
+  const setMainView = useAppStore((s) => s.setMainView);
   const cliStatuses = useAppStore((s) => s.cliStatuses);
   const draftsByThread = useAppStore((s) => s.draftsByThread);
   const updateInfo = useAppStore((s) => s.updateInfo);
@@ -79,7 +80,6 @@ export function Sidebar() {
   const navigateBack = useAppStore((s) => s.navigateBack);
   const navigateForward = useAppStore((s) => s.navigateForward);
   const openSettings = useAppStore((s) => s.openSettings);
-  const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
   const pickAndAddProject = useAppStore((s) => s.pickAndAddProject);
 
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
@@ -167,7 +167,10 @@ export function Sidebar() {
     return (
       <div
         key={thread.id}
-        onClick={() => void selectThread(thread.id)}
+        onClick={() => {
+          setMainView("chat");
+          void selectThread(thread.id);
+        }}
         className={`group relative cursor-pointer rounded-xl border px-3 py-2.5 transition-colors ${
           isSelected
             ? "border-white/[0.08] bg-[#251e29] text-foreground"
@@ -280,7 +283,10 @@ export function Sidebar() {
     return (
       <div
         key={thread.id}
-        onClick={() => void selectThread(thread.id)}
+        onClick={() => {
+          setMainView("chat");
+          void selectThread(thread.id);
+        }}
         className={`group flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] transition-colors ${
           isSelected
             ? "bg-[#251e29] text-foreground"
@@ -476,84 +482,6 @@ export function Sidebar() {
         </div>
       </div>
 
-      {/* Usage & Dota Rank Popover */}
-      {usagePopoverOpen && usageStats && (
-        <div className="absolute bottom-12 left-2 right-2 z-40 rounded-xl border border-border bg-popover p-3 shadow-2xl">
-          <div className="mb-2 flex items-center justify-between">
-            <span className="text-[12px] font-semibold text-foreground">Session Telemetry</span>
-            <button
-              type="button"
-              onClick={() => setUsagePopoverOpen(false)}
-              className="text-[11px] text-muted-foreground hover:text-foreground"
-            >
-              Close
-            </button>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setUsagePopoverOpen(false);
-              openSettings("threads");
-            }}
-            className="mb-2.5 flex w-full items-center gap-2.5 rounded-lg border border-white/[0.08] bg-card px-2.5 py-2 text-left transition-colors hover:border-primary/40"
-          >
-            <img
-              src={profile.tier.iconUrl}
-              alt={profile.tier.nameEn}
-              className="h-7 w-7 shrink-0 object-contain"
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center justify-between gap-1">
-                <span
-                  className="truncate text-[11.5px] font-semibold"
-                  style={{ color: profile.tier.secondaryHex }}
-                >
-                  Lvl {profile.level} · {profile.tier.nameEn}
-                </span>
-                <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
-                  {profile.totalRequests} req
-                </span>
-              </div>
-              <div className="mt-1 h-1 w-full overflow-hidden rounded-full bg-white/[0.08]">
-                <div
-                  className="h-full rounded-full"
-                  style={{
-                    width: `${Math.max(4, Math.round(profile.progressFraction * 100))}%`,
-                    background: `linear-gradient(90deg, ${profile.tier.accentHex}, ${profile.tier.secondaryHex})`,
-                  }}
-                />
-              </div>
-            </div>
-          </button>
-          <div className="grid grid-cols-2 gap-2 text-[11.5px]">
-            <div className="rounded-lg border border-border/70 bg-card p-2">
-              <div className="text-muted-foreground">Threads</div>
-              <div className="font-mono text-[14px] font-semibold text-foreground">
-                {usageStats.totalThreads}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border/70 bg-card p-2">
-              <div className="text-muted-foreground">Messages</div>
-              <div className="font-mono text-[14px] font-semibold text-foreground">
-                {usageStats.totalMessages}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border/70 bg-card p-2">
-              <div className="text-muted-foreground">Prompt tok</div>
-              <div className="font-mono text-[13px] text-foreground">
-                {usageStats.totalPromptTokens.toLocaleString()}
-              </div>
-            </div>
-            <div className="rounded-lg border border-border/70 bg-card p-2">
-              <div className="text-muted-foreground">Output tok</div>
-              <div className="font-mono text-[13px] text-foreground">
-                {usageStats.totalCompletionTokens.toLocaleString()}
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Optional Dota Tier & Level Badge (toggleable in Appearance → Sidebar thread rows → Customize) */}
       {showDotaBar && (
         <div className="relative z-10 px-2 pb-2">
@@ -594,58 +522,69 @@ export function Sidebar() {
         </div>
       )}
 
-      {/* Clean Bottom Utility Icon Bar matching Screenshots 1 & 7 1:1 */}
+      {/* Clean Bottom Utility Bar matching Screenshots 1, 3, 4 & 7 1:1 */}
       <div className="relative z-10 flex h-10 shrink-0 items-center justify-between border-t border-sidebar-border/80 px-2.5">
-        <div className="flex items-center gap-1">
+        {mainView !== "chat" ? (
           <button
             type="button"
-            onClick={() => openSettings("general")}
-            title="Settings (Ctrl+,)"
-            className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+            onClick={() => setMainView("chat")}
+            className="mr-2 flex h-7 flex-1 items-center gap-2 rounded-lg bg-white/[0.05] px-2.5 text-[12px] font-medium text-foreground transition-colors hover:bg-white/[0.1]"
           >
-            <Settings className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Back</span>
           </button>
-
-          {navEntries.git && (
+        ) : (
+          <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => toggleRightPanel("diff")}
-              title="Source control & worktrees"
+              onClick={() => openSettings("general")}
+              title="Settings (Ctrl+,)"
               className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
             >
-              <GitBranch className="h-3.5 w-3.5" />
+              <Settings className="h-3.5 w-3.5" />
             </button>
-          )}
 
-          {navEntries.connections && (
-            <button
-              type="button"
-              onClick={() => openSettings("environments")}
-              title="Environments, MCP & connections"
-              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
-            >
-              <CircleDot className="h-3.5 w-3.5" />
-            </button>
-          )}
+            {navEntries.git && (
+              <button
+                type="button"
+                onClick={() => setMainView("pull_requests")}
+                title="Pull requests"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+              >
+                <GitBranch className="h-3.5 w-3.5" />
+              </button>
+            )}
 
-          {navEntries.usage && (
-            <button
-              type="button"
-              onClick={() => setUsagePopoverOpen(!usagePopoverOpen)}
-              title="Usage, Telemetry & Dota Rank"
-              className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
-                usagePopoverOpen
-                  ? "bg-white/[0.08] text-foreground"
-                  : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
-              }`}
-            >
-              <BarChart2 className="h-3.5 w-3.5" />
-            </button>
-          )}
-        </div>
+            {navEntries.connections && (
+              <button
+                type="button"
+                onClick={() => setMainView("issues")}
+                title="Issues"
+                className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+              >
+                <CircleDot className="h-3.5 w-3.5" />
+              </button>
+            )}
+
+            {navEntries.usage && (
+              <button
+                type="button"
+                onClick={() => setUsagePopoverOpen(!usagePopoverOpen)}
+                title="Usage (Cost, Tokens, Limits)"
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                  usagePopoverOpen
+                    ? "bg-white/[0.08] text-foreground"
+                    : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+                }`}
+              >
+                <BarChart2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="flex items-center gap-1">
-          {!hasEnabledProvider && (
+          {mainView === "chat" && !hasEnabledProvider && (
             <button
               type="button"
               onClick={() => openSettings("providers")}

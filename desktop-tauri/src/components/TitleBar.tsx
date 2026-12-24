@@ -21,6 +21,8 @@ import {
   Terminal,
   Trash2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
@@ -45,6 +47,9 @@ export function TitleBar() {
   const updateProgress = useAppStore((s) => s.updateProgress);
   const downloadUpdate = useAppStore((s) => s.downloadUpdate);
   const restartToUpdate = useAppStore((s) => s.restartToUpdate);
+  const mainView = useAppStore((s) => s.mainView);
+  const appZoom = useAppStore((s) => s.appZoom);
+  const setAppZoom = useAppStore((s) => s.setAppZoom);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const openSettings = useAppStore((s) => s.openSettings);
   const pushToast = useAppStore((s) => s.pushToast);
@@ -148,46 +153,52 @@ export function TitleBar() {
           </button>
         )}
 
-        <div className="flex min-w-0 items-center gap-2">
-          <span className="inline-flex h-[18px] items-center justify-center rounded bg-emerald-500/15 px-1 font-mono text-[9.5px] font-bold tracking-tight text-emerald-400">
-            KX3
-          </span>
-          <span className="max-w-[260px] truncate text-foreground/90">
-            {activeProject?.name ?? "agentkx3-workspace"}
-          </span>
-          {gitSummary?.isRepo && gitSummary.branch && (
-            <span className="hidden rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground md:inline-block">
-              {gitSummary.branch}
+        {mainView === "pull_requests" ? (
+          <span className="font-medium text-foreground">Pull requests</span>
+        ) : mainView === "issues" ? (
+          <span className="font-medium text-foreground">Issues</span>
+        ) : (
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="inline-flex h-[18px] items-center justify-center rounded bg-emerald-500/15 px-1 font-mono text-[9.5px] font-bold tracking-tight text-emerald-400">
+              KX3
             </span>
-          )}
-          <span className="text-muted-foreground/50">/</span>
-          {editingTitle && activeThread ? (
-            <input
-              autoFocus
-              value={draftTitle}
-              onChange={(e) => setDraftTitle(e.target.value)}
-              onBlur={commitTitle}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") commitTitle();
-                if (e.key === "Escape") setEditingTitle(false);
-              }}
-              className="no-drag h-6 w-48 rounded border border-primary/60 bg-card px-1.5 text-[12.5px] text-foreground outline-none"
-            />
-          ) : (
-            <button
-              type="button"
-              onDoubleClick={() => {
-                if (!activeThread) return;
-                setDraftTitle(activeThread.title);
-                setEditingTitle(true);
-              }}
-              title="Double-click to rename thread"
-              className="no-drag max-w-[260px] truncate rounded px-1 py-0.5 font-medium text-foreground transition-colors hover:bg-white/[0.05]"
-            >
-              {activeThread?.title ?? "New thread"}
-            </button>
-          )}
-        </div>
+            <span className="max-w-[260px] truncate text-foreground/90">
+              {activeProject?.name ?? "agentkx3-workspace"}
+            </span>
+            {gitSummary?.isRepo && gitSummary.branch && (
+              <span className="hidden rounded bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] text-muted-foreground md:inline-block">
+                {gitSummary.branch}
+              </span>
+            )}
+            <span className="text-muted-foreground/50">/</span>
+            {editingTitle && activeThread ? (
+              <input
+                autoFocus
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+                onBlur={commitTitle}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitTitle();
+                  if (e.key === "Escape") setEditingTitle(false);
+                }}
+                className="no-drag h-6 w-48 rounded border border-primary/60 bg-card px-1.5 text-[12.5px] text-foreground outline-none"
+              />
+            ) : (
+              <button
+                type="button"
+                onDoubleClick={() => {
+                  if (!activeThread) return;
+                  setDraftTitle(activeThread.title);
+                  setEditingTitle(true);
+                }}
+                title="Double-click to rename thread"
+                className="no-drag max-w-[260px] truncate rounded px-1 py-0.5 font-medium text-foreground transition-colors hover:bg-white/[0.05]"
+              >
+                {activeThread?.title ?? "New thread"}
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Right workbench icons + Restart to update button + Windows frameless controls */}
@@ -237,6 +248,18 @@ export function TitleBar() {
               </span>
             </button>
           )
+        )}
+
+        {/* App Zoom indicator when zoomed (click to reset to 100%) */}
+        {Math.round(appZoom * 100) !== 100 && (
+          <button
+            type="button"
+            onClick={() => void setAppZoom(1)}
+            title="Reset interface zoom to 100% (Ctrl+0)"
+            className="mr-1 rounded-md border border-white/[0.1] bg-white/[0.05] px-1.5 py-0.5 font-mono text-[10.5px] tabular-nums text-foreground/90 hover:bg-white/[0.1]"
+          >
+            {Math.round(appZoom * 100)}%
+          </button>
         )}
 
         {/* Exact 3-icon workbench cluster matching T3 Code Screenshot 1 */}
@@ -409,6 +432,35 @@ export function TitleBar() {
                 {(settings?.appearance.threadDetailsItems?.length ?? 11)}/16
               </span>
             </button>
+            <div className="mt-1 flex items-center justify-between rounded-lg border border-white/[0.07] bg-black/25 px-2.5 py-1.5 text-[11.5px]">
+              <span className="text-muted-foreground">Interface Zoom</span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => void setAppZoom(appZoom - 0.1)}
+                  title="Zoom out (Ctrl+-)"
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-white/[0.1] text-foreground"
+                >
+                  <ZoomOut className="h-3 w-3" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void setAppZoom(1)}
+                  title="Reset zoom (Ctrl+0)"
+                  className="min-w-[38px] rounded px-1 font-mono text-[11px] tabular-nums text-foreground hover:bg-white/[0.08]"
+                >
+                  {Math.round(appZoom * 100)}%
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void setAppZoom(appZoom + 0.1)}
+                  title="Zoom in (Ctrl+=)"
+                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-white/[0.1] text-foreground"
+                >
+                  <ZoomIn className="h-3 w-3" />
+                </button>
+              </div>
+            </div>
           </div>
 
           {projectScripts.length > 0 && (

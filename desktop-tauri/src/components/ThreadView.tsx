@@ -256,6 +256,7 @@ function MessageBubble({
   renderMath,
   resumedSession,
   onPreviewImage,
+  onOpenLink,
 }: {
   msg: MessageEntity;
   showReasoning: boolean;
@@ -264,6 +265,7 @@ function MessageBubble({
   renderMath: boolean;
   resumedSession: boolean;
   onPreviewImage: (src: string, name: string) => void;
+  onOpenLink: (href: string) => void;
 }) {
   const [reasoningOpen, setReasoningOpen] = useState(autoExpandReasoning);
   const [copied, setCopied] = useState(false);
@@ -385,10 +387,19 @@ function MessageBubble({
         </div>
       )}
 
-      {/* Markdown body */}
+      {/* Markdown body — intercepts links so ALL links open cleanly in native WebView2 or default browser */}
       {msg.content && (
         <div
           className="kx3-prose"
+          onClick={(e) => {
+            const anchor = (e.target as HTMLElement | null)?.closest("a");
+            if (!anchor) return;
+            const href = anchor.getAttribute("href");
+            if (href && (href.startsWith("http://") || href.startsWith("https://"))) {
+              e.preventDefault();
+              onOpenLink(href);
+            }
+          }}
           dangerouslySetInnerHTML={{ __html: renderedHtml }}
         />
       )}
@@ -448,6 +459,7 @@ export function ThreadView() {
   const refreshExtensions = useAppStore((s) => s.refreshExtensions);
   const draftsByThread = useAppStore((s) => s.draftsByThread);
   const setThreadDraft = useAppStore((s) => s.setThreadDraft);
+  const openInAppBrowser = useAppStore((s) => s.openInAppBrowser);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [input, setInput] = useState("");
@@ -1420,6 +1432,13 @@ export function ThreadView() {
                 renderMath={settings?.appearance.renderMath ?? false}
                 resumedSession={Boolean(activeThread?.nativeSessionId && m.role === "assistant" && idx > 1)}
                 onPreviewImage={(src, name) => setLightbox({ src, name })}
+                onOpenLink={(href) => {
+                  if (settings?.browser.openLinksIn === "app") {
+                    openInAppBrowser(href);
+                  } else {
+                    void tauriBridge.extras.openUrl(href);
+                  }
+                }}
               />
             </div>
           ))}

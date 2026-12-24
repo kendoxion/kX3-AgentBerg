@@ -1429,3 +1429,157 @@ pub async fn github_repo_feed(
     let settings = state.db.get_settings()?;
     Ok(extras_store::fetch_github_repo_feed(&settings, &cwd).await)
 }
+
+// ---- Native Embedded WebView2 Child Browser & App-Wide Zoom ----
+
+const BROWSER_PREVIEW_LABEL: &str = "kx3-browser-preview";
+
+pub fn normalize_browser_url(raw: &str, search_engine: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "https://www.google.com/".to_string();
+    }
+    if trimmed.starts_with("http://") || trimmed.starts_with("https://") {
+        return trimmed.to_string();
+    }
+    let has_space = trimmed.contains(char::is_whitespace);
+    let looks_local = trimmed.starts_with("localhost")
+        || trimmed.starts_with("127.0.0.1")
+        || trimmed.starts_with("[::1]");
+    let looks_host = !has_space && (looks_local || trimmed.contains('.'));
+    if looks_host {
+        if looks_local {
+            return format!("http://{trimmed}");
+        }
+        return format!("https://{trimmed}");
+    }
+    let encoded: String = trimmed
+        .bytes()
+        .map(|b| match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                (b as char).to_string()
+            }
+            b' ' => "+".to_string(),
+            other => format!("%{other:02X}"),
+        })
+        .collect();
+    match search_engine {
+        "duckduckgo" => format!("https://duckduckgo.com/?q={encoded}"),
+        "searxng" => format!("https://searx.be/search?q={encoded}"),
+        _ => format!("https://www.google.com/search?q={encoded}"),
+    }
+}
+
+#[tauri::command]
+pub fn browser_preview_sync(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    url: String,
+    navigate: bool,
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    zoom: f64,
+    visible: bool,
+) -> AppResult<String> {
+    use tauri::{LogicalPosition, LogicalSize, Manager, Url, WebviewBuilder, WebviewUrl};
+
+    let search_engine = state
+        .db
+        .get_settings()
+        .map(|s| s.browser.search_engine)
+        .unwrap_or_else(|_| "google".to_string());
+    let normalized = normalize_browser_url(&url, &search_engine);
+    let parsed = Url::parse(&normalized)
+        .map_err(|e| AppError::msg(format!("Invalid URL '{normalized}': {e}")))?;
+
+    let clamped_w = width.max(160.0);
+    let clamped_h = height.max(120.0);
+    let clamped_zoom = zoom.clamp(0.5, 2.5);
+
+    if let Some(wv) = app.get_webview(BROWSER_PREVIEW_LABEL) {
+        if !visible {
+            let _ = wv.hide();
+            return Ok(normalized);
+        }
+        let _ = wv.set_position(LogicalPosition::new(x, y));
+        let _ = wv.set_size(LogicalSize::new(clamped_w, clamped_h));
+        let _ = wv.set_zoom(clamped_zoom);
+        if navigate {
+            let _ = wv.navigate(parsed);
+        }
+        let _ = wv.show();
+        return Ok(normalized);
+    }
+
+    if !visible {
+        return Ok(normalized);
+    }
+
+    let main_window = app
+        .get_window("main")
+        .ok_or_else(|| AppError::msg("Main window not found"))?;
+    let builder = WebviewBuilder::new(BROWSER_PREVIEW_LABEL, WebviewUrl::External(parsed));
+    let wv = main_window
+        .add_child(
+            builder,
+            LogicalPosition::new(x, y),
+            LogicalSize::new(clamped_w, clamped_h),
+        )
+        .map_err(|e| AppError::msg(format!("Failed to attach embedded browser: {e}")))?;
+    let _ = wv.set_zoom(clamped_zoom);
+    Ok(normalized)
+}
+
+#[tauri::command]
+pub fn browser_preview_eval(app: AppHandle, script: String) -> AppResult<()> {
+    use tauri::Manager;
+    if let Some(wv) = app.get_webview(BROWSER_PREVIEW_LABEL) {
+        wv.eval(&script)
+            .map_err(|e| AppError::msg(format!("Browser eval failed: {e}")))?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn browser_preview_close(app: AppHandle) -> AppResult<()> {
+    use tauri::Manager;
+    if let Some(wv) = app.get_webview(BROWSER_PREVIEW_LABEL) {
+        let _ = wv.close();
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn app_set_zoom(app: AppHandle, zoom: f64) -> AppResult<f64> {
+    use tauri::Manager;
+    let clamped = zoom.clamp(0.6, 2.0);
+    if let Some(wv) = app.get_webview("main") {
+        wv.set_zoom(clamped)
+            .map_err(|e| AppError::msg(format!("Failed to set app zoom: {e}")))?;
+    }
+    Ok(clamped)
+}
+
+#[cfg(test)]
+mod browser_url_tests {
+    use super::normalize_browser_url;
+
+    #[test]
+    fn normalizes_domains_localhost_and_search_queries() {
+        assert_eq!(normalize_browser_url("google.com", "google"), "https://google.com");
+        assert_eq!(
+            normalize_browser_url("localhost:5173/app", "google"),
+            "http://localhost:5173/app"
+        );
+        assert_eq!(
+            normalize_browser_url("https://github.com/pingdotgg/t3code", "duckduckgo"),
+            "https://github.com/pingdotgg/t3code"
+        );
+        assert_eq!(
+            normalize_browser_url("tauri webview docs", "duckduckgo"),
+            "https://duckduckgo.com/?q=tauri+webview+docs"
+        );
+    }
+}
