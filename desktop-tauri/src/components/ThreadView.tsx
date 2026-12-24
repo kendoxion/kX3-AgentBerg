@@ -793,6 +793,63 @@ export function ThreadView() {
     textareaRef.current?.focus();
   };
 
+function inferModelContextWindow(
+  modelId: string | null | undefined,
+  catalogWindow?: number,
+  overrides?: Record<string, number>,
+): number {
+  const id = (modelId ?? "").trim();
+  const low = id.toLowerCase();
+  if (overrides) {
+    const custom = overrides[id] ?? overrides[low];
+    if (custom && custom >= 16_000) return custom;
+  }
+  if (catalogWindow && catalogWindow >= 16_000) return catalogWindow;
+  if (
+    low.includes("gpt-6.3") ||
+    low.includes("gpt-6.2") ||
+    low.includes("gpt-6.1") ||
+    low.includes("gpt-5.4") ||
+    low.includes("gpt-4.1")
+  ) {
+    return 1_050_000;
+  }
+  if (
+    low.includes("claude-opus-5") ||
+    low.includes("claude-sonnet-5") ||
+    low.includes("claude-fable-5") ||
+    low.includes("claude-haiku-5") ||
+    low.includes("claude-opus-4-6") ||
+    low.includes("claude-sonnet-4-6") ||
+    low.includes("claude-sonnet-4-5") ||
+    low.includes("claude-sonnet-4") ||
+    low.includes("gemini-4") ||
+    low.includes("gemini-3") ||
+    low.includes("gemini-2.5") ||
+    low.includes("gemini-2.0") ||
+    low.includes("gemini-1.5") ||
+    low.includes("deepseek-v4") ||
+    low.includes("deepseek-flash")
+  ) {
+    return 1_000_000;
+  }
+  if (low.includes("gpt-5.3") || low.includes("gpt-5.6") || low.includes("codex")) return 400_000;
+  if (low.includes("gpt-6-luna") || low.includes("o3") || low.includes("o4")) return 256_000;
+  return 200_000;
+}
+
+function formatTokenShort(tokens: number): string {
+  if (tokens >= 1_000_000) {
+    const m = tokens / 1_000_000;
+    return Number.isInteger(m) ? `${m}M` : `${m.toFixed(2).replace(/\.?0+$/, "")}M`;
+  }
+  if (tokens >= 1000) {
+    const k = tokens / 1000;
+    return k >= 100 ? `${Math.round(k)}k` : `${k.toFixed(1)}k`;
+  }
+  return String(tokens);
+}
+
   const threadTotalTokens = useMemo(
     () =>
       messages.reduce(
@@ -801,8 +858,34 @@ export function ThreadView() {
       ),
     [messages],
   );
-  const contextLimit = settings?.chat.autoCompactThreshold || 128_000;
+  const activeModelCatalogWindow = useMemo(() => {
+    if (!activeProvider || !activeModelId) return undefined;
+    return modelsByProvider[activeProvider.id]?.find((m) => m.id === activeModelId)?.contextWindow;
+  }, [activeProvider, activeModelId, modelsByProvider]);
+
+  const contextLimit = useMemo(
+    () =>
+      inferModelContextWindow(
+        activeModelId,
+        activeModelCatalogWindow,
+        settings?.chat.modelContextWindows,
+      ),
+    [activeModelId, activeModelCatalogWindow, settings?.chat.modelContextWindows],
+  );
   const contextPct = Math.min(100, Math.round((threadTotalTokens / contextLimit) * 100));
+  const chatWidthMode = settings?.chat.chatWidth ?? "wide";
+  const composerMaxWidthClass =
+    chatWidthMode === "full"
+      ? "max-w-full"
+      : chatWidthMode === "standard"
+        ? "max-w-[720px]"
+        : "max-w-[960px]";
+  const timelineMaxWidthClass =
+    chatWidthMode === "full"
+      ? "max-w-full"
+      : chatWidthMode === "standard"
+        ? "max-w-[760px]"
+        : "max-w-[1040px]";
 
   const dollarMatch = /(?:^|\s)\$([a-zA-Z0-9_-]*)$/.exec(input);
   const skillSuggestions = useMemo(() => {
@@ -843,7 +926,7 @@ export function ThreadView() {
 
   const composerElement = (
     <div
-      className="w-full max-w-[690px]"
+      className={`w-full ${composerMaxWidthClass}`}
       onDragOver={(e) => {
         e.preventDefault();
         setDragOver(true);
@@ -1036,7 +1119,7 @@ export function ThreadView() {
 
             {threadTotalTokens > 0 && (
               <div
-                title={`Context usage: ${threadTotalTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens (${contextPct}%)`}
+                title={`Context window (${activeModelId ?? "model"}): ${threadTotalTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens (${contextPct}%)`}
                 className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 font-mono text-[10.5px] text-muted-foreground"
               >
                 <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 -rotate-90">
@@ -1046,13 +1129,15 @@ export function ThreadView() {
                     cy="10"
                     r="7.5"
                     fill="none"
-                    stroke={contextPct > 80 ? "#f59e0b" : "var(--primary)"}
+                    stroke={contextPct > 85 ? "#f59e0b" : "var(--primary)"}
                     strokeWidth="2.2"
                     strokeDasharray={`${(contextPct / 100) * 47.1} 47.1`}
                     strokeLinecap="round"
                   />
                 </svg>
-                <span className="tabular-nums">{(threadTotalTokens / 1000).toFixed(1)}k</span>
+                <span className="tabular-nums">
+                  {formatTokenShort(threadTotalTokens)} / {formatTokenShort(contextLimit)}
+                </span>
               </div>
             )}
 
@@ -1408,7 +1493,7 @@ export function ThreadView() {
 
       {/* Scrollable Message Timeline matching Screenshots 1, 3, 4 */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
-        <div className="mx-auto flex max-w-[740px] flex-col gap-4">
+        <div className={`mx-auto flex ${timelineMaxWidthClass} flex-col gap-4`}>
           {messages.map((m, idx) => (
             <div
               key={m.id}

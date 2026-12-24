@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::PathBuf;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -223,6 +224,10 @@ pub struct ChatSettings {
     pub enter_to_send: bool,
     pub auto_title: bool,
     pub auto_compact_threshold: u32,
+    #[serde(default)]
+    pub model_context_windows: HashMap<String, u64>,
+    #[serde(default = "default_chat_width")]
+    pub chat_width: String, // "standard" | "wide" | "full"
     pub prompt_profile: String,
     pub default_harness_mode: String,
     pub default_permission_mode: String,
@@ -231,8 +236,59 @@ pub struct ChatSettings {
     pub speed_mode: String,
 }
 
+fn default_chat_width() -> String {
+    "wide".to_string()
+}
+
 fn default_speed_mode() -> String {
     "standard".to_string()
+}
+
+/// Resolves the effective context window (in tokens) for a given model ID,
+/// honoring explicit per-model overrides first and enabling 1M context for 1M-capable models.
+pub fn resolve_model_context_window(
+    model_id: &str,
+    overrides: &HashMap<String, u64>,
+) -> u64 {
+    let low = model_id.trim().to_lowercase();
+    if let Some(&custom) = overrides.get(model_id).or_else(|| overrides.get(&low)) {
+        if custom >= 16_000 {
+            return custom;
+        }
+    }
+    if low.contains("gpt-6.3")
+        || low.contains("gpt-6.2")
+        || low.contains("gpt-6.1")
+        || low.contains("gpt-5.4")
+        || low.contains("gpt-4.1")
+    {
+        return 1_050_000;
+    }
+    if low.contains("claude-opus-5")
+        || low.contains("claude-sonnet-5")
+        || low.contains("claude-fable-5")
+        || low.contains("claude-haiku-5")
+        || low.contains("claude-opus-4-6")
+        || low.contains("claude-sonnet-4-6")
+        || low.contains("claude-sonnet-4-5")
+        || low.contains("claude-sonnet-4")
+        || low.contains("gemini-4")
+        || low.contains("gemini-3")
+        || low.contains("gemini-2.5")
+        || low.contains("gemini-2.0")
+        || low.contains("gemini-1.5")
+        || low.contains("deepseek-v4")
+        || low.contains("deepseek-flash")
+    {
+        return 1_000_000;
+    }
+    if low.contains("gpt-5.3") || low.contains("gpt-5.6") || low.contains("codex") {
+        return 400_000;
+    }
+    if low.contains("gpt-6-luna") || low.contains("o3") || low.contains("o4") {
+        return 256_000;
+    }
+    200_000
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -432,7 +488,9 @@ impl Default for AppSettings {
                 show_token_usage: true,
                 enter_to_send: true,
                 auto_title: true,
-                auto_compact_threshold: 100_000,
+                auto_compact_threshold: 256_000,
+                model_context_windows: HashMap::new(),
+                chat_width: "wide".to_string(),
                 prompt_profile: "standard".to_string(),
                 default_harness_mode: "build".to_string(),
                 default_permission_mode: "full_access".to_string(),
@@ -766,5 +824,17 @@ mod tests {
         assert!(!parsed.render_math);
         assert!(!parsed.show_dota_sidebar_badge);
         assert_eq!(parsed.thread_details_items.len(), 11);
+    }
+
+    #[test]
+    fn resolves_1m_context_windows_and_per_model_overrides() {
+        let mut overrides = HashMap::new();
+        assert_eq!(resolve_model_context_window("gpt-6.3-astra", &overrides), 1_050_000);
+        assert_eq!(resolve_model_context_window("claude-opus-5-5", &overrides), 1_000_000);
+        assert_eq!(resolve_model_context_window("gemini-4-carbon", &overrides), 1_000_000);
+        assert_eq!(resolve_model_context_window("gpt-6-luna", &overrides), 256_000);
+
+        overrides.insert("gpt-6-luna".into(), 1_000_000);
+        assert_eq!(resolve_model_context_window("gpt-6-luna", &overrides), 1_000_000);
     }
 }

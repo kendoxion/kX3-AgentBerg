@@ -230,6 +230,8 @@ export interface AppSettings {
     enterToSend: boolean;
     autoTitle: boolean;
     autoCompactThreshold: number;
+    modelContextWindows?: Record<string, number>;
+    chatWidth?: "standard" | "wide" | "full";
     promptProfile: "standard" | "direct_unrestricted" | "raw";
     defaultHarnessMode: HarnessMode;
     defaultPermissionMode: PermissionMode;

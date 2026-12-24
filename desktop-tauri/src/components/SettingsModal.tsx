@@ -717,6 +717,107 @@ export function SettingsModal() {
                   </SettingRow>
                 </SettingCard>
 
+                <SettingCard title="Context Window & 1M Models">
+                  <SettingRow
+                    title="Chat column width"
+                    description="Widen the conversation timeline and composer box across the screen."
+                  >
+                    <SelectBox
+                      value={settings.chat.chatWidth ?? "wide"}
+                      onChange={(v) =>
+                        patch((s) => {
+                          s.chat.chatWidth = v as "standard" | "wide" | "full";
+                          return s;
+                        })
+                      }
+                      options={[
+                        { value: "standard", label: "Standard (760 px)" },
+                        { value: "wide", label: "Wide (1040 px)" },
+                        { value: "full", label: "Full width (100%)" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <SettingRow
+                    title="Default context compaction limit"
+                    description="Fallback limit for models without an explicit 1M context window."
+                  >
+                    <SelectBox
+                      value={String(settings.chat.autoCompactThreshold || 256_000)}
+                      onChange={(v) =>
+                        patch((s) => {
+                          s.chat.autoCompactThreshold = Number(v) || 256_000;
+                          return s;
+                        })
+                      }
+                      options={[
+                        { value: "128000", label: "128k tokens" },
+                        { value: "256000", label: "256k tokens" },
+                        { value: "512000", label: "512k tokens" },
+                        { value: "1000000", label: "1M tokens (1,000,000)" },
+                      ]}
+                    />
+                  </SettingRow>
+                  <div className="px-4 py-3.5">
+                    <div className="text-[13px] font-medium text-foreground">
+                      1M Context Window per model
+                    </div>
+                    <div className="mt-0.5 text-[12px] text-muted-foreground">
+                      Toggle 1M token context for specific models (also sends Anthropic <code className="font-mono text-foreground/85">context-1m-2025-08-07</code> beta header for Claude API).
+                    </div>
+                    <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      {(
+                        [
+                          { id: "gpt-6.3-astra", label: "GPT-6.3-Astra", defaultCtx: 1_050_000 },
+                          { id: "gpt-6.2-sol", label: "GPT-6.2-Sol", defaultCtx: 1_050_000 },
+                          { id: "gpt-6.1-terra", label: "GPT-6.1 Terra", defaultCtx: 1_050_000 },
+                          { id: "gpt-6-luna", label: "GPT-6-Luna", defaultCtx: 256_000 },
+                          { id: "gpt-5.3-codex", label: "GPT-5.3-Codex", defaultCtx: 400_000 },
+                          { id: "claude-opus-5-5", label: "Claude Opus 5.5", defaultCtx: 1_000_000 },
+                          { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5", defaultCtx: 1_000_000 },
+                          { id: "claude-fable-5-2", label: "Claude Fable 5.2", defaultCtx: 1_000_000 },
+                          { id: "gemini-4-carbon", label: "Gemini 4 Carbon", defaultCtx: 1_000_000 },
+                          { id: "deepseek-v4-pro", label: "DeepSeek V4 Pro", defaultCtx: 1_000_000 },
+                        ] as const
+                      ).map((m) => {
+                        const overrides = settings.chat.modelContextWindows ?? {};
+                        const effective = overrides[m.id] ?? m.defaultCtx;
+                        const is1M = effective >= 1_000_000;
+                        return (
+                          <div
+                            key={m.id}
+                            className="flex items-center justify-between gap-2 rounded-lg border border-white/[0.08] bg-black/20 px-3 py-2 text-[12px]"
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate font-medium text-foreground">{m.label}</div>
+                              <div className="font-mono text-[10.5px] text-muted-foreground">
+                                {(effective / 1000).toLocaleString()}k tokens
+                              </div>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                patch((s) => {
+                                  const map = { ...(s.chat.modelContextWindows ?? {}) };
+                                  map[m.id] = is1M ? 256_000 : 1_000_000;
+                                  s.chat.modelContextWindows = map;
+                                  return s;
+                                })
+                              }
+                              className={`shrink-0 rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors ${
+                                is1M
+                                  ? "border-emerald-500/45 bg-emerald-500/15 text-emerald-300"
+                                  : "border-white/[0.1] bg-white/[0.04] text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {is1M ? "1M ON" : "256k"}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </SettingCard>
+
                 <SettingCard title="Agent KX3 Harness Defaults">
                   <SettingRow title="Default harness mode" description="Mode applied to newly created threads.">
                     <SelectBox

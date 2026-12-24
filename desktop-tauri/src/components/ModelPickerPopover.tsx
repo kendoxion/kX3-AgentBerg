@@ -387,6 +387,11 @@ export function ModelPickerPopover({
                         <span className="truncate text-[13px] font-normal">
                           {entry.model.name || entry.model.id}
                         </span>
+                        {entry.model.contextWindow && entry.model.contextWindow >= 1_000_000 && (
+                          <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[9.5px] font-medium text-emerald-300">
+                            1M
+                          </span>
+                        )}
                         {isCurrent && (
                           <Check className="h-3.5 w-3.5 shrink-0 text-foreground/90" />
                         )}

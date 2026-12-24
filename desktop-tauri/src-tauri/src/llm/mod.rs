@@ -1266,7 +1266,7 @@ async fn stream_one_llm_turn(
                     .collect();
                 let mut payload = json!({
                     "model": model_id,
-                    "max_tokens": 8192,
+                    "max_tokens": 16384,
                     "stream": true,
                     "system": sys_parts.join("\n\n"),
                     "messages": conv,
@@ -1344,7 +1344,15 @@ async fn stream_one_llm_turn(
             }
         };
 
-        let req = apply_auth_headers(client.post(&url).json(&body), provider);
+        let mut req = apply_auth_headers(client.post(&url).json(&body), provider);
+        if provider.format == "ANTHROPIC"
+            && crate::settings::resolve_model_context_window(
+                model_id,
+                &settings.chat.model_context_windows,
+            ) >= 1_000_000
+        {
+            req = req.header("anthropic-beta", "context-1m-2025-08-07");
+        }
         let resp = tokio::select! {
             _ = cancel.cancelled() => return Err(AppError::msg("__CANCELLED__")),
             r = req.send() => r?,
