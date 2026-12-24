@@ -1,29 +1,55 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { marked } from "marked";
 import { Terminal as XTerm } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import {
   Check,
   ChevronRight,
+  CircleDot,
+  Code2,
   Copy,
+  ExternalLink,
   File,
   Folder,
   GitBranch,
   GitCommit,
+  GitPullRequest,
+  Globe,
+  Image as ImageIcon,
+  Loader2,
+  Monitor,
   Plus,
   RefreshCw,
   RotateCcw,
+  Smartphone,
+  Sparkles,
+  Tablet,
   Terminal as TerminalIcon,
   X,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
-import type { FileEntry, FileRevisionEntity } from "@/types";
+import type { FileEntry, FileRevisionEntity, GitHubRepoFeed, GitHubWorkItem } from "@/types";
+
+const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "ico"]);
+
+function getExt(filePath: string): string {
+  const dot = filePath.lastIndexOf(".");
+  return dot === -1 ? "" : filePath.slice(dot + 1).toLowerCase();
+}
 
 function FilesPanel({ rootPath }: { rootPath: string | null }) {
   const [currentDir, setCurrentDir] = useState(rootPath ?? "");
   const [entries, setEntries] = useState<FileEntry[]>([]);
-  const [selectedFile, setSelectedFile] = useState<{ path: string; content: string } | null>(null);
+  const [selectedFile, setSelectedFile] = useState<{
+    path: string;
+    kind: "code" | "markdown" | "json" | "image";
+    content?: string;
+    dataUrl?: string;
+  } | null>(null);
+  const [mdRawMode, setMdRawMode] = useState(false);
+  const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -44,13 +70,41 @@ function FilesPanel({ rootPath }: { rootPath: string | null }) {
       setCurrentDir(entry.path);
       return;
     }
+    setError(null);
+    setMdRawMode(false);
+    const ext = getExt(entry.path);
     try {
-      const res = await tauriBridge.files.readFile(entry.path);
-      setSelectedFile({ path: entry.path, content: res.content });
+      if (IMAGE_EXTS.has(ext)) {
+        const res = await tauriBridge.files.readFileDataUrl(entry.path);
+        setSelectedFile({ path: entry.path, kind: "image", dataUrl: res.dataUrl });
+      } else {
+        const res = await tauriBridge.files.readFile(entry.path);
+        let content = res.content;
+        let kind: "code" | "markdown" | "json" = "code";
+        if (ext === "md" || ext === "mdx") kind = "markdown";
+        else if (ext === "json") {
+          kind = "json";
+          try {
+            content = JSON.stringify(JSON.parse(res.content), null, 2);
+          } catch {
+            // keep original invalid json
+          }
+        }
+        setSelectedFile({ path: entry.path, kind, content });
+      }
     } catch (e) {
       setError(String(e));
     }
   };
+
+  const renderedMd = useMemo(() => {
+    if (selectedFile?.kind !== "markdown" || !selectedFile.content) return "";
+    try {
+      return marked.parse(selectedFile.content) as string;
+    } catch {
+      return selectedFile.content;
+    }
+  }, [selectedFile]);
 
   const goParent = () => {
     const normalized = currentDir.replace(/[\\/]+$/, "");
@@ -83,38 +137,93 @@ function FilesPanel({ rootPath }: { rootPath: string | null }) {
 
       {selectedFile ? (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="flex items-center justify-between border-b border-border/70 bg-card px-3 py-1.5 text-[11.5px]">
-            <span className="truncate font-mono text-foreground">{selectedFile.path}</span>
-            <button
-              type="button"
-              onClick={() => setSelectedFile(null)}
-              className="rounded p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+          <div className="flex items-center justify-between gap-2 border-b border-border/70 bg-card px-3 py-1.5 text-[11.5px]">
+            <span className="min-w-0 flex-1 truncate font-mono text-foreground">
+              {selectedFile.path.split(/[\\/]/).pop()}
+            </span>
+            <div className="flex shrink-0 items-center gap-1">
+              {selectedFile.kind === "markdown" && (
+                <button
+                  type="button"
+                  onClick={() => setMdRawMode((v) => !v)}
+                  className="rounded px-2 py-0.5 text-[11px] text-muted-foreground hover:bg-white/10 hover:text-foreground"
+                >
+                  {mdRawMode ? "Preview" : "Raw"}
+                </button>
+              )}
+              {selectedFile.content && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(selectedFile.content!);
+                    setCopied(true);
+                    setTimeout(() => setCopied(false), 1400);
+                  }}
+                  className="rounded p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+                  title="Copy file contents"
+                >
+                  {copied ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : <Copy className="h-3.5 w-3.5" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setSelectedFile(null)}
+                className="rounded p-1 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
           </div>
-          <pre className="min-h-0 flex-1 overflow-auto bg-[#060608] p-3 font-mono text-[11.5px] leading-relaxed text-foreground/90">
-            {selectedFile.content}
-          </pre>
+
+          {selectedFile.kind === "image" && selectedFile.dataUrl ? (
+            <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[#0b090d] p-4">
+              <img
+                src={selectedFile.dataUrl}
+                alt={selectedFile.path}
+                className="max-h-full max-w-full rounded-lg border border-white/10 object-contain shadow-xl"
+              />
+            </div>
+          ) : selectedFile.kind === "markdown" && !mdRawMode ? (
+            <div
+              className="kx3-prose min-h-0 flex-1 overflow-auto p-4"
+              dangerouslySetInnerHTML={{ __html: renderedMd }}
+            />
+          ) : (
+            <div className="min-h-0 flex-1 overflow-auto bg-[#0b090e] p-2 font-mono text-[11.5px] leading-5 text-foreground/90">
+              {(selectedFile.content ?? "").split("\n").map((line, idx) => (
+                <div key={idx} className="flex gap-3 px-1 hover:bg-white/[0.03]">
+                  <span className="w-9 shrink-0 select-none text-right text-muted-foreground/45 tabular-nums">
+                    {idx + 1}
+                  </span>
+                  <span className="whitespace-pre">{line || " "}</span>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       ) : (
         <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
-          {entries.map((entry) => (
-            <button
-              key={entry.path}
-              type="button"
-              onClick={() => void openFile(entry)}
-              className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
-            >
-              {entry.isDir ? (
-                <Folder className="h-3.5 w-3.5 shrink-0 text-indigo-400" />
-              ) : (
-                <File className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              )}
-              <span className="min-w-0 flex-1 truncate">{entry.name}</span>
-              {entry.isDir && <ChevronRight className="h-3 w-3 text-muted-foreground/60" />}
-            </button>
-          ))}
+          {entries.map((entry) => {
+            const isImg = !entry.isDir && IMAGE_EXTS.has(getExt(entry.name));
+            return (
+              <button
+                key={entry.path}
+                type="button"
+                onClick={() => void openFile(entry)}
+                className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[12.5px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+              >
+                {entry.isDir ? (
+                  <Folder className="h-3.5 w-3.5 shrink-0 text-primary" />
+                ) : isImg ? (
+                  <ImageIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                ) : (
+                  <File className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                )}
+                <span className="min-w-0 flex-1 truncate">{entry.name}</span>
+                {entry.isDir && <ChevronRight className="h-3 w-3 text-muted-foreground/60" />}
+              </button>
+            );
+          })}
         </div>
       )}
     </div>
@@ -273,7 +382,6 @@ function DiffPanel({ rootPath }: { rootPath: string | null }) {
                 </span>
               </div>
 
-              {/* Changed files list */}
               <div className="max-h-40 overflow-y-auto border-b border-border/60 p-1.5">
                 <button
                   type="button"
@@ -302,7 +410,6 @@ function DiffPanel({ rootPath }: { rootPath: string | null }) {
                 ))}
               </div>
 
-              {/* Unified Diff Viewer */}
               <div className="min-h-0 flex-1 overflow-auto bg-[#060608] p-2.5 font-mono text-[11.5px] leading-5">
                 {diffText ? (
                   diffText.split("\n").map((line, i) => {
@@ -325,7 +432,6 @@ function DiffPanel({ rootPath }: { rootPath: string | null }) {
                 )}
               </div>
 
-              {/* Quick Commit Footer */}
               <div className="flex items-center gap-1.5 border-t border-border/70 p-2.5">
                 <input
                   value={commitMsg}
@@ -352,6 +458,286 @@ function DiffPanel({ rootPath }: { rootPath: string | null }) {
           )}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Live Browser & HTML Artifact Preview Panel (T3 Code `PreviewPanel` parity) */
+function PreviewPanel() {
+  const [mode, setMode] = useState<"url" | "sandbox">("url");
+  const [urlInput, setUrlInput] = useState("http://localhost:5173");
+  const [activeUrl, setActiveUrl] = useState("http://localhost:5173");
+  const [viewport, setViewport] = useState<"desktop" | "tablet" | "mobile">("desktop");
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const [sandboxHtml, setSandboxHtml] = useState(
+    `<!doctype html><html><body style="margin:0;background:#18131a;color:#f5f5f5;font-family:Inter,system-ui,sans-serif;display:grid;place-items:center;height:100vh"><div style="text-align:center;padding:24px;border:1px solid rgba(255,255,255,0.12);border-radius:16px;background:#211b24"><h2 style="margin:0 0 8px">KX3 Live Sandbox</h2><p style="margin:0;color:#9c92a3;font-size:13px">Paste HTML/CSS/JS or point URL mode to any localhost dev server.</p></div></body></html>`,
+  );
+
+  const frameWidth = viewport === "mobile" ? "390px" : viewport === "tablet" ? "768px" : "100%";
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-1.5 border-b border-border/70 bg-card px-2.5 py-2">
+        <div className="inline-flex rounded-lg bg-black/30 p-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => setMode("url")}
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 ${
+              mode === "url" ? "bg-white/[0.1] text-foreground font-medium" : "text-muted-foreground"
+            }`}
+          >
+            <Globe className="h-3 w-3" />
+            <span>URL</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setMode("sandbox")}
+            className={`inline-flex items-center gap-1 rounded-md px-2 py-1 ${
+              mode === "sandbox" ? "bg-white/[0.1] text-foreground font-medium" : "text-muted-foreground"
+            }`}
+          >
+            <Code2 className="h-3 w-3" />
+            <span>HTML Sandbox</span>
+          </button>
+        </div>
+
+        <div className="ml-auto flex items-center gap-0.5">
+          {(
+            [
+              { id: "desktop", icon: Monitor },
+              { id: "tablet", icon: Tablet },
+              { id: "mobile", icon: Smartphone },
+            ] as const
+          ).map((vp) => {
+            const Icon = vp.icon;
+            return (
+              <button
+                key={vp.id}
+                type="button"
+                title={vp.id}
+                onClick={() => setViewport(vp.id)}
+                className={`flex h-6 w-6 items-center justify-center rounded ${
+                  viewport === vp.id ? "bg-white/[0.12] text-foreground" : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Icon className="h-3.5 w-3.5" />
+              </button>
+            );
+          })}
+          <button
+            type="button"
+            onClick={() => setReloadNonce((n) => n + 1)}
+            title="Reload preview"
+            className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-white/[0.08] hover:text-foreground"
+          >
+            <RefreshCw className="h-3.5 w-3.5" />
+          </button>
+          {mode === "url" && (
+            <button
+              type="button"
+              onClick={() => void tauriBridge.extras.openUrl(activeUrl)}
+              title="Open in default browser"
+              className="flex h-6 w-6 items-center justify-center rounded text-muted-foreground hover:bg-white/[0.08] hover:text-foreground"
+            >
+              <ExternalLink className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      </div>
+
+      {mode === "url" ? (
+        <div className="flex items-center gap-1.5 border-b border-border/60 px-2.5 py-1.5">
+          <input
+            value={urlInput}
+            onChange={(e) => setUrlInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") {
+                const u = urlInput.trim();
+                setActiveUrl(u.startsWith("http") ? u : `http://${u}`);
+              }
+            }}
+            placeholder="http://localhost:5173"
+            className="h-7 flex-1 rounded-md border border-white/[0.1] bg-[#111114] px-2 font-mono text-[11.5px] text-foreground outline-none focus:border-primary"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              const u = urlInput.trim();
+              setActiveUrl(u.startsWith("http") ? u : `http://${u}`);
+            }}
+            className="h-7 rounded-md bg-primary/90 px-2.5 text-[11px] font-medium text-white"
+          >
+            Go
+          </button>
+        </div>
+      ) : (
+        <div className="border-b border-border/60 p-2">
+          <textarea
+            value={sandboxHtml}
+            onChange={(e) => setSandboxHtml(e.target.value)}
+            rows={4}
+            className="w-full rounded-lg border border-white/[0.1] bg-[#0b090e] p-2 font-mono text-[11px] text-foreground outline-none focus:border-primary"
+          />
+        </div>
+      )}
+
+      <div className="flex min-h-0 flex-1 justify-center overflow-auto bg-[#0b090e] p-2">
+        <iframe
+          key={`${mode}:${activeUrl}:${reloadNonce}`}
+          title="KX3 Preview"
+          src={mode === "url" ? activeUrl : undefined}
+          srcDoc={mode === "sandbox" ? sandboxHtml : undefined}
+          sandbox="allow-scripts allow-forms allow-same-origin allow-popups"
+          style={{ width: frameWidth }}
+          className="h-full rounded-lg border border-white/[0.08] bg-white transition-all"
+        />
+      </div>
+    </div>
+  );
+}
+
+/** Live GitHub Pull Requests & Issues Panel (T3 Code `_chat.pull-requests` / `_chat.issues` parity) */
+function GitHubWorkPanel({ rootPath }: { rootPath: string | null }) {
+  const createNewThread = useAppStore((s) => s.createNewThread);
+  const sendMessage = useAppStore((s) => s.sendMessage);
+  const setRightPanel = useAppStore((s) => s.setRightPanel);
+
+  const [tab, setTab] = useState<"prs" | "issues">("prs");
+  const [loading, setLoading] = useState(false);
+  const [feed, setFeed] = useState<GitHubRepoFeed | null>(null);
+
+  const loadFeed = async () => {
+    if (!rootPath) return;
+    setLoading(true);
+    try {
+      const res = await tauriBridge.github.repoFeed(rootPath);
+      setFeed(res);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadFeed();
+  }, [rootPath]);
+
+  const workOnItem = async (item: GitHubWorkItem) => {
+    await createNewThread();
+    setRightPanel(null);
+    const kind = item.isPr ? "Pull Request" : "Issue";
+    await sendMessage(
+      `Inspect GitHub ${kind} #${item.number}: "${item.title}" (${item.htmlUrl}).\n\nContext:\n${item.bodyPreview || "(no description)"}\n\nAnalyze the relevant files in this workspace and propose or implement the solution.`,
+    );
+  };
+
+  const items = tab === "prs" ? feed?.pullRequests ?? [] : feed?.issues ?? [];
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="flex items-center justify-between border-b border-border/70 px-3 py-2">
+        <div className="flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => setTab("prs")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium ${
+              tab === "prs" ? "bg-white/[0.08] text-foreground" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <GitPullRequest className="h-3 w-3 text-emerald-400" />
+            <span>PRs ({feed?.pullRequests.length ?? 0})</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTab("issues")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-[11.5px] font-medium ${
+              tab === "issues" ? "bg-white/[0.08] text-foreground" : "text-muted-foreground hover:text-foreground"
+            }`}
+          >
+            <CircleDot className="h-3 w-3 text-amber-400" />
+            <span>Issues ({feed?.issues.length ?? 0})</span>
+          </button>
+        </div>
+        <button
+          type="button"
+          disabled={loading}
+          onClick={() => void loadFeed()}
+          className="rounded p-1 text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+        >
+          {loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+        </button>
+      </div>
+
+      {feed?.repoSlug && (
+        <div className="flex items-center justify-between border-b border-border/60 px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
+          <span>github.com/{feed.repoSlug}</span>
+          <button
+            type="button"
+            onClick={() => void tauriBridge.extras.openUrl(`https://github.com/${feed.repoSlug}`)}
+            className="text-primary hover:underline"
+          >
+            Open
+          </button>
+        </div>
+      )}
+
+      <div className="min-h-0 flex-1 overflow-y-auto p-2.5 space-y-2">
+        {feed?.error && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-[11.5px] text-amber-200">
+            {feed.error}
+          </div>
+        )}
+        {!loading && items.length === 0 && !feed?.error && (
+          <div className="p-4 text-center text-[12px] text-muted-foreground">
+            No open {tab === "prs" ? "pull requests" : "issues"} found.
+          </div>
+        )}
+        {items.map((it) => (
+          <div
+            key={`${it.isPr ? "pr" : "iss"}-${it.number}`}
+            className="rounded-xl border border-white/[0.08] bg-card p-3 space-y-2"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-[12.5px] font-medium text-foreground">
+                  <span className="mr-1.5 font-mono text-muted-foreground">#{it.number}</span>
+                  {it.title}
+                </div>
+                <div className="mt-0.5 text-[11px] text-muted-foreground">
+                  by @{it.author}
+                  {it.headRef ? ` · ${it.headRef}` : ""}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void tauriBridge.extras.openUrl(it.htmlUrl)}
+                className="shrink-0 rounded p-1 text-muted-foreground hover:bg-white/[0.08] hover:text-foreground"
+                title="Open on GitHub"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+              </button>
+            </div>
+            {it.labels.length > 0 && (
+              <div className="flex flex-wrap gap-1">
+                {it.labels.map((lb) => (
+                  <span key={lb} className="rounded bg-white/[0.07] px-1.5 py-0.5 text-[10px] text-foreground/80">
+                    {lb}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="flex justify-end pt-0.5">
+              <button
+                type="button"
+                onClick={() => void workOnItem(it)}
+                className="inline-flex h-7 items-center gap-1 rounded-lg bg-primary/90 px-2.5 text-[11px] font-medium text-white hover:bg-primary"
+              >
+                <Sparkles className="h-3 w-3" />
+                <span>Work in new thread</span>
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
     </div>
   );
 }
@@ -410,7 +796,6 @@ function TerminalPanel({ rootPath }: { rootPath: string | null }) {
     }
   };
 
-  // Subscribe to Rust PTY events
   useEffect(() => {
     let unData: (() => void) | undefined;
     let unExit: (() => void) | undefined;
@@ -438,7 +823,6 @@ function TerminalPanel({ rootPath }: { rootPath: string | null }) {
     };
   }, []);
 
-  // Spawn initial PTY on mount
   useEffect(() => {
     if (tabs.length === 0) {
       void spawnTab();
@@ -446,7 +830,6 @@ function TerminalPanel({ rootPath }: { rootPath: string | null }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Mount active xterm instance and sync resize
   useEffect(() => {
     const container = containerRef.current;
     if (!container || !activeId) return;
@@ -538,17 +921,45 @@ export function RightWorkbench() {
   const projects = useAppStore((s) => s.projects);
   const activeProjectId = useAppStore((s) => s.activeProjectId);
 
+  const [width, setWidth] = useState(460);
+
   if (!rightPanel) return null;
 
   const activeProject = projects.find((p) => p.id === activeProjectId) ?? null;
   const titles: Record<Exclude<typeof rightPanel, null>, string> = {
-    files: "Workspace Files",
+    files: "Workspace Files & Previewer",
     diff: "Source Control & Diffs",
     terminal: "Terminal (portable-pty)",
+    preview: "Live Browser & Sandbox Preview",
+    github: "GitHub Pull Requests & Issues",
+  };
+
+  const startResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const startX = e.clientX;
+    const startW = width;
+    const onMove = (ev: MouseEvent) => {
+      setWidth(Math.max(340, Math.min(820, startW - (ev.clientX - startX))));
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
   };
 
   return (
-    <aside className="flex h-full w-[440px] shrink-0 flex-col border-l border-border bg-background">
+    <aside
+      style={{ width }}
+      className="relative flex h-full shrink-0 flex-col border-l border-border bg-background"
+    >
+      {/* Left resize handle */}
+      <div
+        onMouseDown={startResize}
+        className="absolute bottom-0 left-0 top-0 z-20 w-1 cursor-col-resize bg-transparent transition-colors hover:bg-primary/45"
+      />
+
       <div className="flex h-9 shrink-0 items-center justify-between border-b border-border/70 px-3">
         <span className="text-[12px] font-medium text-foreground">{titles[rightPanel]}</span>
         <button
@@ -563,6 +974,8 @@ export function RightWorkbench() {
       {rightPanel === "files" && <FilesPanel rootPath={activeProject?.path ?? null} />}
       {rightPanel === "diff" && <DiffPanel rootPath={activeProject?.path ?? null} />}
       {rightPanel === "terminal" && <TerminalPanel rootPath={activeProject?.path ?? null} />}
+      {rightPanel === "preview" && <PreviewPanel />}
+      {rightPanel === "github" && <GitHubWorkPanel rootPath={activeProject?.path ?? null} />}
     </aside>
   );
 }

@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { tauriBridge } from "@/transport/tauriBridge";
+import { playCompletionSound, playInputNeededSound } from "@/utils/sounds";
 import type {
   AppSettings,
   ApprovalRequestEvent,
@@ -83,6 +84,7 @@ interface AppState {
   settingsSection: SettingsSectionId;
   settingsSearch: string;
   usagePopoverOpen: boolean;
+  commandPaletteOpen: boolean;
   toasts: ToastNotice[];
 
   // Actions
@@ -102,6 +104,7 @@ interface AppState {
   setSettingsSection: (section: SettingsSectionId) => void;
   setSettingsSearch: (q: string) => void;
   setUsagePopoverOpen: (open: boolean) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
 
   saveSettings: (next: AppSettings) => Promise<void>;
   restoreDefaultSettings: () => Promise<void>;
@@ -151,7 +154,7 @@ interface AppState {
 }
 
 function applyThemeToDom(settings: AppSettings) {
-  const { themeId, appearanceMode, fontSizePx } = settings.appearance;
+  const { themeId, appearanceMode, fontSizePx, interfaceFont, codeFont } = settings.appearance;
   const prefersDark = window.matchMedia("(prefers-color-scheme: dark)").matches;
   const isDark = appearanceMode === "system" ? prefersDark : appearanceMode === "dark";
   document.documentElement.classList.toggle("dark", isDark);
@@ -161,6 +164,12 @@ function applyThemeToDom(settings: AppSettings) {
     delete document.documentElement.dataset.themeId;
   }
   document.documentElement.style.fontSize = `${Math.max(11, Math.min(18, fontSizePx || 13.5))}px`;
+  if (interfaceFont?.trim()) {
+    document.documentElement.style.setProperty("--font-ui", `"Inter Variable", ${interfaceFont}`);
+  }
+  if (codeFont?.trim()) {
+    document.documentElement.style.setProperty("--font-mono", codeFont);
+  }
   try {
     localStorage.setItem("kx3:theme-id", themeId);
     localStorage.setItem("kx3:appearance-mode", appearanceMode);
@@ -214,6 +223,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   settingsSection: "general",
   settingsSearch: "",
   usagePopoverOpen: false,
+  commandPaletteOpen: false,
   toasts: [],
 
   pushToast: (title, description, kind = "info") => {
@@ -244,6 +254,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   setSettingsSection: (section) => set({ settingsSection: section }),
   setSettingsSearch: (q) => set({ settingsSearch: q }),
   setUsagePopoverOpen: (open) => set({ usagePopoverOpen: open }),
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
 
   bootstrap: async () => {
     if (get().initialized) return;
@@ -676,11 +687,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     });
 
+    if (kind === "approval_request") {
+      const notifMode = get().settings?.general.threadNotifications ?? "off";
+      if (notifMode === "sound" || notifMode === "notifications-and-sound") {
+        playInputNeededSound();
+      }
+    }
+
     if (kind === "done" || kind === "error" || kind === "cancelled") {
       void get().refreshGit();
       void get().refreshExtras();
-      if (kind === "done" && get().settings?.general.inAppNotifications) {
-        get().pushToast("Turn completed", "Agent KX3 finished generating.", "success");
+      const s = get().settings;
+      const notifMode = s?.general.threadNotifications ?? "off";
+      const playSound = notifMode === "sound" || notifMode === "notifications-and-sound";
+      if (playSound) {
+        if (kind === "error") {
+          playInputNeededSound();
+        } else if (kind === "done" && !s?.general.onlyWhenThreadNeedsYou) {
+          playCompletionSound();
+        }
+      }
+      if (kind === "done" && s?.general.inAppNotifications) {
+        get().pushToast("Turn completed", "KX3 Code finished generating.", "success");
       }
     }
   },

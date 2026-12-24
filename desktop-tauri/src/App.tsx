@@ -5,8 +5,10 @@ import { TitleBar } from "@/components/TitleBar";
 import { ThreadView } from "@/components/ThreadView";
 import { RightWorkbench } from "@/components/RightWorkbench";
 import { SettingsModal } from "@/components/SettingsModal";
+import { CommandPalette } from "@/components/CommandPalette";
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
+import { playSnapshotSound } from "@/utils/sounds";
 
 export function App() {
   const bootstrap = useAppStore((s) => s.bootstrap);
@@ -23,6 +25,12 @@ export function App() {
   const closeSettings = useAppStore((s) => s.closeSettings);
   const settingsOpen = useAppStore((s) => s.settingsOpen);
   const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
+  const commandPaletteOpen = useAppStore((s) => s.commandPaletteOpen);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
+  const activeProjectId = useAppStore((s) => s.activeProjectId);
+  const activeThreadId = useAppStore((s) => s.activeThreadId);
+  const refreshExtras = useAppStore((s) => s.refreshExtras);
+  const pushToast = useAppStore((s) => s.pushToast);
 
   useEffect(() => {
     void bootstrap();
@@ -71,7 +79,10 @@ export function App() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && e.key.toLowerCase() === "b") {
+      if (mod && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandPaletteOpen(!commandPaletteOpen);
+      } else if (mod && e.key.toLowerCase() === "b") {
         e.preventDefault();
         setSidebarOpen(!sidebarOpen);
       } else if (mod && e.key.toLowerCase() === "n") {
@@ -90,6 +101,20 @@ export function App() {
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
         e.preventDefault();
         toggleRightPanel("files");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        const label = `SnapShot ${new Date().toLocaleTimeString()}`;
+        void tauriBridge.extras
+          .createSnapshot(activeProjectId, activeThreadId, label)
+          .then(() => {
+            playSnapshotSound();
+            void refreshExtras();
+            pushToast("SnapShot captured", label, "success");
+          })
+          .catch(() => {});
+      } else if (e.key === "Escape" && commandPaletteOpen) {
+        e.preventDefault();
+        setCommandPaletteOpen(false);
       } else if (e.key === "Escape" && settingsOpen) {
         e.preventDefault();
         closeSettings();
@@ -97,7 +122,21 @@ export function App() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [sidebarOpen, setSidebarOpen, createNewThread, openSettings, closeSettings, settingsOpen, toggleRightPanel]);
+  }, [
+    sidebarOpen,
+    setSidebarOpen,
+    createNewThread,
+    openSettings,
+    closeSettings,
+    settingsOpen,
+    toggleRightPanel,
+    commandPaletteOpen,
+    setCommandPaletteOpen,
+    activeProjectId,
+    activeThreadId,
+    refreshExtras,
+    pushToast,
+  ]);
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-background text-foreground">
@@ -112,6 +151,7 @@ export function App() {
       </div>
 
       <SettingsModal />
+      <CommandPalette />
 
       {/* Toast stack */}
       {toasts.length > 0 && (

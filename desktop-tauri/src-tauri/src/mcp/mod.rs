@@ -608,6 +608,10 @@ impl McpManager {
                 .ok_or_else(|| AppError::msg("Missing MCP stdio command."))?;
 
             let mut cmd = build_stdio_command(cmd_bin, &cfg.args);
+            // Inject vault secrets first so explicit per-server env overrides cleanly
+            for (k, v) in crate::extras_store::load_secrets_map() {
+                cmd.env(k, v);
+            }
             for (k, v) in &cfg.env {
                 if !k.trim().is_empty() {
                     cmd.env(k.trim(), v);

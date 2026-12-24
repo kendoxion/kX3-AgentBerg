@@ -8,6 +8,9 @@ use crate::extensions::{
     self, AntigravityImportReport, ExtensionsStateFile, MarketplaceItem, PluginItem, SkillDetail,
     SkillItem,
 };
+use crate::extras_store::{
+    self, FileDataUrlResult, GitHubRepoFeed, SecretEntry, WorkflowDefinition, WorkspaceFileMatch,
+};
 use crate::git::{self, GitSummary};
 use crate::llm::{self, HarnessCoordinator, ModelInfo, ProviderTestResult};
 use crate::mcp::{McpConnectReport, McpManager, McpServerConfig, McpServerState};
@@ -1328,4 +1331,101 @@ pub fn shell_open_url(url: String) -> AppResult<()> {
         Command::new("xdg-open").arg(clean).spawn()?;
     }
     Ok(())
+}
+
+// ---- T3 Code Full Parity: @file search, Image Preview, Secrets, Workflows, GitHub PRs/Issues ----
+
+#[tauri::command]
+pub fn fs_search_files(root: String, query: String, limit: Option<usize>) -> Vec<WorkspaceFileMatch> {
+    extras_store::search_workspace_files(&root, &query, limit.unwrap_or(20))
+}
+
+#[tauri::command]
+pub fn fs_read_file_data_url(file_path: String) -> AppResult<FileDataUrlResult> {
+    extras_store::read_file_as_data_url(&file_path)
+}
+
+#[tauri::command]
+pub fn secrets_list() -> Vec<SecretEntry> {
+    extras_store::load_secrets()
+}
+
+#[tauri::command]
+pub fn secrets_upsert(key: String, value: String, scope: String) -> AppResult<Vec<SecretEntry>> {
+    extras_store::upsert_secret(key, value, scope)
+}
+
+#[tauri::command]
+pub fn secrets_delete(key: String) -> AppResult<Vec<SecretEntry>> {
+    extras_store::delete_secret(&key)
+}
+
+#[tauri::command]
+pub fn workflows_list() -> Vec<WorkflowDefinition> {
+    extras_store::load_workflows()
+}
+
+#[tauri::command]
+pub fn workflows_upsert(workflow: WorkflowDefinition) -> AppResult<Vec<WorkflowDefinition>> {
+    extras_store::upsert_workflow(workflow)
+}
+
+#[tauri::command]
+pub fn workflows_delete(workflow_id: String) -> AppResult<Vec<WorkflowDefinition>> {
+    extras_store::delete_workflow(&workflow_id)
+}
+
+#[tauri::command]
+pub async fn workflows_run(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    workflow_id: String,
+    project_id: Option<String>,
+) -> AppResult<String> {
+    let wf = extras_store::load_workflows()
+        .into_iter()
+        .find(|w| w.id == workflow_id)
+        .ok_or_else(|| AppError::msg("Workflow not found"))?;
+    let settings = state.db.get_settings()?;
+    let thread = state.db.create_thread(
+        project_id,
+        Some(format!("[Workflow] {}", wf.name)),
+        settings.active_provider_id.clone(),
+        settings.active_model_id.clone(),
+        Some(wf.harness_mode.clone()),
+        Some(settings.new_threads.permissions.clone()),
+        Some(settings.chat.default_reasoning_effort.clone()),
+        Some(settings.active_agent_id.clone()),
+    )?;
+    let skill_prefix: String = wf
+        .skills
+        .iter()
+        .map(|s| format!("${s}"))
+        .collect::<Vec<_>>()
+        .join(" ");
+    let prompt = if skill_prefix.is_empty() {
+        wf.prompt_template
+    } else {
+        format!("{skill_prefix}\n\n{}", wf.prompt_template)
+    };
+    let _ = chat_send(
+        app,
+        state,
+        ChatSendInput {
+            thread_id: thread.id.clone(),
+            content: prompt,
+            attachments: vec![],
+        },
+    )
+    .await?;
+    Ok(thread.id)
+}
+
+#[tauri::command]
+pub async fn github_repo_feed(
+    state: State<'_, AppState>,
+    cwd: String,
+) -> AppResult<GitHubRepoFeed> {
+    let settings = state.db.get_settings()?;
+    Ok(extras_store::fetch_github_repo_feed(&settings, &cwd).await)
 }

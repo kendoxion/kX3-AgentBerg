@@ -1,4 +1,4 @@
-import { Cpu, Globe, Server, Sparkles } from "lucide-react";
+import { Cpu, Server } from "lucide-react";
 import type { ApiFormat } from "@/types";
 
 /** Crisp OpenAI / Codex hexagonal knot logo matching T3 Code 1:1 */
@@ -19,13 +19,34 @@ export function ClaudeLogo({ className = "h-4 w-4" }: { className?: string }) {
   );
 }
 
+export function VendorSvgIcon({ vendor, className = "h-3.5 w-3.5" }: { vendor: string; className?: string }) {
+  return (
+    <img
+      src={`/assets/vendors/ic_vendor_${vendor}.svg`}
+      alt={vendor}
+      className={`${className} shrink-0 object-contain`}
+    />
+  );
+}
+
 export function ProviderFormatIcon({
   format,
+  modelId,
   className = "h-3.5 w-3.5",
 }: {
   format?: ApiFormat | string;
+  modelId?: string | null;
   className?: string;
 }) {
+  const m = (modelId ?? "").toLowerCase();
+  if (m.includes("deepseek")) return <VendorSvgIcon vendor="deepseek" className={className} />;
+  if (m.includes("gemini")) return <VendorSvgIcon vendor="gemini" className={className} />;
+  if (m.includes("qwen")) return <VendorSvgIcon vendor="qwen" className={className} />;
+  if (m.includes("mistral")) return <VendorSvgIcon vendor="mistral" className={className} />;
+  if (m.includes("grok") || m.includes("xai")) return <VendorSvgIcon vendor="xai" className={className} />;
+  if (m.includes("llama") || m.includes("meta")) return <VendorSvgIcon vendor="meta" className={className} />;
+  if (m.includes("sonar") || m.includes("perplexity")) return <VendorSvgIcon vendor="perplexity" className={className} />;
+
   switch (format) {
     case "CODEX_CLI":
     case "OPENAI":
@@ -35,10 +56,13 @@ export function ProviderFormatIcon({
     case "ANTHROPIC":
       return <ClaudeLogo className={`${className} text-[#d97757]`} />;
     case "GEMINI":
-      return <Sparkles className={`${className} text-sky-400`} />;
+      return <VendorSvgIcon vendor="gemini" className={className} />;
     case "DEEPSEEK":
+      return <VendorSvgIcon vendor="deepseek" className={className} />;
     case "PERPLEXITY":
-      return <Globe className={`${className} text-indigo-300`} />;
+      return <VendorSvgIcon vendor="perplexity" className={className} />;
+    case "KX3_GATEWAY":
+      return <img src="/kx3-icon.png" alt="KX3" className={`${className} rounded-[3px] object-cover`} />;
     case "LOCAL_OPENAI":
       return <Cpu className={`${className} text-emerald-400`} />;
     default:

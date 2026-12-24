@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import {
   ChevronDown,
+  Command as CommandIcon,
   Copy,
   Download,
   FileText,
   Folder,
   FolderOpen,
   GitCompare,
+  GitPullRequest,
+  Globe,
   Loader2,
   Minus,
   PanelLeft,
@@ -42,6 +45,7 @@ export function TitleBar() {
   const updateProgress = useAppStore((s) => s.updateProgress);
   const downloadUpdate = useAppStore((s) => s.downloadUpdate);
   const restartToUpdate = useAppStore((s) => s.restartToUpdate);
+  const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [maximized, setMaximized] = useState(false);
@@ -233,6 +237,41 @@ export function TitleBar() {
             </button>
           )
         )}
+
+        <button
+          type="button"
+          onClick={() => setCommandPaletteOpen(true)}
+          title="Command Palette (Ctrl+K)"
+          className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+        >
+          <CommandIcon className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleRightPanel("preview")}
+          title="Live Browser & Artifact Preview"
+          className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+            rightPanel === "preview"
+              ? "bg-white/[0.12] text-foreground"
+              : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+          }`}
+        >
+          <Globe className="h-3.5 w-3.5" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleRightPanel("github")}
+          title="GitHub Pull Requests & Issues"
+          className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+            rightPanel === "github"
+              ? "bg-white/[0.12] text-foreground"
+              : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+          }`}
+        >
+          <GitPullRequest className="h-3.5 w-3.5" />
+        </button>
 
         <button
           type="button"

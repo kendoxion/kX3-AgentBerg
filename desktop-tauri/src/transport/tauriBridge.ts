@@ -9,8 +9,10 @@ import type {
   CliInstallResult,
   CliProviderStatus,
   ExtensionsStateFile,
+  FileDataUrlResult,
   FileEntry,
   FileRevisionEntity,
+  GitHubRepoFeed,
   GitSummary,
   HarnessMode,
   LegacyImportReport,
@@ -28,6 +30,7 @@ import type {
   PtyExitEvent,
   ReasoningEffort,
   ScheduledTask,
+  SecretEntry,
   SkillDetail,
   SkillItem,
   SnapshotEntry,
@@ -36,6 +39,8 @@ import type {
   UpdateCheckResult,
   UpdateProgressEvent,
   UsageStats,
+  WorkflowDefinition,
+  WorkspaceFileMatch,
 } from "@/types";
 
 export function isTauriRuntime(): boolean {
@@ -170,6 +175,9 @@ export const tauriBridge = {
   files: {
     listDir: (dirPath: string) => invoke<FileEntry[]>("fs_list_dir", { dirPath }),
     readFile: (filePath: string) => invoke<{ content: string; lines: number; sizeBytes: number }>("fs_read_file", { filePath }),
+    readFileDataUrl: (filePath: string) => invoke<FileDataUrlResult>("fs_read_file_data_url", { filePath }),
+    searchFiles: (root: string, query: string, limit = 15) =>
+      invoke<WorkspaceFileMatch[]>("fs_search_files", { root, query, limit }),
     listRevisions: (threadId: string) => invoke<FileRevisionEntity[]>("revisions_list", { threadId }),
     rollbackRevision: (revisionId: string) => invoke<string>("revisions_rollback", { revisionId }),
   },
@@ -322,5 +330,24 @@ export const tauriBridge = {
       }),
     readRawConfig: () => invoke<string>("mcp_read_raw_config"),
     saveRawConfig: (raw: string) => invoke<void>("mcp_save_raw_config", { raw }),
+  },
+
+  // Secrets Vault, Workflows & GitHub PRs/Issues
+  secrets: {
+    list: () => invoke<SecretEntry[]>("secrets_list"),
+    upsert: (key: string, value: string, scope = "global") =>
+      invoke<SecretEntry[]>("secrets_upsert", { key, value, scope }),
+    delete: (key: string) => invoke<SecretEntry[]>("secrets_delete", { key }),
+  },
+  workflows: {
+    list: () => invoke<WorkflowDefinition[]>("workflows_list"),
+    upsert: (workflow: WorkflowDefinition) =>
+      invoke<WorkflowDefinition[]>("workflows_upsert", { workflow }),
+    delete: (workflowId: string) => invoke<WorkflowDefinition[]>("workflows_delete", { workflowId }),
+    run: (workflowId: string, projectId?: string | null) =>
+      invoke<string>("workflows_run", { workflowId, projectId: projectId ?? null }),
+  },
+  github: {
+    repoFeed: (cwd: string) => invoke<GitHubRepoFeed>("github_repo_feed", { cwd }),
   },
 };

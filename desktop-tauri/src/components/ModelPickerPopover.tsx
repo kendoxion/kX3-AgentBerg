@@ -381,6 +381,7 @@ export function ModelPickerPopover({
                       <div className="flex min-w-0 items-center gap-2.5">
                         <ProviderFormatIcon
                           format={entry.provider.format}
+                          modelId={entry.model.id}
                           className="h-[15px] w-[15px] shrink-0 opacity-85"
                         />
                         <span className="truncate text-[13px] font-normal">

@@ -17,6 +17,7 @@ import {
   Play,
   Plug,
   PlugZap,
+  Search,
   ShieldAlert,
   Sparkles,
   Square,
@@ -40,6 +41,7 @@ import type {
   ReasoningEffort,
   SpeedMode,
   ToolCallItem,
+  WorkspaceFileMatch,
 } from "@/types";
 
 marked.setOptions({
@@ -69,7 +71,11 @@ function ToolCallCard({ tc }: { tc: ToolCallItem }) {
           : "bg-emerald-400";
 
   return (
-    <div className="my-1.5 overflow-hidden rounded-lg border border-border/80 bg-card/70">
+    <div
+      className={`my-1.5 overflow-hidden rounded-lg border border-border/80 bg-card/70 ${
+        tc.status === "running" ? "kx3-tool-shine" : ""
+      }`}
+    >
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -367,6 +373,9 @@ export function ThreadView() {
   const [listeningVoice, setListeningVoice] = useState(false);
   const [dragOver, setDragOver] = useState(false);
   const [lightbox, setLightbox] = useState<{ src: string; name: string } | null>(null);
+  const [fileSuggestions, setFileSuggestions] = useState<WorkspaceFileMatch[]>([]);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState("");
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -636,7 +645,64 @@ export function ThreadView() {
     return () => window.removeEventListener("keydown", onShortcut);
   }, [activeProvider, modelsByProvider, selectProviderAndModel, pushToast]);
 
-  // Interactive `$` Skills & `/` Slash Commands autocomplete matching Antigravity
+  // Interactive `@` workspace files, `$` Skills & `/` Slash Commands autocomplete
+  const atFileMatch = /(?:^|\s)@([^\s]*)$/.exec(input);
+  const atQuery = atFileMatch?.[1] ?? null;
+
+  useEffect(() => {
+    if (atQuery === null || !activeProject?.path) {
+      setFileSuggestions([]);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void tauriBridge.files
+        .searchFiles(activeProject.path, atQuery, 8)
+        .then((hits) => {
+          if (!cancelled) setFileSuggestions(hits);
+        })
+        .catch(() => {
+          if (!cancelled) setFileSuggestions([]);
+        });
+    }, 90);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [atQuery, activeProject?.path]);
+
+  // Ctrl+F Find in Chat shortcut
+  useEffect(() => {
+    const onFindKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "f" && messages.length > 0) {
+        e.preventDefault();
+        setFindOpen(true);
+      } else if (e.key === "Escape" && findOpen) {
+        setFindOpen(false);
+        setFindQuery("");
+      }
+    };
+    window.addEventListener("keydown", onFindKey);
+    return () => window.removeEventListener("keydown", onFindKey);
+  }, [messages.length, findOpen]);
+
+  const applyFileSuggestion = (hit: WorkspaceFileMatch) => {
+    setInput((prev) => prev.replace(/@([^\s]*)$/, `@${hit.relPath} `));
+    setFileSuggestions([]);
+    textareaRef.current?.focus();
+  };
+
+  const threadTotalTokens = useMemo(
+    () =>
+      messages.reduce(
+        (acc, m) => acc + (m.promptTokens ?? 0) + (m.completionTokens ?? 0),
+        0,
+      ),
+    [messages],
+  );
+  const contextLimit = settings?.chat.autoCompactThreshold || 128_000;
+  const contextPct = Math.min(100, Math.round((threadTotalTokens / contextLimit) * 100));
+
   const dollarMatch = /(?:^|\s)\$([a-zA-Z0-9_-]*)$/.exec(input);
   const skillSuggestions = useMemo(() => {
     if (!dollarMatch) return [];
@@ -692,8 +758,36 @@ export function ThreadView() {
             : "border-white/[0.09] focus-within:border-white/[0.18]"
         }`}
       >
+        {/* Interactive `@` Workspace File Autocomplete Popover */}
+        {fileSuggestions.length > 0 && (
+          <div className="absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden rounded-xl border border-white/[0.12] bg-popover p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
+            <div className="mb-1 flex items-center justify-between px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
+              <span className="inline-flex items-center gap-1.5">
+                <FileCode2 className="h-3 w-3 text-emerald-400" />
+                <span>Workspace Files (@ mention)</span>
+              </span>
+              <span>Click to insert</span>
+            </div>
+            {fileSuggestions.map((f) => (
+              <button
+                key={f.fullPath}
+                type="button"
+                onClick={() => applyFileSuggestion(f)}
+                className="flex w-full items-center justify-between gap-3 rounded-lg px-2.5 py-1.5 text-left transition-colors hover:bg-white/[0.06]"
+              >
+                <span className="min-w-0 flex-1 truncate font-mono text-[12px] text-foreground">
+                  @{f.relPath}
+                </span>
+                <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                  {f.size < 1024 ? `${f.size}B` : `${(f.size / 1024).toFixed(1)}KB`}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Interactive `$` Skills Autocomplete Popover */}
-        {skillSuggestions.length > 0 && (
+        {fileSuggestions.length === 0 && skillSuggestions.length > 0 && (
           <div className="absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden rounded-xl border border-white/[0.12] bg-popover p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
             <div className="mb-1 flex items-center justify-between px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
               <span className="inline-flex items-center gap-1.5">
@@ -722,7 +816,7 @@ export function ThreadView() {
         )}
 
         {/* Interactive `/` Commands Autocomplete Popover */}
-        {skillSuggestions.length === 0 && slashSuggestions.length > 0 && (
+        {fileSuggestions.length === 0 && skillSuggestions.length === 0 && slashSuggestions.length > 0 && (
           <div className="absolute bottom-full left-0 right-0 z-50 mb-2 overflow-hidden rounded-xl border border-white/[0.12] bg-popover p-1.5 shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
             <div className="mb-1 px-2 py-0.5 text-[10.5px] font-medium text-muted-foreground">
               Commands (/mcp, /skills, /plugins)
@@ -834,6 +928,28 @@ export function ThreadView() {
                   : "MCP"}
               </span>
             </button>
+
+            {threadTotalTokens > 0 && (
+              <div
+                title={`Context usage: ${threadTotalTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens (${contextPct}%)`}
+                className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 font-mono text-[10.5px] text-muted-foreground"
+              >
+                <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 -rotate-90">
+                  <circle cx="10" cy="10" r="7.5" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2.2" />
+                  <circle
+                    cx="10"
+                    cy="10"
+                    r="7.5"
+                    fill="none"
+                    stroke={contextPct > 80 ? "#f59e0b" : "var(--primary)"}
+                    strokeWidth="2.2"
+                    strokeDasharray={`${(contextPct / 100) * 47.1} 47.1`}
+                    strokeLinecap="round"
+                  />
+                </svg>
+                <span className="tabular-nums">{(threadTotalTokens / 1000).toFixed(1)}k</span>
+              </div>
+            )}
 
             {mcpPopoverOpen && (
               <div className="absolute bottom-9 left-0 z-50 w-[330px] overflow-hidden rounded-xl border border-white/[0.12] bg-popover shadow-[0_18px_50px_rgba(0,0,0,0.75)]">
@@ -1115,6 +1231,16 @@ export function ThreadView() {
     </div>
   );
 
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return new Set<string>();
+    return new Set(
+      messages
+        .filter((m) => m.content.toLowerCase().includes(q))
+        .map((m) => m.id),
+    );
+  }, [messages, findQuery]);
+
   // Clean, pure T3 Code Nightly empty state — ZERO 3D background clutter
   if (messages.length === 0) {
     return (
@@ -1142,20 +1268,57 @@ export function ThreadView() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col bg-background">
+    <div className="relative flex min-h-0 flex-1 flex-col bg-background">
+      {/* Floating Find in Chat Bar (Ctrl+F) */}
+      {findOpen && (
+        <div className="absolute right-6 top-3 z-30 flex items-center gap-2 rounded-xl border border-white/[0.12] bg-popover/95 px-3 py-1.5 shadow-2xl backdrop-blur-md">
+          <Search className="h-3.5 w-3.5 text-muted-foreground" />
+          <input
+            autoFocus
+            value={findQuery}
+            onChange={(e) => setFindQuery(e.target.value)}
+            placeholder="Find in thread…"
+            className="h-6 w-48 bg-transparent text-[12px] text-foreground outline-none"
+          />
+          {findQuery.trim() && (
+            <span className="font-mono text-[10.5px] text-muted-foreground tabular-nums">
+              {findMatches.size} match{findMatches.size === 1 ? "" : "es"}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setFindOpen(false);
+              setFindQuery("");
+            }}
+            className="rounded p-0.5 text-muted-foreground hover:bg-white/10 hover:text-foreground"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* Scrollable Message Timeline matching Screenshots 1, 3, 4 */}
       <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-6 py-6">
         <div className="mx-auto flex max-w-[740px] flex-col gap-4">
           {messages.map((m, idx) => (
-            <MessageBubble
+            <div
               key={m.id}
-              msg={m}
-              showReasoning={settings?.chat.showReasoning ?? true}
-              autoExpandReasoning={settings?.chat.autoExpandReasoning ?? false}
-              showTokens={settings?.chat.showTokenUsage ?? true}
-              resumedSession={Boolean(activeThread?.nativeSessionId && m.role === "assistant" && idx > 1)}
-              onPreviewImage={(src, name) => setLightbox({ src, name })}
-            />
+              className={
+                findMatches.has(m.id)
+                  ? "rounded-xl ring-1 ring-primary/60 bg-primary/[0.06] p-2 -mx-2 transition-colors"
+                  : undefined
+              }
+            >
+              <MessageBubble
+                msg={m}
+                showReasoning={settings?.chat.showReasoning ?? true}
+                autoExpandReasoning={settings?.chat.autoExpandReasoning ?? false}
+                showTokens={settings?.chat.showTokenUsage ?? true}
+                resumedSession={Boolean(activeThread?.nativeSessionId && m.role === "assistant" && idx > 1)}
+                onPreviewImage={(src, name) => setLightbox({ src, name })}
+              />
+            </div>
           ))}
 
           {/* Interactive Tool Approval Banner */}

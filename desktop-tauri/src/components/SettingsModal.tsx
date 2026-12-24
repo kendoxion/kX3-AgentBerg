@@ -13,6 +13,7 @@ import {
   GitFork,
   Globe,
   Info,
+  KeyRound,
   Keyboard,
   MessageSquare,
   MessagesSquare,
@@ -32,6 +33,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Workflow,
   Wrench,
   X,
 } from "lucide-react";
@@ -43,6 +45,13 @@ import {
   PluginsSettingsPanel,
   SkillsSettingsPanel,
 } from "@/components/ExtensionsSettingsPanel";
+import {
+  DotaHeroArsenalStage,
+  SecretsSettingsPanel,
+  ToolsSettingsPanel,
+  WorkflowsSettingsPanel,
+} from "@/components/T3ParityPanels";
+import { playSnapshotSound } from "@/utils/sounds";
 import { DOTA_TIERS, evaluateProfile } from "@/domain/profileProgress";
 import type { AppSettings, SettingsSectionId } from "@/types";
 
@@ -67,7 +76,9 @@ const NAV_ITEMS: NavItem[] = [
   { id: "skills", label: "Skills", icon: Sparkles, group: "Agents", keywords: "skills skill.md antigravity workflow progressive disclosure $skill" },
   { id: "plugins", label: "Plugins", icon: Package, group: "Agents", keywords: "plugins marketplace extensions antigravity bundle install" },
   { id: "mcp", label: "MCP Servers", icon: PlugZap, group: "Agents", keywords: "mcp server stdio http context7 filesystem playwright github tools mcp_config" },
-  { id: "threads", label: "Threads", icon: MessagesSquare, group: "Agents", keywords: "title instructions settle shell pwsh agent preset" },
+  { id: "tools", label: "Tools", icon: Wrench, group: "Agents", keywords: "harness tools permissions mutating read safe mcp" },
+  { id: "workflows", label: "Workflows", icon: Workflow, group: "Agents", keywords: "workflow playbook automation recipe template" },
+  { id: "threads", label: "Threads", icon: MessagesSquare, group: "Agents", keywords: "title instructions settle shell pwsh agent preset heroes dota" },
   { id: "browser", label: "Browser", icon: Globe, group: "Agents", keywords: "viewport zoom links search engine" },
   { id: "devices", label: "Devices", icon: Smartphone, group: "Agents", keywords: "mobile connect trusted devices" },
   { id: "scheduled-tasks", label: "Scheduled tasks", icon: CalendarClock, group: "Agents", keywords: "cron automation schedule task" },
@@ -78,6 +89,7 @@ const NAV_ITEMS: NavItem[] = [
 
   { id: "environments", label: "Environments", icon: Server, group: "Connections", keywords: "local wsl ssh cloud gateway" },
   { id: "sharing", label: "Sharing & access", icon: Shield, group: "Connections", keywords: "relay exposure tailscale proxy doh gateway" },
+  { id: "secrets", label: "Secrets", icon: KeyRound, group: "Connections", keywords: "secrets vault api keys env token github firecrawl" },
 
   { id: "maintenance", label: "Maintenance", icon: Wrench, group: "Bottom", keywords: "sqlite vacuum storage diagnostics database memory" },
   { id: "labs", label: "Labs", icon: FlaskConical, group: "Bottom", keywords: "experimental parallel subagents xml tool bridge self healing" },
@@ -557,6 +569,20 @@ export function SettingsModal() {
                 </SettingCard>
 
                 <SettingCard title="Typography">
+                  <SettingRow title="Interface font family" description="Bundled variable fonts from T3 Code (Inter Variable) and InvokerKX3.">
+                    <SelectBox
+                      value={settings.appearance.interfaceFont}
+                      onChange={(v) => patch((s) => { s.appearance.interfaceFont = v; return s; })}
+                      className="w-56"
+                      options={[
+                        { value: "Inter, Segoe UI, system-ui, sans-serif", label: "Inter Variable (T3 Code)" },
+                        { value: "Manrope, Inter, sans-serif", label: "Manrope Variable" },
+                        { value: "'Golos Text', Inter, sans-serif", label: "Golos Text Variable" },
+                        { value: "'IBM Plex Sans', Inter, sans-serif", label: "IBM Plex Sans Variable" },
+                        { value: "Onest, Inter, sans-serif", label: "Onest Variable" },
+                      ]}
+                    />
+                  </SettingRow>
                   <SettingRow title="Interface font size" description="Base UI font scale in pixels (11–18px).">
                     <input
                       type="number"
@@ -760,6 +786,7 @@ export function SettingsModal() {
                         onClick={async () => {
                           const label = newSnapName.trim() || `Snapshot ${new Date().toLocaleTimeString()}`;
                           await tauriBridge.extras.createSnapshot(activeProject?.id ?? null, activeThreadId, label);
+                          playSnapshotSound();
                           setNewSnapName("");
                           await refreshExtras();
                           pushToast("Snapshot saved", label, "success");
@@ -808,6 +835,12 @@ export function SettingsModal() {
             {section === "plugins" && <PluginsSettingsPanel />}
 
             {section === "mcp" && <McpSettingsPanel />}
+
+            {section === "tools" && <ToolsSettingsPanel />}
+
+            {section === "workflows" && <WorkflowsSettingsPanel />}
+
+            {section === "secrets" && <SecretsSettingsPanel />}
 
             {section === "threads" && (
               <>
@@ -917,31 +950,14 @@ export function SettingsModal() {
                   );
                 })()}
 
-                <SettingCard title="Hero Agents (Invoker KX3 Roster)">
-                  {settings.agents.map((ag) => (
-                    <SettingRow key={ag.id} title={ag.name} description={ag.role}>
-                      <div className="flex items-center gap-3">
-                        {ag.avatar && (
-                          <img
-                            src={ag.avatar}
-                            alt={ag.name}
-                            className="h-8 w-8 rounded-lg border border-white/[0.12] object-cover"
-                          />
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => patch((s) => { s.activeAgentId = ag.id; return s; })}
-                          className={`rounded-lg px-3 py-1 text-[12px] ${
-                            settings.activeAgentId === ag.id
-                              ? "bg-primary text-white"
-                              : "border border-border text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          {settings.activeAgentId === ag.id ? "Active" : "Select"}
-                        </button>
-                      </div>
-                    </SettingRow>
-                  ))}
+                <SettingCard title="Hero Agents (Full Dota 2 Roster & Abilities)">
+                  <div className="p-4">
+                    <DotaHeroArsenalStage
+                      agents={settings.agents}
+                      activeAgentId={settings.activeAgentId}
+                      onSelectAgent={(id) => patch((s) => { s.activeAgentId = id; return s; })}
+                    />
+                  </div>
                 </SettingCard>
               </>
             )}

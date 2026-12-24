@@ -43,6 +43,8 @@ export type SettingsSectionId =
   | "skills"
   | "plugins"
   | "mcp"
+  | "tools"
+  | "workflows"
   | "threads"
   | "browser"
   | "devices"
@@ -52,12 +54,13 @@ export type SettingsSectionId =
   | "worktrees"
   | "environments"
   | "sharing"
+  | "secrets"
   | "maintenance"
   | "labs"
   | "about"
   | "archive";
 
-export type RightPanelTab = "files" | "diff" | "terminal" | null;
+export type RightPanelTab = "files" | "diff" | "terminal" | "preview" | "github" | null;
 
 export interface HeaderEntry {
   name: string;
@@ -614,4 +617,53 @@ export interface UpdateProgressEvent {
   downloadedBytes: number;
   totalBytes: number | null;
   percent: number;
+}
+
+export interface SecretEntry {
+  key: string;
+  value: string;
+  scope: "global" | "mcp" | "terminal" | string;
+  updatedAt: number;
+}
+
+export interface WorkflowDefinition {
+  id: string;
+  name: string;
+  description: string;
+  promptTemplate: string;
+  skills: string[];
+  harnessMode: HarnessMode | string;
+  updatedAt: number;
+}
+
+export interface WorkspaceFileMatch {
+  relPath: string;
+  fullPath: string;
+  size: number;
+}
+
+export interface FileDataUrlResult {
+  dataUrl: string;
+  mimeType: string;
+  sizeBytes: number;
+}
+
+export interface GitHubWorkItem {
+  number: number;
+  title: string;
+  state: string;
+  author: string;
+  htmlUrl: string;
+  isPr: boolean;
+  headRef: string | null;
+  labels: string[];
+  updatedAt: string;
+  bodyPreview: string;
+}
+
+export interface GitHubRepoFeed {
+  repoSlug: string | null;
+  pullRequests: GitHubWorkItem[];
+  issues: GitHubWorkItem[];
+  error: string | null;
 }

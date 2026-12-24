@@ -3,6 +3,7 @@ pub mod commands;
 pub mod db;
 pub mod error;
 pub mod extensions;
+pub mod extras_store;
 pub mod git;
 pub mod llm;
 pub mod mcp;
@@ -128,6 +129,17 @@ pub fn run() {
             commands::updater_download,
             commands::updater_restart_and_apply,
             commands::shell_open_url,
+            // T3 Code Full Parity: @file search, image preview, Secrets Vault, Workflows, GitHub PRs & Issues
+            commands::fs_search_files,
+            commands::fs_read_file_data_url,
+            commands::secrets_list,
+            commands::secrets_upsert,
+            commands::secrets_delete,
+            commands::workflows_list,
+            commands::workflows_upsert,
+            commands::workflows_delete,
+            commands::workflows_run,
+            commands::github_repo_feed,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent KX3 Tauri application");
