@@ -5,6 +5,7 @@ pub mod error;
 pub mod extensions;
 pub mod extras_store;
 pub mod git;
+pub mod kx3_engine;
 pub mod llm;
 pub mod mcp;
 pub mod pty;
@@ -146,6 +147,17 @@ pub fn run() {
             commands::workflows_delete,
             commands::workflows_run,
             commands::github_repo_feed,
+            // KX3 v20 Full Parity: Per-project Skills/MCP, Compaction, Subagents, Hooks, SSH & Gateway
+            commands::project_extensions_get,
+            commands::project_extensions_list,
+            commands::project_extensions_save,
+            commands::thread_compact,
+            commands::subagents_list,
+            commands::hooks_list,
+            commands::hooks_upsert,
+            commands::hooks_delete,
+            commands::ssh_list_profiles,
+            commands::gateway_check_health,
             // Native embedded WebView2 Browser Preview (opens ALL sites without X-Frame-Options) + App Zoom
             commands::browser_preview_sync,
             commands::browser_preview_eval,

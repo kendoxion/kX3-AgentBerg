@@ -647,24 +647,36 @@ impl McpManager {
         }
     }
 
-    /// Automatically reconnects all saved `auto_connect_mcp_servers`, plus any already-configured
-    /// enabled MCP servers mentioned in `prompt` when `auto_connect_on_prompt` is enabled.
-    /// Never overwrites `mcp_config.json` and never hijacks the user's prompt!
     pub async fn ensure_mcp_ready_for_prompt(
         &self,
         prompt: &str,
         workspace: Option<&str>,
     ) -> Vec<String> {
+        self.ensure_mcp_ready_for_prompt_with_project(prompt, workspace, &[])
+            .await
+    }
+
+    /// Automatically reconnects all saved `auto_connect_mcp_servers`, any MCP servers pinned to the
+    /// active project (`project_auto_mcp`), plus any already-configured enabled MCP servers mentioned in `prompt`.
+    /// Never overwrites `mcp_config.json` and never hijacks the user's prompt!
+    pub async fn ensure_mcp_ready_for_prompt_with_project(
+        &self,
+        prompt: &str,
+        workspace: Option<&str>,
+        project_auto_mcp: &[String],
+    ) -> Vec<String> {
         let ext = load_extensions_state();
         let servers = self.list_servers(workspace);
         let prompt_low = prompt.to_lowercase();
+        let proj_set: HashSet<String> = project_auto_mcp.iter().map(|s| s.to_lowercase()).collect();
 
         let mut to_connect: Vec<String> = Vec::new();
         for s in servers {
             if !s.enabled || s.status == "connected" || s.status == "connecting" {
                 continue;
             }
-            let is_saved_auto = ext.auto_connect_mcp_servers.contains(&s.name);
+            let is_saved_auto =
+                ext.auto_connect_mcp_servers.contains(&s.name) || proj_set.contains(&s.name.to_lowercase());
             let mentioned = ext.auto_connect_on_prompt
                 && !prompt_low.is_empty()
                 && prompt_mentions_server(&prompt_low, &s.name);

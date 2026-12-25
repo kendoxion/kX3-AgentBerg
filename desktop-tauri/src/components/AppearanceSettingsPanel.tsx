@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Check, ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight, RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
+import { useAppStore } from "@/store/useAppStore";
 import type { AppSettings } from "@/types";
 
 const UI_FONT_OPTIONS = [
@@ -135,8 +136,12 @@ export function AppearanceSettingsPanel({
   const [sidebarCustomizeOpen, setSidebarCustomizeOpen] = useState(false);
   const [displayAdvancedOpen, setDisplayAdvancedOpen] = useState(false);
   const [typoAdvancedOpen, setTypoAdvancedOpen] = useState(true);
+  const appZoom = useAppStore((s) => s.appZoom);
+  const setAppZoom = useAppStore((s) => s.setAppZoom);
 
   const ap = settings.appearance;
+  const uiScalePct = Math.round((ap.uiScale ?? appZoom ?? 1) * 100);
+  const buttonDensity = ap.buttonDensity ?? "comfortable";
   const separateFonts = ap.separateFonts ?? true;
   const wordWrap = ap.wordWrap ?? true;
   const effortDisplay = ap.effortDisplay ?? "word";
@@ -177,6 +182,114 @@ export function AppearanceSettingsPanel({
 
   return (
     <div className="space-y-6">
+      {/* Live Interface & Button Scale Slider Card */}
+      <section>
+        <h3 className="mb-2.5 text-[14px] font-semibold text-foreground">Scale & Zoom</h3>
+        <div className="divide-y divide-white/[0.06] rounded-xl border border-white/[0.08] bg-card">
+          <div
+            id="setting-ui-scale"
+            key={`ui-scale-${highlightId === "ui-scale" ? highlightNonce : 0}`}
+            className={`px-4 py-3.5 ${pulseClass("ui-scale")}`}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-4">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13px] font-medium text-foreground">
+                  Interface & buttons scale
+                </div>
+                <div className="mt-0.5 text-[12px] text-muted-foreground">
+                  Smoothly enlarge or shrink all buttons, icons, panels, and typography (75%–150%, also Ctrl+ / Ctrl- / Ctrl+0).
+                </div>
+              </div>
+              <div className="flex items-center gap-2.5">
+                <button
+                  type="button"
+                  aria-label="Zoom out"
+                  onClick={() => void setAppZoom((ap.uiScale ?? 1) - 0.05)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.1] bg-[#1a141d] text-muted-foreground hover:text-foreground"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <input
+                  type="range"
+                  aria-label="Interface scale slider"
+                  min={75}
+                  max={150}
+                  step={5}
+                  value={uiScalePct}
+                  onChange={(e) => {
+                    const nextScale = Number(e.target.value) / 100;
+                    void setAppZoom(nextScale);
+                  }}
+                  className="kx3-range-slider w-44"
+                />
+                <button
+                  type="button"
+                  aria-label="Zoom in"
+                  onClick={() => void setAppZoom((ap.uiScale ?? 1) + 0.05)}
+                  className="flex h-7 w-7 items-center justify-center rounded-lg border border-white/[0.1] bg-[#1a141d] text-muted-foreground hover:text-foreground"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <span className="min-w-[46px] text-right font-mono text-[12.5px] font-semibold tabular-nums text-foreground">
+                  {uiScalePct}%
+                </span>
+                {uiScalePct !== 100 && (
+                  <button
+                    type="button"
+                    onClick={() => void setAppZoom(1)}
+                    title="Reset to 100%"
+                    className="inline-flex h-7 items-center gap-1 rounded-lg border border-white/[0.1] bg-white/[0.04] px-2 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    <span>Reset</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <div
+            id="setting-button-density"
+            key={`button-density-${highlightId === "button-density" ? highlightNonce : 0}`}
+            className={`flex items-center justify-between gap-6 px-4 py-3.5 ${pulseClass("button-density")}`}
+          >
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium text-foreground">Button size & density</div>
+              <div className="mt-0.5 text-[12px] text-muted-foreground">
+                Increase click target height and padding across toolbar and composer buttons.
+              </div>
+            </div>
+            <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#1a141d] p-0.5 text-[12px]">
+              {(
+                [
+                  { id: "compact", label: "Compact" },
+                  { id: "comfortable", label: "Standard" },
+                  { id: "large", label: "Large" },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    patch((s) => {
+                      s.appearance.buttonDensity = opt.id;
+                      return s;
+                    })
+                  }
+                  className={`rounded-md px-2.5 py-1 transition-colors ${
+                    buttonDensity === opt.id
+                      ? "bg-primary/25 font-medium text-white"
+                      : "text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      </section>
+
       {/* Theme & Surface Card */}
       <section>
         <h3 className="mb-2.5 text-[14px] font-semibold text-foreground">Theme</h3>

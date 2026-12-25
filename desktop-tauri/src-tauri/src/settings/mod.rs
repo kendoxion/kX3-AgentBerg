@@ -168,10 +168,22 @@ pub struct AppearanceSettings {
     pub sidebar_show_drafts: bool,
     #[serde(default = "default_thread_details_items")]
     pub thread_details_items: Vec<String>,
+    #[serde(default = "default_ui_scale")]
+    pub ui_scale: f64,
+    #[serde(default = "default_button_density")]
+    pub button_density: String, // "compact" | "comfortable" | "large"
     pub font_smoothing: bool,
     pub show_nightly_glow: bool,
     #[serde(default = "default_landing_3d")]
     pub landing_3d_preset: String,
+}
+
+fn default_ui_scale() -> f64 {
+    1.0
+}
+
+fn default_button_density() -> String {
+    "comfortable".to_string()
 }
 
 fn default_prompt_font() -> String {
@@ -234,6 +246,12 @@ pub struct ChatSettings {
     pub default_reasoning_effort: String,
     #[serde(default = "default_speed_mode")]
     pub speed_mode: String,
+    #[serde(default = "default_orchestrator_mode")]
+    pub orchestrator_mode: String, // "standard" | "parallel_swarm" | "council_synthesis" | "coder_critic"
+}
+
+fn default_orchestrator_mode() -> String {
+    "standard".to_string()
 }
 
 fn default_chat_width() -> String {
@@ -477,6 +495,8 @@ impl Default for AppSettings {
                 sidebar_show_provider: true,
                 sidebar_show_drafts: true,
                 thread_details_items: default_thread_details_items(),
+                ui_scale: 1.0,
+                button_density: "comfortable".to_string(),
                 font_smoothing: true,
                 show_nightly_glow: true,
                 landing_3d_preset: "off".to_string(),
@@ -496,6 +516,7 @@ impl Default for AppSettings {
                 default_permission_mode: "full_access".to_string(),
                 default_reasoning_effort: "low".to_string(),
                 speed_mode: "standard".to_string(),
+                orchestrator_mode: "standard".to_string(),
             },
             diffs: DiffsSettings {
                 layout: "unified".to_string(),

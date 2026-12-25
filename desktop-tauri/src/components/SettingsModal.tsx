@@ -33,6 +33,7 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Webhook,
   Workflow,
   Wrench,
   X,
@@ -41,6 +42,8 @@ import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
 import { ProvidersSettingsPanel } from "@/components/ProvidersSettingsPanel";
 import { AppearanceSettingsPanel } from "@/components/AppearanceSettingsPanel";
+import { ProjectExtensionsEditor } from "@/components/ProjectExtensionsEditor";
+import { HooksSettingsPanel } from "@/components/HooksAndLineagePanels";
 import {
   McpSettingsPanel,
   PluginsSettingsPanel,
@@ -78,6 +81,7 @@ const NAV_ITEMS: NavItem[] = [
   { id: "plugins", label: "Plugins", icon: Package, group: "Agents", keywords: "plugins marketplace extensions antigravity bundle install" },
   { id: "mcp", label: "MCP Servers", icon: PlugZap, group: "Agents", keywords: "mcp server stdio http context7 filesystem playwright github tools mcp_config" },
   { id: "tools", label: "Tools", icon: Wrench, group: "Agents", keywords: "harness tools permissions mutating read safe mcp" },
+  { id: "hooks", label: "Hooks", icon: Webhook, group: "Agents", keywords: "hooks pretooluse posttooluse lifecycle webhook shell" },
   { id: "workflows", label: "Workflows", icon: Workflow, group: "Agents", keywords: "workflow playbook automation recipe template" },
   { id: "threads", label: "Threads", icon: MessagesSquare, group: "Agents", keywords: "title instructions settle shell pwsh agent preset heroes dota" },
   { id: "browser", label: "Browser", icon: Globe, group: "Agents", keywords: "viewport zoom links search engine" },
@@ -108,6 +112,8 @@ interface SettingSearchHit {
 
 /* Reverse-engineered granular setting search index matching T3 Code Nightly 1:1 */
 const SETTINGS_SEARCH_INDEX: SettingSearchHit[] = [
+  { id: "ui-scale", title: "Interface & buttons scale", section: "appearance", sectionLabel: "Appearance", searchTerms: "scale zoom slider enlarge bigger buttons ui" },
+  { id: "button-density", title: "Button size & density", section: "appearance", sectionLabel: "Appearance", searchTerms: "button size compact comfortable large" },
   { id: "appearance-mode", title: "Appearance mode", section: "appearance", sectionLabel: "Appearance", searchTerms: "theme dark light system" },
   { id: "color-palette", title: "Color palette", section: "appearance", sectionLabel: "Appearance", searchTerms: "theme plum t3-chat obsidian grove ocean ember iris oklch" },
   { id: "thread-details", title: "Thread details", section: "appearance", sectionLabel: "Appearance", searchTerms: "thread details card explorer scripts git" },
@@ -257,6 +263,8 @@ export function SettingsModal() {
   const memories = useAppStore((s) => s.memories);
   const diagnostics = useAppStore((s) => s.diagnostics);
   const gitSummary = useAppStore((s) => s.gitSummary);
+  const projectExtensions = useAppStore((s) => s.projectExtensions);
+  const sshProfiles = useAppStore((s) => s.sshProfiles);
   const pickAndAddProject = useAppStore((s) => s.pickAndAddProject);
   const removeProject = useAppStore((s) => s.removeProject);
   const updateThread = useAppStore((s) => s.updateThread);
@@ -282,6 +290,9 @@ export function SettingsModal() {
   const [newMemoryTitle, setNewMemoryTitle] = useState("");
   const [newMemoryContent, setNewMemoryContent] = useState("");
   const [copiedVersion, setCopiedVersion] = useState(false);
+  const [expandedProjectId, setExpandedProjectId] = useState<string | null>(null);
+  const [custom1mModel, setCustom1mModel] = useState("");
+  const [gatewayMsg, setGatewayMsg] = useState<string | null>(null);
 
   // `/` shortcut focuses settings search
   useEffect(() => {
@@ -387,7 +398,7 @@ export function SettingsModal() {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(86vh,820px)] w-[min(1080px,95vw)] overflow-hidden rounded-2xl border border-white/[0.1] bg-background shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+        className="flex h-[min(88vh,880px)] w-[min(1260px,96vw)] overflow-hidden rounded-2xl border border-white/[0.1] bg-background shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
       >
         {/* Left Navigation matching Screenshots 2 & 3 */}
         <aside className="flex w-[228px] shrink-0 flex-col border-r border-white/[0.08] bg-sidebar">
@@ -815,6 +826,33 @@ export function SettingsModal() {
                         );
                       })}
                     </div>
+                    <div className="mt-3 flex items-center gap-2">
+                      <input
+                        value={custom1mModel}
+                        onChange={(e) => setCustom1mModel(e.target.value)}
+                        placeholder="Add custom model ID for 1M context (e.g. claude-sonnet-4-6)"
+                        className="h-8 flex-1 rounded-lg border border-white/[0.11] bg-[#140f18] px-2.5 font-mono text-[12px] text-foreground outline-none focus:border-primary"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const mid = custom1mModel.trim();
+                          if (!mid) return;
+                          patch((s) => {
+                            s.chat.modelContextWindows = {
+                              ...(s.chat.modelContextWindows ?? {}),
+                              [mid]: 1_000_000,
+                            };
+                            return s;
+                          });
+                          setCustom1mModel("");
+                          pushToast("1M context enabled", `${mid} → 1,000,000 tokens`, "success");
+                        }}
+                        className="h-8 rounded-lg bg-primary px-3 text-[12px] font-medium text-white"
+                      >
+                        Enable 1M
+                      </button>
+                    </div>
                   </div>
                 </SettingCard>
 
@@ -1004,6 +1042,8 @@ export function SettingsModal() {
             {section === "mcp" && <McpSettingsPanel />}
 
             {section === "tools" && <ToolsSettingsPanel />}
+
+            {section === "hooks" && <HooksSettingsPanel />}
 
             {section === "workflows" && <WorkflowsSettingsPanel />}
 
@@ -1304,21 +1344,62 @@ export function SettingsModal() {
                     Choose folder…
                   </button>
                 </SettingRow>
-                {projects.map((p) => (
-                  <SettingRow
-                    key={p.id}
-                    title={p.name}
-                    description={`${p.path}${p.gitBranch ? ` · branch: ${p.gitBranch}` : ""}`}
-                  >
-                    <button
-                      type="button"
-                      onClick={() => void removeProject(p.id)}
-                      className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-red-500/15 hover:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </SettingRow>
-                ))}
+                {projects.map((p) => {
+                  const pext = projectExtensions[p.id];
+                  const isOpen = expandedProjectId === p.id;
+                  return (
+                    <div key={p.id} className="px-4 py-3.5">
+                      <div className="flex items-center justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-[13px] font-medium text-foreground">{p.name}</span>
+                            <span
+                              className={`rounded px-1.5 py-0.5 font-mono text-[10px] ${
+                                pext?.skillMode === "custom"
+                                  ? "bg-primary/20 text-primary"
+                                  : "bg-white/[0.07] text-muted-foreground"
+                              }`}
+                            >
+                              {pext?.skillMode === "custom"
+                                ? `Custom: ${pext.enabledSkills.length} skills · ${pext.autoMcpServers.length} MCP`
+                                : `Inherit global${pext?.autoMcpServers.length ? ` · ${pext.autoMcpServers.length} MCP` : ""}`}
+                            </span>
+                          </div>
+                          <div className="mt-0.5 truncate text-[12px] text-muted-foreground">
+                            {p.path}
+                            {p.gitBranch ? ` · branch: ${p.gitBranch}` : ""}
+                          </div>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedProjectId(isOpen ? null : p.id)}
+                            className={`inline-flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[12px] transition-colors ${
+                              isOpen
+                                ? "border-primary bg-primary/15 text-foreground"
+                                : "border-white/[0.11] bg-white/[0.04] text-foreground/90 hover:bg-white/[0.08]"
+                            }`}
+                          >
+                            <Sparkles className="h-3.5 w-3.5 text-primary" />
+                            <span>Skills & MCP</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void removeProject(p.id)}
+                            className="rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-red-500/15 hover:text-red-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                      {isOpen && (
+                        <div className="mt-3">
+                          <ProjectExtensionsEditor projectId={p.id} projectName={p.name} />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </SettingCard>
             )}
 
@@ -1434,21 +1515,59 @@ export function SettingsModal() {
             )}
 
             {section === "environments" && (
-              <SettingCard title="Execution Environments">
-                {settings.environments.map((env, idx) => (
-                  <SettingRow key={env.id} title={env.name} description={`${env.kind.toUpperCase()} · ${env.endpoint}`}>
-                    <Toggle
-                      checked={env.enabled}
-                      onChange={(v) =>
-                        patch((s) => {
-                          s.environments[idx].enabled = v;
-                          return s;
-                        })
-                      }
-                    />
+              <>
+                <SettingCard title="Execution Environments">
+                  {settings.environments.map((env, idx) => (
+                    <SettingRow key={env.id} title={env.name} description={`${env.kind.toUpperCase()} · ${env.endpoint}`}>
+                      <Toggle
+                        checked={env.enabled}
+                        onChange={(v) =>
+                          patch((s) => {
+                            s.environments[idx].enabled = v;
+                            return s;
+                          })
+                        }
+                      />
+                    </SettingRow>
+                  ))}
+                  <SettingRow
+                    title="KX3 Cloud Gateway health check"
+                    description={gatewayMsg ?? `Verify connectivity to ${settings.sharing.gatewayUrl || "configured gateway"}.`}
+                  >
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const rep = await tauriBridge.gateway.checkHealth();
+                        setGatewayMsg(rep.message);
+                        pushToast("KX3 Cloud Gateway", rep.message, rep.ok ? "success" : "error");
+                      }}
+                      className="h-8 rounded-lg border border-white/[0.12] bg-white/[0.05] px-3 text-[12px] text-foreground hover:bg-white/[0.1]"
+                    >
+                      Test Gateway
+                    </button>
                   </SettingRow>
-                ))}
-              </SettingCard>
+                </SettingCard>
+
+                <SettingCard title={`Discovered SSH Profiles (~/.ssh/config · ${sshProfiles.length})`}>
+                  {sshProfiles.length === 0 ? (
+                    <div className="px-4 py-4 text-[12px] text-muted-foreground">
+                      No hosts found in <code className="font-mono">~/.ssh/config</code>.
+                    </div>
+                  ) : (
+                    sshProfiles.map((hp) => (
+                      <SettingRow
+                        key={hp.alias}
+                        title={hp.alias}
+                        description={`${hp.user ? `${hp.user}@` : ""}${hp.hostName}:${hp.port}`}
+                      >
+                        <span className="rounded bg-white/[0.06] px-2 py-0.5 font-mono text-[11px] text-muted-foreground">
+                          ssh {hp.alias}
+                        </span>
+                      </SettingRow>
+                    ))
+                  )}
+                </SettingCard>
+              </>
             )}
 
             {section === "sharing" && (

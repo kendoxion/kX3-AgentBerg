@@ -1339,16 +1339,54 @@ pub fn collect_active_rules(workspace: Option<&str>) -> String {
     sections.join("\n\n")
 }
 
-/// Builds Antigravity-style progressive disclosure `<skills>` block for the system prompt.
-/// Injects concise catalog of enabled skills AND full body of any `$skill` mentioned in the user message.
-pub fn build_skills_prompt_block(workspace: Option<&str>, user_prompt: &str) -> String {
-    let skills = list_skills(workspace);
-    let enabled: Vec<&SkillItem> = skills.iter().filter(|s| s.enabled).collect();
+/// Resolves active skills for a given workspace & optional per-project custom skill binding.
+pub fn filter_skills_for_project(
+    skills: Vec<SkillItem>,
+    project_ext: Option<&crate::db::ProjectExtensionsConfig>,
+) -> Vec<SkillItem> {
+    let Some(ext) = project_ext else {
+        return skills.into_iter().filter(|s| s.enabled).collect();
+    };
+    if ext.skill_mode == "custom" {
+        let allowed: HashSet<String> = ext.enabled_skills.iter().map(|s| s.to_lowercase()).collect();
+        return skills
+            .into_iter()
+            .filter(|s| allowed.contains(&s.id.to_lowercase()) || allowed.contains(&s.name.to_lowercase()))
+            .collect();
+    }
+    let denied: HashSet<String> = ext.disabled_skills.iter().map(|s| s.to_lowercase()).collect();
+    let forced: HashSet<String> = ext.enabled_skills.iter().map(|s| s.to_lowercase()).collect();
+    skills
+        .into_iter()
+        .filter(|s| {
+            let lid = s.id.to_lowercase();
+            if denied.contains(&lid) {
+                return false;
+            }
+            s.enabled || forced.contains(&lid)
+        })
+        .collect()
+}
+
+/// Builds Antigravity-style progressive disclosure `<skills>` block for the system prompt,
+/// filtered strictly by the active project's custom/inherit skill selection!
+pub fn build_skills_prompt_block_for_project(
+    workspace: Option<&str>,
+    user_prompt: &str,
+    project_ext: Option<&crate::db::ProjectExtensionsConfig>,
+) -> String {
+    let enabled = filter_skills_for_project(list_skills(workspace), project_ext);
     if enabled.is_empty() {
         return String::new();
     }
 
-    let mut out = String::from("<skills>\nAvailable skills (use skill_read tool to load full SKILL.md when relevant):\n");
+    let mode_note = match project_ext {
+        Some(e) if e.skill_mode == "custom" => " (project-scoped custom selection)",
+        _ => "",
+    };
+    let mut out = format!(
+        "<skills>\nAvailable skills{mode_note} (use skill_read tool to load full SKILL.md when relevant):\n"
+    );
     for sk in enabled.iter().take(45) {
         let desc: String = sk.description.chars().take(140).collect();
         out.push_str(&format!("- {} ({}): {}\n", sk.id, sk.source, desc));
@@ -1358,13 +1396,18 @@ pub fn build_skills_prompt_block(workspace: Option<&str>, user_prompt: &str) -> 
     }
     out.push_str("</skills>");
 
-    let mentioned = extract_dollar_skill_mentions(user_prompt);
-    for m in mentioned {
-        let low = m.to_lowercase();
-        if let Some(sk) = enabled
-            .iter()
-            .find(|s| s.id.to_lowercase() == low || s.name.to_lowercase() == low)
-        {
+    // In custom project mode with <= 6 selected skills, or on explicit `$skill` mention, inject body cleanly
+    let mentioned: HashSet<String> = extract_dollar_skill_mentions(user_prompt)
+        .into_iter()
+        .map(|m| m.to_lowercase())
+        .collect();
+    let auto_inject_project_skills = project_ext
+        .map(|e| e.skill_mode == "custom" && enabled.len() <= 5)
+        .unwrap_or(false);
+
+    for sk in &enabled {
+        let is_mentioned = mentioned.contains(&sk.id.to_lowercase()) || mentioned.contains(&sk.name.to_lowercase());
+        if is_mentioned || auto_inject_project_skills {
             if let Ok(full) = std::fs::read_to_string(&sk.path) {
                 let clipped: String = full.chars().take(10_000).collect();
                 out.push_str(&format!(
@@ -1379,20 +1422,31 @@ pub fn build_skills_prompt_block(workspace: Option<&str>, user_prompt: &str) -> 
     out
 }
 
-/// Builds activated `$skill` prefix for direct CLI providers (Claude Code CLI / Codex CLI).
-pub fn build_activated_skills_prefix(workspace: Option<&str>, user_prompt: &str) -> String {
-    let mentioned = extract_dollar_skill_mentions(user_prompt);
-    if mentioned.is_empty() {
-        return String::new();
-    }
-    let skills = list_skills(workspace);
+pub fn build_skills_prompt_block(workspace: Option<&str>, user_prompt: &str) -> String {
+    build_skills_prompt_block_for_project(workspace, user_prompt, None)
+}
+
+/// Builds activated `$skill` & project-pinned skill prefix for direct CLI providers (Claude Code CLI / Codex CLI).
+pub fn build_activated_skills_prefix_for_project(
+    workspace: Option<&str>,
+    user_prompt: &str,
+    project_ext: Option<&crate::db::ProjectExtensionsConfig>,
+) -> String {
+    let enabled = filter_skills_for_project(list_skills(workspace), project_ext);
+    let mentioned: HashSet<String> = extract_dollar_skill_mentions(user_prompt)
+        .into_iter()
+        .map(|m| m.to_lowercase())
+        .collect();
+    let project_custom_list = project_ext
+        .filter(|e| e.skill_mode == "custom")
+        .map(|_| enabled.clone())
+        .unwrap_or_default();
+
     let mut blocks = Vec::new();
-    for m in mentioned {
-        let low = m.to_lowercase();
-        if let Some(sk) = skills
-            .iter()
-            .find(|s| s.enabled && (s.id.to_lowercase() == low || s.name.to_lowercase() == low))
-        {
+    let mut seen = HashSet::new();
+    for sk in &enabled {
+        let is_mentioned = mentioned.contains(&sk.id.to_lowercase()) || mentioned.contains(&sk.name.to_lowercase());
+        if is_mentioned && seen.insert(sk.id.clone()) {
             if let Ok(full) = std::fs::read_to_string(&sk.path) {
                 let clipped: String = full.chars().take(8_000).collect();
                 blocks.push(format!(
@@ -1403,7 +1457,25 @@ pub fn build_activated_skills_prefix(workspace: Option<&str>, user_prompt: &str)
             }
         }
     }
+    if !project_custom_list.is_empty() {
+        for sk in project_custom_list.iter().take(4) {
+            if seen.insert(sk.id.clone()) {
+                if let Ok(full) = std::fs::read_to_string(&sk.path) {
+                    let clipped: String = full.chars().take(5_000).collect();
+                    blocks.push(format!(
+                        "<project_skill name=\"{}\">\n{}\n</project_skill>",
+                        sk.id,
+                        clipped.trim()
+                    ));
+                }
+            }
+        }
+    }
     blocks.join("\n\n")
+}
+
+pub fn build_activated_skills_prefix(workspace: Option<&str>, user_prompt: &str) -> String {
+    build_activated_skills_prefix_for_project(workspace, user_prompt, None)
 }
 
 #[cfg(test)]

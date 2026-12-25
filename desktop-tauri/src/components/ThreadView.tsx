@@ -33,6 +33,7 @@ import {
   PERMISSION_OPTIONS,
   REASONING_LEVELS,
 } from "@/components/ModelPickerPopover";
+import { ProjectExtensionsEditor } from "@/components/ProjectExtensionsEditor";
 import type {
   AttachmentItem,
   MessageEntity,
@@ -387,7 +388,7 @@ function MessageBubble({
         </div>
       )}
 
-      {/* Markdown body — intercepts links so ALL links open cleanly in native WebView2 or default browser */}
+      {/* Markdown body — intercepts http(s) AND file:///...#L10-L20 links cleanly */}
       {msg.content && (
         <div
           className="kx3-prose"
@@ -395,7 +396,7 @@ function MessageBubble({
             const anchor = (e.target as HTMLElement | null)?.closest("a");
             if (!anchor) return;
             const href = anchor.getAttribute("href");
-            if (href && (href.startsWith("http://") || href.startsWith("https://"))) {
+            if (href && (href.startsWith("http://") || href.startsWith("https://") || href.startsWith("file:///"))) {
               e.preventDefault();
               onOpenLink(href);
             }
@@ -460,6 +461,9 @@ export function ThreadView() {
   const draftsByThread = useAppStore((s) => s.draftsByThread);
   const setThreadDraft = useAppStore((s) => s.setThreadDraft);
   const openInAppBrowser = useAppStore((s) => s.openInAppBrowser);
+  const projectExtensions = useAppStore((s) => s.projectExtensions);
+  const compactActiveThread = useAppStore((s) => s.compactActiveThread);
+  const setRightPanel = useAppStore((s) => s.setRightPanel);
   const pushToast = useAppStore((s) => s.pushToast);
 
   const [input, setInput] = useState("");
@@ -467,6 +471,7 @@ export function ThreadView() {
   const [permMenuOpen, setPermMenuOpen] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [mcpPopoverOpen, setMcpPopoverOpen] = useState(false);
+  const [projectSkillsOpen, setProjectSkillsOpen] = useState(false);
   const [mcpQuickBusy, setMcpQuickBusy] = useState<string | null>(null);
   const [listeningVoice, setListeningVoice] = useState(false);
   const [dragOver, setDragOver] = useState(false);
@@ -878,14 +883,16 @@ function formatTokenShort(tokens: number): string {
     chatWidthMode === "full"
       ? "max-w-full"
       : chatWidthMode === "standard"
-        ? "max-w-[720px]"
-        : "max-w-[960px]";
+        ? "max-w-[760px]"
+        : "max-w-[1040px]";
   const timelineMaxWidthClass =
     chatWidthMode === "full"
       ? "max-w-full"
       : chatWidthMode === "standard"
-        ? "max-w-[760px]"
-        : "max-w-[1040px]";
+        ? "max-w-[780px]"
+        : "max-w-[1120px]";
+  const activeProjectExt = activeProject ? projectExtensions[activeProject.id] : undefined;
+  const orchestratorMode = settings?.chat.orchestratorMode ?? "standard";
 
   const dollarMatch = /(?:^|\s)\$([a-zA-Z0-9_-]*)$/.exec(input);
   const skillSuggestions = useMemo(() => {
@@ -1117,10 +1124,60 @@ function formatTokenShort(tokens: number): string {
               )}
             </button>
 
+            {/* Project-Specific Skills & MCP Quick Picker */}
+            {activeProject && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMcpPopoverOpen(false);
+                  setProjectSkillsOpen((v) => !v);
+                }}
+                title="Select Skills & MCP servers specifically for this project"
+                className={`inline-flex h-7 items-center gap-1 rounded-lg px-2 text-[11px] transition-colors ${
+                  activeProjectExt?.skillMode === "custom"
+                    ? "bg-primary/18 text-foreground hover:bg-primary/25"
+                    : "text-muted-foreground/75 hover:bg-white/[0.07] hover:text-foreground"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 text-primary" />
+                <span className="font-mono">
+                  {activeProjectExt?.skillMode === "custom"
+                    ? `Skills ${activeProjectExt.enabledSkills.length}`
+                    : "Skills"}
+                </span>
+              </button>
+            )}
+
+            {/* Orchestrator Mode Quick Toggle (Invoker KX3 parity) */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!settings) return;
+                const order = ["standard", "parallel_swarm", "council_synthesis", "coder_critic"] as const;
+                const idx = order.indexOf(orchestratorMode as (typeof order)[number]);
+                const nextMode = order[(idx + 1) % order.length];
+                const next = structuredClone(settings);
+                next.chat.orchestratorMode = nextMode;
+                void saveSettings(next);
+                pushToast("Orchestrator mode", nextMode.replace("_", " "), "info");
+              }}
+              title={`Orchestrator mode: ${orchestratorMode} (click to cycle Standard / Swarm / Council / Critic)`}
+              className={`hidden h-7 items-center gap-1 rounded-lg px-2 text-[11px] transition-colors sm:inline-flex ${
+                orchestratorMode !== "standard"
+                  ? "bg-amber-500/15 text-amber-200 hover:bg-amber-500/25"
+                  : "text-muted-foreground/65 hover:bg-white/[0.07] hover:text-foreground"
+              }`}
+            >
+              <Brain className="h-3.5 w-3.5" />
+              <span className="capitalize">{orchestratorMode === "standard" ? "Single" : orchestratorMode.split("_")[0]}</span>
+            </button>
+
             {threadTotalTokens > 0 && (
-              <div
-                title={`Context window (${activeModelId ?? "model"}): ${threadTotalTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens (${contextPct}%)`}
-                className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 font-mono text-[10.5px] text-muted-foreground"
+              <button
+                type="button"
+                onClick={() => void compactActiveThread()}
+                title={`Context window (${activeModelId ?? "model"}): ${threadTotalTokens.toLocaleString()} / ${contextLimit.toLocaleString()} tokens (${contextPct}%) — click to compact older turns`}
+                className="inline-flex h-7 items-center gap-1 rounded-lg px-1.5 font-mono text-[10.5px] text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground"
               >
                 <svg viewBox="0 0 20 20" className="h-3.5 w-3.5 -rotate-90">
                   <circle cx="10" cy="10" r="7.5" fill="none" stroke="rgba(255,255,255,0.12)" strokeWidth="2.2" />
@@ -1138,6 +1195,25 @@ function formatTokenShort(tokens: number): string {
                 <span className="tabular-nums">
                   {formatTokenShort(threadTotalTokens)} / {formatTokenShort(contextLimit)}
                 </span>
+              </button>
+            )}
+
+            {projectSkillsOpen && activeProject && (
+              <div className="absolute bottom-9 left-0 z-50 w-[400px] rounded-xl border border-white/[0.12] bg-popover p-3 shadow-[0_18px_50px_rgba(0,0,0,0.78)]">
+                <div className="mb-1 flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => setProjectSkillsOpen(false)}
+                    className="rounded p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+                <ProjectExtensionsEditor
+                  projectId={activeProject.id}
+                  projectName={activeProject.name}
+                  compact
+                />
               </div>
             )}
 
@@ -1512,7 +1588,12 @@ function formatTokenShort(tokens: number): string {
                 resumedSession={Boolean(activeThread?.nativeSessionId && m.role === "assistant" && idx > 1)}
                 onPreviewImage={(src, name) => setLightbox({ src, name })}
                 onOpenLink={(href) => {
-                  if (settings?.browser.openLinksIn === "app") {
+                  if (href.startsWith("file:///")) {
+                    // Fix HARNESS_MAP bug #3: strip #L10-L20 anchor before opening local file
+                    const cleanPath = decodeURIComponent(href.slice("file:///".length).split("#")[0]);
+                    setRightPanel("files");
+                    void tauriBridge.extras.openInExplorer(cleanPath).catch(() => {});
+                  } else if (settings?.browser.openLinksIn === "app") {
                     openInAppBrowser(href);
                   } else {
                     void tauriBridge.extras.openUrl(href);

@@ -507,7 +507,7 @@ export function UsageModal() {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="flex h-[min(84vh,780px)] w-[min(1080px,95vw)] flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-background shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+        className="flex h-[min(88vh,860px)] w-[min(1260px,96vw)] flex-col overflow-hidden rounded-2xl border border-white/[0.1] bg-background shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
       >
         {/* Header matching Screenshot 5 1:1 */}
         <header className="flex h-12 shrink-0 items-center justify-between border-b border-white/[0.07] px-5">

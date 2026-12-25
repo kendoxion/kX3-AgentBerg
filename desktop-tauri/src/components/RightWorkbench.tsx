@@ -36,6 +36,7 @@ import {
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { isTauriRuntime, tauriBridge } from "@/transport/tauriBridge";
+import { SubagentsLineagePanel } from "@/components/HooksAndLineagePanels";
 import type { FileEntry, FileRevisionEntity, GitHubRepoFeed, GitHubWorkItem } from "@/types";
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "ico"]);
@@ -506,6 +507,7 @@ function PreviewPanel() {
   const lastNavNonceRef = useRef<number>(-1);
   const tauriNative = isTauriRuntime();
   const modalObscuring = settingsOpen || usagePopoverOpen || commandPaletteOpen;
+  const appZoom = useAppStore((s) => s.appZoom);
 
   // React to store-driven URL opens (e.g. clicking a link in Chat / PRs / Issues)
   useEffect(() => {
@@ -566,10 +568,10 @@ function PreviewPanel() {
         .sync({
           url: activeUrl,
           navigate: shouldNav,
-          x: Math.round(rect.left),
-          y: Math.round(rect.top),
-          width: Math.round(rect.width),
-          height: Math.round(rect.height),
+          x: Math.round(rect.left * appZoom),
+          y: Math.round(rect.top * appZoom),
+          width: Math.round(rect.width * appZoom),
+          height: Math.round(rect.height * appZoom),
           zoom: zoomPct / 100,
           visible: true,
         })
@@ -592,7 +594,7 @@ function PreviewPanel() {
       ro?.disconnect();
       window.removeEventListener("resize", syncNative);
     };
-  }, [tauriNative, mode, activeUrl, navNonce, zoomPct, viewport, modalObscuring, rightPanelMaximized]);
+  }, [tauriNative, mode, activeUrl, navNonce, zoomPct, viewport, modalObscuring, rightPanelMaximized, appZoom]);
 
   // Destroy child WebView2 cleanly when closing or switching away from PreviewPanel
   useEffect(() => {
@@ -1147,6 +1149,7 @@ export function RightWorkbench() {
     terminal: "Terminal (portable-pty)",
     preview: "Live Browser & Sandbox Preview",
     github: "GitHub Pull Requests & Issues",
+    subagents: "Subagents Lineage",
   };
 
   const startResize = (e: React.MouseEvent) => {
@@ -1155,7 +1158,7 @@ export function RightWorkbench() {
     const startX = e.clientX;
     const startW = width;
     const onMove = (ev: MouseEvent) => {
-      setWidth(Math.max(360, Math.min(1100, startW - (ev.clientX - startX))));
+      setWidth(Math.max(360, Math.min(1300, startW - (ev.clientX - startX))));
     };
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
@@ -1211,6 +1214,7 @@ export function RightWorkbench() {
       {rightPanel === "terminal" && <TerminalPanel rootPath={activeProject?.path ?? null} />}
       {rightPanel === "preview" && <PreviewPanel />}
       {rightPanel === "github" && <GitHubWorkPanel rootPath={activeProject?.path ?? null} />}
+      {rightPanel === "subagents" && <SubagentsLineagePanel />}
     </aside>
   );
 }

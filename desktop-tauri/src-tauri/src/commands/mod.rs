@@ -1492,6 +1492,89 @@ pub async fn github_repo_feed(
     Ok(extras_store::fetch_github_repo_feed(&settings, &cwd).await)
 }
 
+// ---- KX3 v20 Full Parity: Per-Project Skills/MCP, Thread Compaction, Subagents, Hooks, SSH, Gateway ----
+
+#[tauri::command]
+pub fn project_extensions_get(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> crate::db::ProjectExtensionsConfig {
+    state.db.get_project_extensions(&project_id)
+}
+
+#[tauri::command]
+pub fn project_extensions_list(
+    state: State<'_, AppState>,
+) -> AppResult<Vec<crate::db::ProjectExtensionsConfig>> {
+    state.db.list_project_extensions()
+}
+
+#[tauri::command]
+pub fn project_extensions_save(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    config: crate::db::ProjectExtensionsConfig,
+) -> AppResult<crate::db::ProjectExtensionsConfig> {
+    let saved = state.db.save_project_extensions(config)?;
+    let _ = app.emit("extensions:updated", ());
+    Ok(saved)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThreadCompactResult {
+    pub removed: usize,
+    pub remaining: usize,
+}
+
+#[tauri::command]
+pub fn thread_compact(
+    state: State<'_, AppState>,
+    thread_id: String,
+    keep_tail: Option<usize>,
+) -> AppResult<ThreadCompactResult> {
+    let (removed, remaining) = state
+        .db
+        .compact_thread_messages(&thread_id, keep_tail.unwrap_or(4))?;
+    Ok(ThreadCompactResult { removed, remaining })
+}
+
+#[tauri::command]
+pub fn subagents_list(
+    state: State<'_, AppState>,
+    thread_id: Option<String>,
+) -> AppResult<Vec<crate::db::SubagentRunEntity>> {
+    state.db.list_subagent_runs(thread_id.as_deref())
+}
+
+#[tauri::command]
+pub fn hooks_list() -> Vec<crate::kx3_engine::HookRule> {
+    crate::kx3_engine::load_hooks()
+}
+
+#[tauri::command]
+pub fn hooks_upsert(rule: crate::kx3_engine::HookRule) -> AppResult<Vec<crate::kx3_engine::HookRule>> {
+    crate::kx3_engine::upsert_hook(rule)
+}
+
+#[tauri::command]
+pub fn hooks_delete(hook_id: String) -> AppResult<Vec<crate::kx3_engine::HookRule>> {
+    crate::kx3_engine::delete_hook(&hook_id)
+}
+
+#[tauri::command]
+pub fn ssh_list_profiles() -> Vec<crate::kx3_engine::SshHostProfile> {
+    crate::kx3_engine::list_ssh_profiles()
+}
+
+#[tauri::command]
+pub async fn gateway_check_health(
+    state: State<'_, AppState>,
+) -> AppResult<crate::kx3_engine::GatewayHealthReport> {
+    let settings = state.db.get_settings()?;
+    Ok(crate::kx3_engine::check_kx3_gateway_health(&settings).await)
+}
+
 // ---- Native Embedded WebView2 Child Browser & App-Wide Zoom ----
 
 const BROWSER_PREVIEW_LABEL: &str = "kx3-browser-preview";
@@ -1620,6 +1703,9 @@ pub fn app_set_zoom(app: AppHandle, zoom: f64) -> AppResult<f64> {
     if let Some(wv) = app.get_webview("main") {
         wv.set_zoom(clamped)
             .map_err(|e| AppError::msg(format!("Failed to set app zoom: {e}")))?;
+    } else if let Some(win) = app.get_webview_window("main") {
+        win.set_zoom(clamped)
+            .map_err(|e| AppError::msg(format!("Failed to set window zoom: {e}")))?;
     }
     Ok(clamped)
 }

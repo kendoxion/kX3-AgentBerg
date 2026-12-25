@@ -40,10 +40,14 @@ fn secrets_path() -> PathBuf {
 
 pub fn load_secrets() -> Vec<SecretEntry> {
     let p = secrets_path();
-    std::fs::read_to_string(&p)
+    let mut list = std::fs::read_to_string(&p)
         .ok()
         .and_then(|s| serde_json::from_str::<Vec<SecretEntry>>(&s).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    for entry in &mut list {
+        entry.value = crate::kx3_engine::dpapi_decrypt(&entry.value);
+    }
+    list
 }
 
 pub fn load_secrets_map() -> HashMap<String, String> {
@@ -90,7 +94,14 @@ fn save_secrets(list: &[SecretEntry]) -> AppResult<()> {
     if let Some(parent) = p.parent() {
         std::fs::create_dir_all(parent)?;
     }
-    std::fs::write(&p, serde_json::to_string_pretty(list)?)?;
+    let encrypted: Vec<SecretEntry> = list
+        .iter()
+        .map(|e| SecretEntry {
+            value: crate::kx3_engine::dpapi_encrypt(&e.value),
+            ..e.clone()
+        })
+        .collect();
+    std::fs::write(&p, serde_json::to_string_pretty(&encrypted)?)?;
     Ok(())
 }
 

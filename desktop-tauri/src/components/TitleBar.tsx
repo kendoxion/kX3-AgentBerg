@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Bot,
   ChevronDown,
   Command as CommandIcon,
   Copy,
@@ -423,6 +424,17 @@ export function TitleBar() {
               type="button"
               onClick={() => {
                 setQuickMenuOpen(false);
+                toggleRightPanel("subagents");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <Bot className="h-3.5 w-3.5 text-muted-foreground" />
+              <span>Subagents Lineage</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
                 openSettings("appearance");
               }}
               className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11.5px] text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
@@ -432,30 +444,42 @@ export function TitleBar() {
                 {(settings?.appearance.threadDetailsItems?.length ?? 11)}/16
               </span>
             </button>
-            <div className="mt-1 flex items-center justify-between rounded-lg border border-white/[0.07] bg-black/25 px-2.5 py-1.5 text-[11.5px]">
-              <span className="text-muted-foreground">Interface Zoom</span>
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => void setAppZoom(appZoom - 0.1)}
-                  title="Zoom out (Ctrl+-)"
-                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-white/[0.1] text-foreground"
-                >
-                  <ZoomOut className="h-3 w-3" />
-                </button>
+            <div className="mt-1 space-y-1.5 rounded-lg border border-white/[0.07] bg-black/25 px-2.5 py-2 text-[11.5px]">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Scale & Buttons</span>
                 <button
                   type="button"
                   onClick={() => void setAppZoom(1)}
                   title="Reset zoom (Ctrl+0)"
-                  className="min-w-[38px] rounded px-1 font-mono text-[11px] tabular-nums text-foreground hover:bg-white/[0.08]"
+                  className="rounded px-1 font-mono text-[11px] font-semibold tabular-nums text-foreground hover:bg-white/[0.08]"
                 >
                   {Math.round(appZoom * 100)}%
                 </button>
+              </div>
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => void setAppZoom(appZoom + 0.1)}
+                  onClick={() => void setAppZoom(appZoom - 0.05)}
+                  title="Zoom out (Ctrl+-)"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-white/[0.1] hover:text-foreground"
+                >
+                  <ZoomOut className="h-3 w-3" />
+                </button>
+                <input
+                  type="range"
+                  aria-label="Quick interface zoom slider"
+                  min={75}
+                  max={150}
+                  step={5}
+                  value={Math.round(appZoom * 100)}
+                  onChange={(e) => void setAppZoom(Number(e.target.value) / 100)}
+                  className="kx3-range-slider flex-1"
+                />
+                <button
+                  type="button"
+                  onClick={() => void setAppZoom(appZoom + 0.05)}
                   title="Zoom in (Ctrl+=)"
-                  className="flex h-5 w-5 items-center justify-center rounded hover:bg-white/[0.1] text-foreground"
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted-foreground hover:bg-white/[0.1] hover:text-foreground"
                 >
                   <ZoomIn className="h-3 w-3" />
                 </button>

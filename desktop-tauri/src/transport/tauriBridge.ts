@@ -12,9 +12,11 @@ import type {
   FileDataUrlResult,
   FileEntry,
   FileRevisionEntity,
+  GatewayHealthReport,
   GitHubRepoFeed,
   GitSummary,
   HarnessMode,
+  HookRule,
   LegacyImportReport,
   MarketplaceItem,
   McpConnectReport,
@@ -26,6 +28,7 @@ import type {
   PermissionMode,
   PluginItem,
   ProjectEntity,
+  ProjectExtensionsConfig,
   PtyDataEvent,
   PtyExitEvent,
   ReasoningEffort,
@@ -34,6 +37,8 @@ import type {
   SkillDetail,
   SkillItem,
   SnapshotEntry,
+  SshHostProfile,
+  SubagentRunEntity,
   SystemDiagnostics,
   ThreadEntity,
   UpdateCheckResult,
@@ -391,5 +396,35 @@ export const tauriBridge = {
   },
   github: {
     repoFeed: (cwd: string) => invoke<GitHubRepoFeed>("github_repo_feed", { cwd }),
+  },
+
+  // KX3 v20 Full Parity: Per-Project Skills/MCP, Compaction, Subagents, Hooks, SSH, Gateway
+  projectExtensions: {
+    get: (projectId: string) =>
+      invoke<ProjectExtensionsConfig>("project_extensions_get", { projectId }),
+    list: () => invoke<ProjectExtensionsConfig[]>("project_extensions_list"),
+    save: (config: ProjectExtensionsConfig) =>
+      invoke<ProjectExtensionsConfig>("project_extensions_save", { config }),
+  },
+  compact: {
+    thread: (threadId: string, keepTail = 4) =>
+      invoke<{ removed: number; remaining: number }>("thread_compact", { threadId, keepTail }),
+  },
+  subagents: {
+    list: (threadId?: string | null) =>
+      invoke<SubagentRunEntity[]>("subagents_list", { threadId: threadId ?? null }),
+    onUpdated: (handler: () => void): Promise<UnlistenFn> =>
+      listen("subagents:updated", () => handler()),
+  },
+  hooks: {
+    list: () => invoke<HookRule[]>("hooks_list"),
+    upsert: (rule: HookRule) => invoke<HookRule[]>("hooks_upsert", { rule }),
+    delete: (hookId: string) => invoke<HookRule[]>("hooks_delete", { hookId }),
+  },
+  ssh: {
+    listProfiles: () => invoke<SshHostProfile[]>("ssh_list_profiles"),
+  },
+  gateway: {
+    checkHealth: () => invoke<GatewayHealthReport>("gateway_check_health"),
   },
 };

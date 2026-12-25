@@ -10,6 +10,7 @@ import type {
   ExtensionsStateFile,
   GitSummary,
   HarnessMode,
+  HookRule,
   MarketplaceItem,
   McpServerState,
   MemoryEntity,
@@ -18,12 +19,15 @@ import type {
   PermissionMode,
   PluginItem,
   ProjectEntity,
+  ProjectExtensionsConfig,
   ReasoningEffort,
   RightPanelTab,
   ScheduledTask,
   SettingsSectionId,
   SkillItem,
   SnapshotEntry,
+  SshHostProfile,
+  SubagentRunEntity,
   SystemDiagnostics,
   ThreadEntity,
   UpdateCheckResult,
@@ -64,6 +68,10 @@ interface AppState {
   marketplace: MarketplaceItem[];
   mcpServers: McpServerState[];
   extensionsState: ExtensionsStateFile | null;
+  projectExtensions: Record<string, ProjectExtensionsConfig>;
+  subagentRuns: SubagentRunEntity[];
+  hooks: HookRule[];
+  sshProfiles: SshHostProfile[];
   updateInfo: UpdateCheckResult | null;
   updateChecking: boolean;
   updateDownloading: boolean;
@@ -161,6 +169,10 @@ interface AppState {
   refreshGit: () => Promise<void>;
   refreshExtras: () => Promise<void>;
   refreshExtensions: () => Promise<void>;
+  saveProjectExtensions: (cfg: ProjectExtensionsConfig) => Promise<void>;
+  compactActiveThread: () => Promise<void>;
+  refreshSubagents: () => Promise<void>;
+  refreshHooksAndSsh: () => Promise<void>;
   checkForUpdates: (silent?: boolean) => Promise<void>;
   downloadUpdate: () => Promise<void>;
   restartToUpdate: () => Promise<void>;
@@ -222,6 +234,9 @@ function applyThemeToDom(settings: AppSettings) {
   rootStyle.setProperty("--font-size-terminal", `${termPx}px`);
   document.documentElement.dataset.wordWrap = (ap.wordWrap ?? true) ? "on" : "off";
   document.documentElement.dataset.fontSmoothing = ap.fontSmoothing ? "on" : "off";
+  document.documentElement.dataset.buttonDensity = ap.buttonDensity ?? "comfortable";
+  const uiScale = Math.max(0.75, Math.min(1.5, ap.uiScale ?? 1.0));
+  void tauriBridge.window.setZoom(uiScale).catch(() => {});
   try {
     localStorage.setItem("kx3:theme-id", ap.themeId);
     localStorage.setItem("kx3:appearance-mode", ap.appearanceMode);
@@ -257,6 +272,10 @@ export const useAppStore = create<AppState>((set, get) => ({
   marketplace: [],
   mcpServers: [],
   extensionsState: null,
+  projectExtensions: {},
+  subagentRuns: [],
+  hooks: [],
+  sshProfiles: [],
   updateInfo: null,
   updateChecking: false,
   updateDownloading: false,
@@ -314,12 +333,19 @@ export const useAppStore = create<AppState>((set, get) => ({
       mainView: "chat",
     }),
   setAppZoom: async (zoom) => {
-    const clamped = Math.max(0.6, Math.min(2.0, Math.round(zoom * 20) / 20));
+    const clamped = Math.max(0.75, Math.min(1.5, Math.round(zoom * 20) / 20));
     set({ appZoom: clamped });
     try {
       await tauriBridge.window.setZoom(clamped);
     } catch {
       // ignore if outside tauri runtime
+    }
+    const cur = get().settings;
+    if (cur && Math.abs((cur.appearance.uiScale ?? 1) - clamped) > 0.001) {
+      const next = structuredClone(cur);
+      next.appearance.uiScale = clamped;
+      set({ settings: next });
+      void tauriBridge.settings.save(next).catch(() => {});
     }
   },
   toggleRightPanel: (tab) =>
@@ -396,6 +422,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         archivedThreads: archivedThreads.filter((t) => t.archivedAt !== null),
         activeProjectId: firstThread.projectId ?? defaultProject?.id ?? null,
         activeThreadId: firstThread.id,
+        appZoom: Math.max(0.75, Math.min(1.5, settings.appearance.uiScale ?? 1.0)),
         messagesByThread: { [firstThread.id]: msgs },
         historyStack: [firstThread.id],
         historyIndex: 0,
@@ -405,6 +432,8 @@ export const useAppStore = create<AppState>((set, get) => ({
       void get().refreshCliStatuses();
       void get().refreshGit();
       void get().refreshExtras();
+      void get().refreshSubagents();
+      void get().refreshHooksAndSsh();
       void get()
         .refreshExtensions()
         .then(() => {
@@ -892,16 +921,81 @@ export const useAppStore = create<AppState>((set, get) => ({
     try {
       const { projects, activeProjectId } = get();
       const ws = projects.find((p) => p.id === activeProjectId)?.path ?? null;
-      const [skills, plugins, marketplace, mcpServers, extensionsState] = await Promise.all([
+      const [skills, plugins, marketplace, mcpServers, extensionsState, projExtList] = await Promise.all([
         tauriBridge.extensions.listSkills(ws),
         tauriBridge.extensions.listPlugins(ws),
         tauriBridge.extensions.listMarketplace(ws),
         tauriBridge.mcp.listServers(ws),
         tauriBridge.extensions.getState(),
+        tauriBridge.projectExtensions.list().catch(() => [] as ProjectExtensionsConfig[]),
       ]);
-      set({ skills, plugins, marketplace, mcpServers, extensionsState });
+      const projectExtensions: Record<string, ProjectExtensionsConfig> = {};
+      for (const cfg of projExtList) {
+        projectExtensions[cfg.projectId] = cfg;
+      }
+      set({ skills, plugins, marketplace, mcpServers, extensionsState, projectExtensions });
     } catch {
       // ignore non-critical refresh errors
+    }
+  },
+
+  saveProjectExtensions: async (cfg) => {
+    try {
+      const saved = await tauriBridge.projectExtensions.save(cfg);
+      set((s) => ({
+        projectExtensions: { ...s.projectExtensions, [saved.projectId]: saved },
+      }));
+      get().pushToast(
+        "Project Skills & MCP saved",
+        saved.skillMode === "custom"
+          ? `Custom: ${saved.enabledSkills.length} skills · ${saved.autoMcpServers.length} MCP`
+          : `Inherit global · ${saved.autoMcpServers.length} pinned MCP`,
+        "success",
+      );
+    } catch (err) {
+      get().pushToast("Save failed", String(err), "error");
+    }
+  },
+
+  compactActiveThread: async () => {
+    const tid = get().activeThreadId;
+    if (!tid) return;
+    try {
+      const res = await tauriBridge.compact.thread(tid, 4);
+      const msgs = await tauriBridge.threads.messages(tid);
+      set((s) => ({
+        messagesByThread: { ...s.messagesByThread, [tid]: msgs },
+      }));
+      get().pushToast(
+        "Context compacted",
+        res.removed > 0
+          ? `Condensed ${res.removed} older messages (${res.remaining} kept).`
+          : "Thread is already compact.",
+        "success",
+      );
+    } catch (err) {
+      get().pushToast("Compact failed", String(err), "error");
+    }
+  },
+
+  refreshSubagents: async () => {
+    try {
+      const runs = await tauriBridge.subagents.list(get().activeThreadId);
+      set({ subagentRuns: runs });
+    } catch {
+      // ignore
+    }
+  },
+
+  refreshHooksAndSsh: async () => {
+    try {
+      const [hooks, sshProfiles] = await Promise.all([
+        tauriBridge.hooks.list(),
+        tauriBridge.ssh.listProfiles(),
+      ]);
+      set({ hooks, sshProfiles });
+    } catch {
+      // ignore
     }
   },
 

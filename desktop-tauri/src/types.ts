@@ -44,6 +44,7 @@ export type SettingsSectionId =
   | "plugins"
   | "mcp"
   | "tools"
+  | "hooks"
   | "workflows"
   | "threads"
   | "browser"
@@ -60,7 +61,7 @@ export type SettingsSectionId =
   | "about"
   | "archive";
 
-export type RightPanelTab = "files" | "diff" | "terminal" | "preview" | "github" | null;
+export type RightPanelTab = "files" | "diff" | "terminal" | "preview" | "github" | "subagents" | null;
 
 export interface HeaderEntry {
   name: string;
@@ -218,6 +219,8 @@ export interface AppSettings {
     sidebarShowProvider?: boolean;
     sidebarShowDrafts?: boolean;
     threadDetailsItems?: string[];
+    uiScale?: number;
+    buttonDensity?: "compact" | "comfortable" | "large";
     fontSmoothing: boolean;
     showNightlyGlow: boolean;
     landing3dPreset?: string;
@@ -237,6 +240,7 @@ export interface AppSettings {
     defaultPermissionMode: PermissionMode;
     defaultReasoningEffort: ReasoningEffort;
     speedMode?: SpeedMode;
+    orchestratorMode?: "standard" | "parallel_swarm" | "council_synthesis" | "coder_critic";
   };
   diffs: {
     layout: "unified" | "split";
@@ -688,4 +692,52 @@ export interface GitHubRepoFeed {
   pullRequests: GitHubWorkItem[];
   issues: GitHubWorkItem[];
   error: string | null;
+}
+
+export interface ProjectExtensionsConfig {
+  projectId: string;
+  skillMode: "inherit" | "custom";
+  enabledSkills: string[];
+  disabledSkills: string[];
+  autoMcpServers: string[];
+  updatedAt: number;
+}
+
+export interface SubagentRunEntity {
+  id: string;
+  threadId: string;
+  role: string;
+  modelId: string;
+  prompt: string;
+  status: "running" | "done" | "error" | string;
+  output: string;
+  worktreePath: string | null;
+  createdAt: number;
+  finishedAt: number | null;
+}
+
+export interface HookRule {
+  id: string;
+  name: string;
+  event: "UserPromptSubmit" | "PreToolUse" | "PostToolUse" | "Stop" | string;
+  matcher: string;
+  kind: "command" | "http" | string;
+  commandOrUrl: string;
+  enabled: boolean;
+  timeoutSeconds: number;
+}
+
+export interface SshHostProfile {
+  alias: string;
+  hostName: string;
+  user: string | null;
+  port: number;
+  identityFile: string | null;
+}
+
+export interface GatewayHealthReport {
+  ok: boolean;
+  url: string;
+  version: string | null;
+  message: string;
 }

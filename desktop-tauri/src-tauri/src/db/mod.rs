@@ -172,6 +172,32 @@ pub struct ThreadSearchHit {
     pub updated_at: i64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectExtensionsConfig {
+    pub project_id: String,
+    pub skill_mode: String, // "inherit" | "custom"
+    pub enabled_skills: Vec<String>,
+    pub disabled_skills: Vec<String>,
+    pub auto_mcp_servers: Vec<String>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SubagentRunEntity {
+    pub id: String,
+    pub thread_id: String,
+    pub role: String,
+    pub model_id: String,
+    pub prompt: String,
+    pub status: String, // "running" | "done" | "error"
+    pub output: String,
+    pub worktree_path: Option<String>,
+    pub created_at: i64,
+    pub finished_at: Option<i64>,
+}
+
 pub struct Database {
     conn: Mutex<Connection>,
     path: PathBuf,
@@ -325,6 +351,28 @@ impl Database {
                 force_chat_completions INTEGER NOT NULL DEFAULT 0,
                 updated_at INTEGER NOT NULL,
                 PRIMARY KEY (provider_id, model_id)
+            );
+
+            CREATE TABLE IF NOT EXISTS project_extensions (
+                project_id TEXT PRIMARY KEY,
+                skill_mode TEXT NOT NULL DEFAULT 'inherit',
+                enabled_skills_json TEXT NOT NULL DEFAULT '[]',
+                disabled_skills_json TEXT NOT NULL DEFAULT '[]',
+                auto_mcp_json TEXT NOT NULL DEFAULT '[]',
+                updated_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS subagent_runs (
+                id TEXT PRIMARY KEY,
+                thread_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                model_id TEXT NOT NULL,
+                prompt TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'running',
+                output TEXT NOT NULL DEFAULT '',
+                worktree_path TEXT,
+                created_at INTEGER NOT NULL,
+                finished_at INTEGER
             );
             "#,
         )?;
@@ -1391,6 +1439,204 @@ impl Database {
         let after = self.db_size_bytes();
         Ok((before.saturating_sub(after), after))
     }
+
+    // ---- Per-Project Skills & MCP Bindings ----
+
+    pub fn get_project_extensions(&self, project_id: &str) -> ProjectExtensionsConfig {
+        let conn = self.conn.lock();
+        conn.query_row(
+            "SELECT project_id, skill_mode, enabled_skills_json, disabled_skills_json, auto_mcp_json, updated_at
+             FROM project_extensions WHERE project_id = ?1",
+            params![project_id],
+            |r| {
+                let en: String = r.get(2)?;
+                let dis: String = r.get(3)?;
+                let mcp: String = r.get(4)?;
+                Ok(ProjectExtensionsConfig {
+                    project_id: r.get(0)?,
+                    skill_mode: r.get(1)?,
+                    enabled_skills: serde_json::from_str(&en).unwrap_or_default(),
+                    disabled_skills: serde_json::from_str(&dis).unwrap_or_default(),
+                    auto_mcp_servers: serde_json::from_str(&mcp).unwrap_or_default(),
+                    updated_at: r.get(5)?,
+                })
+            },
+        )
+        .unwrap_or_else(|_| ProjectExtensionsConfig {
+            project_id: project_id.to_string(),
+            skill_mode: "inherit".into(),
+            enabled_skills: vec![],
+            disabled_skills: vec![],
+            auto_mcp_servers: vec![],
+            updated_at: now_ms(),
+        })
+    }
+
+    pub fn list_project_extensions(&self) -> AppResult<Vec<ProjectExtensionsConfig>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT project_id, skill_mode, enabled_skills_json, disabled_skills_json, auto_mcp_json, updated_at
+             FROM project_extensions",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                let en: String = r.get(2)?;
+                let dis: String = r.get(3)?;
+                let mcp: String = r.get(4)?;
+                Ok(ProjectExtensionsConfig {
+                    project_id: r.get(0)?,
+                    skill_mode: r.get(1)?,
+                    enabled_skills: serde_json::from_str(&en).unwrap_or_default(),
+                    disabled_skills: serde_json::from_str(&dis).unwrap_or_default(),
+                    auto_mcp_servers: serde_json::from_str(&mcp).unwrap_or_default(),
+                    updated_at: r.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn save_project_extensions(
+        &self,
+        mut cfg: ProjectExtensionsConfig,
+    ) -> AppResult<ProjectExtensionsConfig> {
+        cfg.updated_at = now_ms();
+        let en = serde_json::to_string(&cfg.enabled_skills)?;
+        let dis = serde_json::to_string(&cfg.disabled_skills)?;
+        let mcp = serde_json::to_string(&cfg.auto_mcp_servers)?;
+        self.conn.lock().execute(
+            "INSERT INTO project_extensions (project_id, skill_mode, enabled_skills_json, disabled_skills_json, auto_mcp_json, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(project_id) DO UPDATE SET
+               skill_mode = excluded.skill_mode,
+               enabled_skills_json = excluded.enabled_skills_json,
+               disabled_skills_json = excluded.disabled_skills_json,
+               auto_mcp_json = excluded.auto_mcp_json,
+               updated_at = excluded.updated_at",
+            params![cfg.project_id, cfg.skill_mode, en, dis, mcp, cfg.updated_at],
+        )?;
+        Ok(cfg)
+    }
+
+    // ---- Subagent Runs Lineage ----
+
+    pub fn upsert_subagent_run(&self, run: &SubagentRunEntity) -> AppResult<()> {
+        self.conn.lock().execute(
+            "INSERT INTO subagent_runs (id, thread_id, role, model_id, prompt, status, output, worktree_path, created_at, finished_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             ON CONFLICT(id) DO UPDATE SET
+               status = excluded.status,
+               output = excluded.output,
+               finished_at = excluded.finished_at",
+            params![
+                run.id,
+                run.thread_id,
+                run.role,
+                run.model_id,
+                run.prompt,
+                run.status,
+                run.output,
+                run.worktree_path,
+                run.created_at,
+                run.finished_at
+            ],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_subagent_runs(&self, thread_id: Option<&str>) -> AppResult<Vec<SubagentRunEntity>> {
+        let conn = self.conn.lock();
+        let mut out = Vec::new();
+        if let Some(tid) = thread_id {
+            let mut stmt = conn.prepare(
+                "SELECT id, thread_id, role, model_id, prompt, status, output, worktree_path, created_at, finished_at
+                 FROM subagent_runs WHERE thread_id = ?1 ORDER BY created_at DESC LIMIT 60",
+            )?;
+            let rows = stmt.query_map(params![tid], |r| {
+                Ok(SubagentRunEntity {
+                    id: r.get(0)?,
+                    thread_id: r.get(1)?,
+                    role: r.get(2)?,
+                    model_id: r.get(3)?,
+                    prompt: r.get(4)?,
+                    status: r.get(5)?,
+                    output: r.get(6)?,
+                    worktree_path: r.get(7)?,
+                    created_at: r.get(8)?,
+                    finished_at: r.get(9)?,
+                })
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+        } else {
+            let mut stmt = conn.prepare(
+                "SELECT id, thread_id, role, model_id, prompt, status, output, worktree_path, created_at, finished_at
+                 FROM subagent_runs ORDER BY created_at DESC LIMIT 60",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok(SubagentRunEntity {
+                    id: r.get(0)?,
+                    thread_id: r.get(1)?,
+                    role: r.get(2)?,
+                    model_id: r.get(3)?,
+                    prompt: r.get(4)?,
+                    status: r.get(5)?,
+                    output: r.get(6)?,
+                    worktree_path: r.get(7)?,
+                    created_at: r.get(8)?,
+                    finished_at: r.get(9)?,
+                })
+            })?;
+            for row in rows {
+                out.push(row?);
+            }
+        }
+        Ok(out)
+    }
+
+    /// Compacts older turns in a thread into a single concise context summary message, keeping the newest `keep_tail` messages.
+    pub fn compact_thread_messages(&self, thread_id: &str, keep_tail: usize) -> AppResult<(usize, usize)> {
+        let msgs = self.list_messages(thread_id)?;
+        let keep = keep_tail.max(2);
+        if msgs.len() <= keep + 1 {
+            return Ok((0, msgs.len()));
+        }
+        let split_at = msgs.len() - keep;
+        let older = &msgs[..split_at];
+        let mut summary = format!(
+            "[Compacted Context Summary — {} earlier messages condensed to preserve context window]\n\n",
+            older.len()
+        );
+        for m in older {
+            let snippet: String = m
+                .content
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .take(4)
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(260)
+                .collect();
+            if !snippet.is_empty() {
+                summary.push_str(&format!("- **{}**: {}\n", m.role, snippet));
+            }
+        }
+
+        let first_ts = older.first().map(|m| m.created_at).unwrap_or_else(now_ms);
+        let conn = self.conn.lock();
+        for m in older {
+            conn.execute("DELETE FROM messages WHERE id = ?1", params![m.id])?;
+        }
+        let summary_id = Uuid::new_v4().to_string();
+        conn.execute(
+            "INSERT INTO messages (id, thread_id, role, content, reasoning, status, error_text, model_id, tool_calls_json, attachments_json, prompt_tokens, completion_tokens, created_at, finished_at)
+             VALUES (?1, ?2, 'assistant', ?3, NULL, 'complete', NULL, 'compactor', '[]', '[]', NULL, NULL, ?4, ?4)",
+            params![summary_id, thread_id, summary, first_ts],
+        )?;
+        Ok((older.len(), keep + 1))
+    }
 }
 
 #[cfg(test)]
@@ -1489,6 +1735,64 @@ mod tests {
         assert!(serialized.contains("\"projectGrouping\""));
         assert!(serialized.contains("\"showNightlyGlow\""));
 
+        let _ = std::fs::remove_file(tmp_db);
+    }
+
+    #[test]
+    fn project_extensions_subagents_and_compaction_work() {
+        let tmp_db = std::env::temp_dir().join(format!("kx3_v20_{}.db", Uuid::new_v4()));
+        let db = Database::open(tmp_db.clone()).expect("open db");
+
+        let cfg = ProjectExtensionsConfig {
+            project_id: "proj-blender".into(),
+            skill_mode: "custom".into(),
+            enabled_skills: vec!["blender-mcp".into(), "free-3d".into()],
+            disabled_skills: vec![],
+            auto_mcp_servers: vec!["blender".into(), "firecrawl".into()],
+            updated_at: 0,
+        };
+        db.save_project_extensions(cfg).expect("save proj ext");
+        let loaded = db.get_project_extensions("proj-blender");
+        assert_eq!(loaded.skill_mode, "custom");
+        assert_eq!(loaded.enabled_skills.len(), 2);
+        assert_eq!(loaded.auto_mcp_servers, vec!["blender", "firecrawl"]);
+
+        let t = db.create_thread(None, Some("Compact Test".into()), None, None, None, None, None, None).unwrap();
+        for i in 0..8 {
+            db.insert_message(&MessageEntity {
+                id: Uuid::new_v4().to_string(),
+                thread_id: t.id.clone(),
+                role: if i % 2 == 0 { "user".into() } else { "assistant".into() },
+                content: format!("Turn message #{i} with workspace details."),
+                reasoning: None,
+                status: "complete".into(),
+                error_text: None,
+                model_id: None,
+                tool_calls: vec![],
+                attachments: vec![],
+                prompt_tokens: Some(100),
+                completion_tokens: Some(100),
+                created_at: now_ms() + i,
+                finished_at: Some(now_ms() + i),
+            }).unwrap();
+        }
+        let (removed, remaining) = db.compact_thread_messages(&t.id, 3).expect("compact");
+        assert_eq!(removed, 5);
+        assert_eq!(remaining, 4);
+
+        db.upsert_subagent_run(&SubagentRunEntity {
+            id: "sub-1".into(),
+            thread_id: t.id.clone(),
+            role: "Code Reviewer".into(),
+            model_id: "gpt-6.3-astra".into(),
+            prompt: "Audit diff".into(),
+            status: "done".into(),
+            output: "All green".into(),
+            worktree_path: None,
+            created_at: now_ms(),
+            finished_at: Some(now_ms()),
+        }).unwrap();
+        assert_eq!(db.list_subagent_runs(Some(&t.id)).unwrap().len(), 1);
         let _ = std::fs::remove_file(tmp_db);
     }
 }

@@ -582,6 +582,138 @@ fn harness_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "hash_patch_file",
+                "description": "Replace a line range anchored by 4-char line hashes with ±15 line fuzzy relocation.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "start_line": { "type": "integer" },
+                        "start_hash": { "type": "string" },
+                        "end_line": { "type": "integer" },
+                        "end_hash": { "type": "string" },
+                        "replacement": { "type": "string" }
+                    },
+                    "required": ["path", "start_line", "start_hash", "end_line", "end_hash", "replacement"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "multi_edit_files",
+                "description": "Apply multiple file edits atomically across the workspace; rolls back all files if any edit fails.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "edits": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "path": { "type": "string" },
+                                    "oldText": { "type": "string" },
+                                    "newText": { "type": "string" }
+                                },
+                                "required": ["path", "oldText", "newText"]
+                            }
+                        }
+                    },
+                    "required": ["edits"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "index_project",
+                "description": "Fast native Rust workspace file index showing languages, total size, and directory tree.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "path": { "type": "string" },
+                        "max_files": { "type": "integer" }
+                    }
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "lsp_diagnostics",
+                "description": "Run native compiler/typecheck diagnostics (cargo check / tsc --noEmit) on the workspace.",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "inspect_windows_system",
+                "description": "Inspect host OS, CPU count, memory usage, and optional top processes.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "scope": { "type": "string", "enum": ["overview", "processes"] }
+                    }
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "web_search",
+                "description": "Search the live web using DuckDuckGo and return top results with URLs.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "query": { "type": "string" },
+                        "limit": { "type": "integer" }
+                    },
+                    "required": ["query"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "read_webpage",
+                "description": "Fetch an http(s) webpage and return clean extracted text.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "url": { "type": "string" }
+                    },
+                    "required": ["url"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "capture_screen",
+                "description": "Capture the current Windows desktop screen to a PNG image and return its file path.",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "spawn_subagent",
+                "description": "Delegate an isolated analysis or review subtask to a tracked subagent run (stored in Subagent Lineage).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "role": { "type": "string" },
+                        "prompt": { "type": "string" },
+                        "model_id": { "type": "string" }
+                    },
+                    "required": ["role", "prompt"]
+                }
+            }
+        }),
     ]
 }
 
@@ -614,7 +746,10 @@ fn build_dynamic_tools(
 }
 
 fn is_mutating_tool(name: &str) -> bool {
-    matches!(name, "write_file" | "edit_file" | "run_command")
+    matches!(
+        name,
+        "write_file" | "edit_file" | "hash_patch_file" | "multi_edit_files" | "run_command"
+    )
 }
 
 fn resolve_workspace_path(workspace: Option<&str>, raw: &str) -> std::path::PathBuf {
@@ -845,6 +980,224 @@ async fn execute_tool_async(
                 Err(e) => (format!("plugin_toggle failed: {e}"), true, None, None),
             }
         }
+        "hash_patch_file" => {
+            let (Some(raw_p), Some(sl), Some(sh), Some(el), Some(eh), Some(rep)) = (
+                args.get("path").and_then(|v| v.as_str()),
+                args.get("start_line").and_then(|v| v.as_u64()),
+                args.get("start_hash").and_then(|v| v.as_str()),
+                args.get("end_line").and_then(|v| v.as_u64()),
+                args.get("end_hash").and_then(|v| v.as_str()),
+                args.get("replacement").and_then(|v| v.as_str()),
+            ) else {
+                return ("Missing required hash_patch_file arguments".into(), true, None, None);
+            };
+            let full = resolve_workspace_path(workspace, raw_p);
+            match std::fs::read_to_string(&full) {
+                Ok(orig) => match crate::kx3_engine::apply_hash_patch(
+                    &orig,
+                    sl as usize,
+                    sh,
+                    el as usize,
+                    eh,
+                    rep,
+                ) {
+                    Ok(patched) => {
+                        if let Err(e) = std::fs::write(&full, &patched) {
+                            return (format!("Write failed: {e}"), true, None, None);
+                        }
+                        let rev = db
+                            .record_revision(thread_id, &full.to_string_lossy(), Some(&orig), &patched)
+                            .ok();
+                        (
+                            format!("Patched {}", full.display()),
+                            false,
+                            rev.as_ref().map(|r| r.added),
+                            rev.as_ref().map(|r| r.removed),
+                        )
+                    }
+                    Err(e) => (format!("hash_patch_file failed: {e}"), true, None, None),
+                },
+                Err(e) => (format!("Cannot read {}: {e}", full.display()), true, None, None),
+            }
+        }
+        "multi_edit_files" => {
+            let ops: Vec<crate::kx3_engine::MultiEditOp> = args
+                .get("edits")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            match crate::kx3_engine::apply_multi_edit_atomic(workspace, &ops) {
+                Ok(changed) => {
+                    let mut total_add = 0usize;
+                    let mut total_rem = 0usize;
+                    let mut names = Vec::new();
+                    for (p, old_c, new_c) in changed {
+                        if let Ok(rev) =
+                            db.record_revision(thread_id, &p.to_string_lossy(), Some(&old_c), &new_c)
+                        {
+                            total_add += rev.added;
+                            total_rem += rev.removed;
+                        }
+                        names.push(p.to_string_lossy().to_string());
+                    }
+                    (
+                        format!("Atomically edited {} file(s): {}", names.len(), names.join(", ")),
+                        false,
+                        Some(total_add),
+                        Some(total_rem),
+                    )
+                }
+                Err(e) => (format!("multi_edit_files failed: {e}"), true, None, None),
+            }
+        }
+        "index_project" => {
+            let dir = args
+                .get("path")
+                .and_then(|v| v.as_str())
+                .map(|p| resolve_workspace_path(workspace, p).to_string_lossy().to_string())
+                .or_else(|| workspace.map(String::from))
+                .unwrap_or_else(|| ".".into());
+            let max_f = args.get("max_files").and_then(|v| v.as_u64()).unwrap_or(180) as usize;
+            match crate::kx3_engine::index_project_summary(&dir, max_f) {
+                Ok(s) => (truncate_output(s), false, None, None),
+                Err(e) => (format!("index_project failed: {e}"), true, None, None),
+            }
+        }
+        "lsp_diagnostics" => {
+            let ws = workspace.unwrap_or(".");
+            let out = tokio::task::spawn_blocking({
+                let w = ws.to_string();
+                move || crate::kx3_engine::run_workspace_diagnostics(&w)
+            })
+            .await
+            .unwrap_or_else(|e| format!("Diagnostics task error: {e}"));
+            (truncate_output(out), false, None, None)
+        }
+        "inspect_windows_system" => {
+            let scope = args.get("scope").and_then(|v| v.as_str()).unwrap_or("overview");
+            let out = crate::kx3_engine::inspect_windows_system_info(scope);
+            (truncate_output(out), false, None, None)
+        }
+        "web_search" => {
+            let Some(q) = args.get("query").and_then(|v| v.as_str()) else {
+                return ("Missing query".into(), true, None, None);
+            };
+            let lim = args.get("limit").and_then(|v| v.as_u64()).unwrap_or(6) as usize;
+            match crate::kx3_engine::web_search_ddg(q, lim).await {
+                Ok(res) => (truncate_output(res), false, None, None),
+                Err(e) => (format!("web_search failed: {e}"), true, None, None),
+            }
+        }
+        "read_webpage" => {
+            let Some(url) = args.get("url").and_then(|v| v.as_str()) else {
+                return ("Missing url".into(), true, None, None);
+            };
+            match crate::kx3_engine::web_fetch_readable(url, 18_000).await {
+                Ok(res) => (truncate_output(res), false, None, None),
+                Err(e) => (format!("read_webpage failed: {e}"), true, None, None),
+            }
+        }
+        "capture_screen" => match crate::kx3_engine::capture_screen_png() {
+            Ok(path) => (format!("Captured desktop screen to {}", path.display()), false, None, None),
+            Err(e) => (format!("capture_screen failed: {e}"), true, None, None),
+        },
+        "spawn_subagent" => {
+            let role = args
+                .get("role")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Subagent")
+                .to_string();
+            let prompt = args
+                .get("prompt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            let model_override = args
+                .get("model_id")
+                .and_then(|v| v.as_str())
+                .map(String::from);
+            let run_id = format!("sub-{}", &Uuid::new_v4().simple().to_string()[..8]);
+            let started = now_ms();
+            let settings = db.get_settings().unwrap_or_default();
+            let target_model = model_override
+                .or(settings.active_model_id.clone())
+                .unwrap_or_else(|| "gpt-6.3-astra".into());
+            let mut run = crate::db::SubagentRunEntity {
+                id: run_id.clone(),
+                thread_id: thread_id.to_string(),
+                role: role.clone(),
+                model_id: target_model.clone(),
+                prompt: prompt.clone(),
+                status: "running".into(),
+                output: String::new(),
+                worktree_path: workspace.map(String::from),
+                created_at: started,
+                finished_at: None,
+            };
+            let _ = db.upsert_subagent_run(&run);
+            let _ = app.emit("subagents:updated", ());
+
+            // Execute a focused single-turn subagent analysis via the active HTTP provider (if available)
+            let http_prov = settings.providers.iter().find(|p| {
+                p.enabled
+                    && p.format != "CLAUDE_CLI"
+                    && p.format != "CODEX_CLI"
+                    && (!p.api_key.trim().is_empty() || p.format == "LOCAL_OPENAI")
+            });
+            if let Some(prov) = http_prov {
+                if let Ok(cli) = build_http_client(&settings) {
+                    let cancel = CancellationToken::new();
+                    let msgs = vec![
+                        json!({ "role": "system", "content": format!("You are a focused KX3 Code subagent acting as '{role}'. Be concise, factual, and thorough.") }),
+                        json!({ "role": "user", "content": prompt }),
+                    ];
+                    match stream_one_llm_turn(
+                        app,
+                        db,
+                        &cli,
+                        &settings,
+                        prov,
+                        &target_model,
+                        "low",
+                        thread_id,
+                        &run_id,
+                        &msgs,
+                        &[],
+                        &cancel,
+                    )
+                    .await
+                    {
+                        Ok(out) => {
+                            run.status = "done".into();
+                            run.output = out.content.clone();
+                            run.finished_at = Some(now_ms());
+                            let _ = db.upsert_subagent_run(&run);
+                            let _ = app.emit("subagents:updated", ());
+                            return (
+                                format!("[Subagent {role} ({run_id}) completed]\n{}", truncate_output(out.content)),
+                                false,
+                                None,
+                                None,
+                            );
+                        }
+                        Err(e) => {
+                            run.status = "error".into();
+                            run.output = e.to_string();
+                            run.finished_at = Some(now_ms());
+                            let _ = db.upsert_subagent_run(&run);
+                            let _ = app.emit("subagents:updated", ());
+                            return (format!("Subagent {role} failed: {e}"), true, None, None);
+                        }
+                    }
+                }
+            }
+            run.status = "done".into();
+            run.output = format!("Subagent '{role}' recorded in Lineage (configure an HTTP provider key for background parallel inference, or inspect workspace directly).");
+            run.finished_at = Some(now_ms());
+            let _ = db.upsert_subagent_run(&run);
+            let _ = app.emit("subagents:updated", ());
+            (run.output, false, None, None)
+        }
         _ => execute_tool_sync(db, thread_id, workspace, default_shell, name, args_str),
     }
 }
@@ -1073,12 +1426,15 @@ fn execute_tool_sync(
 }
 
 fn truncate_output(s: String) -> String {
-    const MAX_BYTES: usize = 20_000;
-    if s.len() <= MAX_BYTES {
+    truncate_output_budget(s, 36_000)
+}
+
+fn truncate_output_budget(s: String, max_chars: usize) -> String {
+    if s.len() <= max_chars {
         s
     } else {
-        let clipped: String = s.chars().take(12_000).collect();
-        format!("{clipped}\n... [truncated]")
+        let clipped: String = s.chars().take(max_chars).collect();
+        format!("{clipped}\n... [truncated at {max_chars} chars]")
     }
 }
 
@@ -1090,6 +1446,7 @@ fn build_system_prompt(
     memories: &[crate::db::MemoryEntity],
     mcp: &McpManager,
     latest_user_prompt: &str,
+    project_ext: Option<&crate::db::ProjectExtensionsConfig>,
 ) -> String {
     let agent = settings
         .agents
@@ -1115,6 +1472,16 @@ fn build_system_prompt(
         parts.push(mode_note.to_string());
     }
 
+    let orch_note = match settings.chat.orchestrator_mode.as_str() {
+        "parallel_swarm" => "ORCHESTRATOR MODE: PARALLEL SWARM. Decompose independent subtasks and delegate using `spawn_subagent` when helpful, then synthesize cleanly.",
+        "council_synthesis" => "ORCHESTRATOR MODE: COUNCIL SYNTHESIS. Evaluate multiple architectural viewpoints and trade-offs explicitly before committing to the optimal solution.",
+        "coder_critic" => "ORCHESTRATOR MODE: CODER + CRITIC. Implement the change, then critically audit your own diff for edge cases, regressions, and security issues before concluding.",
+        _ => "",
+    };
+    if !orch_note.is_empty() {
+        parts.push(orch_note.to_string());
+    }
+
     if let Some(ws) = workspace_path {
         let branch = git::current_branch(ws).unwrap_or_else(|| "none".into());
         parts.push(format!("Active Workspace: {ws}\nGit Branch: {branch}"));
@@ -1125,7 +1492,11 @@ fn build_system_prompt(
         parts.push(format!("<rules>\n{rules_block}\n</rules>"));
     }
 
-    let skills_block = extensions::build_skills_prompt_block(workspace_path, latest_user_prompt);
+    let skills_block = extensions::build_skills_prompt_block_for_project(
+        workspace_path,
+        latest_user_prompt,
+        project_ext,
+    );
     if !skills_block.is_empty() {
         parts.push(skills_block);
     }
@@ -1755,7 +2126,17 @@ async fn run_agent_loop_inner(
     let lower_user = trimmed_user.to_lowercase();
     let is_ru = has_cyrillic(trimmed_user);
 
-    // ---- 1. Direct Slash Commands for MCP / Skills / Plugins (instant, zero-LLM) ----
+    // ---- 1. Direct Slash Commands for Compact / MCP / Skills / Plugins (instant, zero-LLM) ----
+    if lower_user == "/compact" {
+        let (removed, remaining) = db.compact_thread_messages(thread_id, 4)?;
+        let msg = if is_ru {
+            format!("Контекст сжат: свёрнуто **{removed}** старых сообщений (оставлено **{remaining}** актуальных).")
+        } else {
+            format!("Compacted thread context: condensed **{removed}** older messages (**{remaining}** kept).")
+        };
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, msg, vec![]).await;
+    }
+
     if lower_user == "/mcp" || lower_user == "/mcp list" {
         let servers = mcp.list_servers(workspace_path.as_deref());
         let mut md = if is_ru {
@@ -2022,10 +2403,39 @@ async fn run_agent_loop_inner(
         }
     }
 
-    // ---- 2b. Silently auto-connect saved MCP servers & any already-configured MCP mentioned in the prompt ----
+    // ---- 2b. Run UserPromptSubmit Lifecycle Hooks + Per-Project MCP Auto-Connect ----
+    let hook_res = crate::kx3_engine::run_hooks_for_event(
+        "UserPromptSubmit",
+        thread_id,
+        workspace_path.as_deref(),
+        None,
+        json!({ "prompt": trimmed_user }),
+    )
+    .await;
+    if hook_res.blocked {
+        let reason = hook_res
+            .reason
+            .unwrap_or_else(|| "Blocked by UserPromptSubmit hook.".into());
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, reason, pre_tool_calls).await;
+    }
+
+    let project_ext = thread
+        .project_id
+        .as_deref()
+        .map(|pid| db.get_project_extensions(pid));
+    let proj_auto_mcp: Vec<String> = project_ext
+        .as_ref()
+        .map(|pe| pe.auto_mcp_servers.clone())
+        .unwrap_or_default();
+
+    // Silently auto-connect saved MCP servers, project-pinned MCPs, & any already-configured MCP mentioned in the prompt
     // Never modifies mcp_config.json and never hijacks or blocks the user's prompt!
     let auto_reconnected = mcp
-        .ensure_mcp_ready_for_prompt(trimmed_user, workspace_path.as_deref())
+        .ensure_mcp_ready_for_prompt_with_project(
+            trimmed_user,
+            workspace_path.as_deref(),
+            &proj_auto_mcp,
+        )
         .await;
     if !auto_reconnected.is_empty() {
         let _ = app.emit("extensions:updated", ());
@@ -2087,10 +2497,11 @@ async fn run_agent_loop_inner(
             })
             .unwrap_or_default();
 
-        // Inject explicitly referenced `$skill-name` bodies for CLI providers as well
-        let activated_skills = extensions::build_activated_skills_prefix(
+        // Inject explicitly referenced `$skill-name` & project-scoped skills for CLI providers
+        let activated_skills = extensions::build_activated_skills_prefix_for_project(
             workspace_path.as_deref(),
             &last_user_prompt,
+            project_ext.as_ref(),
         );
         if !activated_skills.is_empty() {
             last_user_prompt = format!("{activated_skills}\n\n{last_user_prompt}");
@@ -2166,6 +2577,24 @@ async fn run_agent_loop_inner(
         return Ok(());
     }
 
+    // Dynamic 1M-aware context budget & auto-compaction when approaching 85% of active model's context window
+    let active_ctx_window = crate::settings::resolve_model_context_window(
+        &model_id,
+        &settings.chat.model_context_windows,
+    );
+    let est_history_tokens: u64 = history
+        .iter()
+        .map(|m| crate::kx3_engine::estimate_text_tokens(&m.content))
+        .sum();
+    let auto_compact_trigger = (active_ctx_window * 85) / 100;
+    let effective_history = if est_history_tokens > auto_compact_trigger && history.len() > 8 {
+        let _ = db.compact_thread_messages(thread_id, 6);
+        db.list_messages(thread_id).unwrap_or(history)
+    } else {
+        history
+    };
+    let tool_char_budget = crate::kx3_engine::tool_output_char_budget(active_ctx_window);
+
     let memories = db.list_memories().unwrap_or_default();
     let system_prompt = build_system_prompt(
         &settings,
@@ -2175,13 +2604,14 @@ async fn run_agent_loop_inner(
         &memories,
         mcp,
         &latest_user_text,
+        project_ext.as_ref(),
     );
 
     let mut api_messages = vec![json!({ "role": "system", "content": system_prompt })];
     if let Some(note) = auto_connected_note {
         api_messages.push(json!({ "role": "system", "content": note }));
     }
-    for m in &history {
+    for m in &effective_history {
         if m.id == assistant_msg_id {
             continue;
         }
@@ -2347,8 +2777,25 @@ async fn run_agent_loop_inner(
                 }
             }
 
+            if allowed {
+                let pre_hook = crate::kx3_engine::run_hooks_for_event(
+                    "PreToolUse",
+                    thread_id,
+                    workspace_path.as_deref(),
+                    Some(&tc.name),
+                    json!({ "arguments": tc.arguments }),
+                )
+                .await;
+                if pre_hook.blocked {
+                    allowed = false;
+                    deny_reason = pre_hook
+                        .reason
+                        .unwrap_or_else(|| "Blocked by PreToolUse hook.".into());
+                }
+            }
+
             let t0 = Instant::now();
-            let (output, is_err, added, removed) = if allowed {
+            let (raw_output, is_err, added, removed) = if allowed {
                 execute_tool_async(
                     app,
                     db,
@@ -2364,6 +2811,15 @@ async fn run_agent_loop_inner(
             } else {
                 (deny_reason, true, None, None)
             };
+            let output = truncate_output_budget(raw_output, tool_char_budget);
+            let _ = crate::kx3_engine::run_hooks_for_event(
+                "PostToolUse",
+                thread_id,
+                workspace_path.as_deref(),
+                Some(&tc.name),
+                json!({ "isError": is_err }),
+            )
+            .await;
 
             tc.duration_ms = Some(t0.elapsed().as_millis() as u64);
             tc.status = if is_err { "error".into() } else { "done".into() };

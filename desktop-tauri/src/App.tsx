@@ -15,6 +15,7 @@ export function App() {
   const bootstrap = useAppStore((s) => s.bootstrap);
   const handleStreamEvent = useAppStore((s) => s.handleStreamEvent);
   const refreshExtensions = useAppStore((s) => s.refreshExtensions);
+  const refreshSubagents = useAppStore((s) => s.refreshSubagents);
   const checkForUpdates = useAppStore((s) => s.checkForUpdates);
   const setUpdateProgress = useAppStore((s) => s.setUpdateProgress);
   const toasts = useAppStore((s) => s.toasts);
@@ -45,6 +46,15 @@ export function App() {
     let unlisten: (() => void) | undefined;
     let unlistenExt: (() => void) | undefined;
     let unlistenUpd: (() => void) | undefined;
+    let unlistenSub: (() => void) | undefined;
+    void tauriBridge.subagents
+      .onUpdated(() => {
+        void refreshSubagents();
+      })
+      .then((u) => {
+        unlistenSub = u;
+      })
+      .catch(() => {});
     void tauriBridge.chat
       .onStreamEvent((ev) => handleStreamEvent(ev))
       .then((u) => {
@@ -80,8 +90,9 @@ export function App() {
       unlisten?.();
       unlistenExt?.();
       unlistenUpd?.();
+      unlistenSub?.();
     };
-  }, [bootstrap, handleStreamEvent, refreshExtensions, checkForUpdates, setUpdateProgress]);
+  }, [bootstrap, handleStreamEvent, refreshExtensions, refreshSubagents, checkForUpdates, setUpdateProgress]);
 
   // Global keyboard shortcuts matching T3 Code
   useEffect(() => {

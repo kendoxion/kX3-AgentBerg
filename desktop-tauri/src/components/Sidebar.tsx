@@ -18,8 +18,11 @@ import {
   Search,
   Server,
   Settings,
+  SlidersHorizontal,
   SquarePen,
   Trash2,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { useAppStore } from "@/store/useAppStore";
 import { evaluateProfile } from "@/domain/profileProgress";
@@ -81,8 +84,12 @@ export function Sidebar() {
   const navigateForward = useAppStore((s) => s.navigateForward);
   const openSettings = useAppStore((s) => s.openSettings);
   const pickAndAddProject = useAppStore((s) => s.pickAndAddProject);
+  const appZoom = useAppStore((s) => s.appZoom);
+  const setAppZoom = useAppStore((s) => s.setAppZoom);
+  const saveSettings = useAppStore((s) => s.saveSettings);
 
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
+  const [scalePopoverOpen, setScalePopoverOpen] = useState(false);
 
   const hasEnabledProvider = useMemo(() => {
     if (!settings) return false;
@@ -580,6 +587,99 @@ export function Sidebar() {
                 <BarChart2 className="h-3.5 w-3.5" />
               </button>
             )}
+
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setScalePopoverOpen((v) => !v)}
+                title={`UI & Button Scale (${Math.round(appZoom * 100)}%)`}
+                className={`flex h-7 w-7 items-center justify-center rounded-md transition-colors ${
+                  scalePopoverOpen || Math.round(appZoom * 100) !== 100
+                    ? "bg-white/[0.08] text-primary"
+                    : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground"
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+              </button>
+
+              {scalePopoverOpen && (
+                <div className="absolute bottom-9 left-0 z-50 w-[238px] rounded-xl border border-white/[0.12] bg-popover p-3 shadow-[0_16px_48px_rgba(0,0,0,0.72)]">
+                  <div className="mb-2 flex items-center justify-between text-[11.5px]">
+                    <span className="font-semibold text-foreground">UI & Buttons Scale</span>
+                    <button
+                      type="button"
+                      onClick={() => void setAppZoom(1)}
+                      title="Reset to 100% (Ctrl+0)"
+                      className="rounded bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10.5px] font-semibold tabular-nums text-foreground hover:bg-white/[0.12]"
+                    >
+                      {Math.round(appZoom * 100)}%
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => void setAppZoom(appZoom - 0.05)}
+                      title="Scale down (Ctrl+-)"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-white/[0.04] text-muted-foreground hover:text-foreground"
+                    >
+                      <ZoomOut className="h-3 w-3" />
+                    </button>
+                    <input
+                      type="range"
+                      aria-label="Sidebar interface scale slider"
+                      min={75}
+                      max={150}
+                      step={5}
+                      value={Math.round(appZoom * 100)}
+                      onChange={(e) => void setAppZoom(Number(e.target.value) / 100)}
+                      className="kx3-range-slider flex-1"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void setAppZoom(appZoom + 0.05)}
+                      title="Scale up (Ctrl+=)"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-white/[0.08] bg-white/[0.04] text-muted-foreground hover:text-foreground"
+                    >
+                      <ZoomIn className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {settings && (
+                    <div className="mt-2.5 border-t border-white/[0.07] pt-2">
+                      <div className="mb-1.5 text-[10.5px] text-muted-foreground">Button size</div>
+                      <div className="grid grid-cols-3 gap-1 rounded-lg border border-white/[0.08] bg-black/30 p-0.5 text-[11px]">
+                        {(
+                          [
+                            { id: "compact", label: "Compact" },
+                            { id: "comfortable", label: "Standard" },
+                            { id: "large", label: "Large" },
+                          ] as const
+                        ).map((opt) => {
+                          const active = (settings.appearance.buttonDensity ?? "comfortable") === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => {
+                                const next = structuredClone(settings);
+                                next.appearance.buttonDensity = opt.id;
+                                void saveSettings(next);
+                              }}
+                              className={`rounded-md py-1 text-center transition-colors ${
+                                active
+                                  ? "bg-primary/25 font-medium text-white"
+                                  : "text-muted-foreground hover:text-foreground"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
 

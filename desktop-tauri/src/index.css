@@ -541,6 +541,57 @@ html[data-word-wrap="on"] .kx3-code-wrap {
   animation: 0.65s ease-in-out 2 settings-search-target-pulse;
 }
 
+/* Sleek range slider for Interface & Button Scale */
+.kx3-range-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.22));
+  outline: none;
+  cursor: pointer;
+}
+.kx3-range-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2px solid #ffffff;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.55);
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+.kx3-range-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.16);
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary) 30%, transparent);
+}
+.kx3-range-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary) 50%, transparent);
+}
+
+/* Real button hit-target & icon scaling across toolbar, sidebar, composer, and modals */
+html[data-button-density="large"] button:not([role="switch"]):not(.kx3-no-scale) {
+  min-height: 32px;
+  font-size: max(12.5px, 1em);
+}
+html[data-button-density="large"] header button,
+html[data-button-density="large"] [data-app-sidebar] button:not([role="switch"]),
+html[data-button-density="large"] [data-slot="composer-host"] button:not([role="switch"]) {
+  min-width: 32px;
+  min-height: 32px;
+  padding-inline: 0.65rem;
+}
+html[data-button-density="large"] button svg {
+  width: 1.15em;
+  height: 1.15em;
+}
+html[data-button-density="compact"] header button,
+html[data-button-density="compact"] [data-slot="composer-host"] button:not([role="switch"]) {
+  min-height: 24px;
+  padding-block: 0.15rem;
+}
+
 /* xterm padding */
 .xterm {
   padding: 8px 10px;
