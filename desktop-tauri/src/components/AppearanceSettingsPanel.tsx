@@ -335,6 +335,7 @@ export function AppearanceSettingsPanel({
             <div className="flex flex-wrap justify-end gap-1.5">
               {(
                 [
+                  { id: "morphling-abyss", label: "Morphling Abyss", swatch: "#0ea5e9" },
                   { id: "t3-chat", label: "Plum", swatch: "#6b2152" },
                   { id: "dark", label: "Obsidian", swatch: "#050507" },
                   { id: "grove", label: "Grove", swatch: "#1f6b4b" },
@@ -365,6 +366,46 @@ export function AppearanceSettingsPanel({
                   <span>{t.label}</span>
                 </button>
               ))}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-6 px-4 py-3.5">
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium text-foreground">Sidebar header backdrop</div>
+              <div className="mt-0.5 text-[12px] text-muted-foreground">
+                Display Morphling Ocean art, classic Nightly Galaxy starfield, or pure dark header.
+              </div>
+            </div>
+            <div className="inline-flex rounded-lg border border-white/[0.1] bg-[#111827] p-0.5 text-[12px]">
+              {(
+                [
+                  { id: "morphling", label: "Morphling" },
+                  { id: "nightly", label: "Nightly Galaxy" },
+                  { id: "off", label: "Off" },
+                ] as const
+              ).map((opt) => {
+                const cur = ap.sidebarBackdrop ?? "morphling";
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() =>
+                      patch((s) => {
+                        s.appearance.sidebarBackdrop = opt.id;
+                        s.appearance.showNightlyGlow = opt.id !== "off";
+                        return s;
+                      })
+                    }
+                    className={`rounded-md px-2.5 py-1 transition-colors ${
+                      cur === opt.id
+                        ? "bg-primary/25 font-medium text-white"
+                        : "text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
             </div>
           </div>
         </div>

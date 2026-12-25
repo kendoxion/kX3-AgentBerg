@@ -61,7 +61,16 @@ export type SettingsSectionId =
   | "about"
   | "archive";
 
-export type RightPanelTab = "files" | "diff" | "terminal" | "preview" | "github" | "subagents" | null;
+export type RightPanelTab =
+  | "files"
+  | "diff"
+  | "terminal"
+  | "preview"
+  | "github"
+  | "subagents"
+  | "artifacts"
+  | "tasks"
+  | null;
 
 export interface HeaderEntry {
   name: string;
@@ -198,7 +207,7 @@ export interface AppSettings {
     timeFormat: "relative" | "24h" | "12h";
   };
   appearance: {
-    themeId: "dark" | "light" | "t3-chat" | "grove" | "ocean" | "ember" | "iris";
+    themeId: "morphling-abyss" | "dark" | "light" | "t3-chat" | "grove" | "ocean" | "ember" | "iris";
     appearanceMode: "dark" | "light" | "system";
     interfaceFont: string;
     promptFont?: string;
@@ -223,6 +232,7 @@ export interface AppSettings {
     buttonDensity?: "compact" | "comfortable" | "large";
     fontSmoothing: boolean;
     showNightlyGlow: boolean;
+    sidebarBackdrop?: "morphling" | "nightly" | "off";
     landing3dPreset?: string;
   };
   chat: {
@@ -284,6 +294,9 @@ export interface AppSettings {
   devices: {
     deviceName: string;
     allowMobileConnect: boolean;
+    remoteBindMode?: "off" | "localhost" | "lan";
+    remotePort?: number;
+    remoteRelayUrl?: string;
     trustedDevices: Array<{ id: string; name: string; trustedSince: number }>;
   };
   sourceControl: {
@@ -740,4 +753,111 @@ export interface GatewayHealthReport {
   url: string;
   version: string | null;
   message: string;
+}
+
+export interface StepItem {
+  title: string;
+  status: "pending" | "in_progress" | "done" | "skipped" | "failed" | string;
+}
+
+export interface ArtifactSummary {
+  id: string;
+  threadId: string;
+  name: string;
+  path: string;
+  summary: string;
+  userFacing: boolean;
+  requestFeedback: boolean;
+  approved: boolean;
+  updatedAt: number;
+  sizeBytes: number;
+}
+
+export interface ArtifactDetail {
+  summary: ArtifactSummary;
+  content: string;
+}
+
+export interface AskUserQuestion {
+  question: string;
+  options: string[];
+  isMultiSelect?: boolean;
+}
+
+export interface AskUserPrompt {
+  requestId: string;
+  threadId: string;
+  questions: AskUserQuestion[];
+  createdAt: number;
+}
+
+export interface AskUserAnswer {
+  answers: string[][];
+  customNote?: string | null;
+}
+
+export interface BackgroundTaskInfo {
+  id: string;
+  threadId: string | null;
+  label: string;
+  command: string;
+  cwd: string;
+  status: "running" | "finished" | "killed" | "error" | string;
+  exitCode: number | null;
+  startedAt: number;
+  finishedAt: number | null;
+  recentOutput: string;
+}
+
+export interface ActiveScheduleTimer {
+  id: string;
+  threadId: string | null;
+  prompt: string;
+  durationSeconds: number | null;
+  cronExpression: string | null;
+  createdAt: number;
+  firesAt: number | null;
+  fired: boolean;
+}
+
+export interface SubagentDefinition {
+  name: string;
+  description: string;
+  systemPrompt: string;
+  enableWriteTools: boolean;
+  enableMcpTools: boolean;
+}
+
+export interface AgentBusMessage {
+  id: string;
+  threadId: string;
+  sender: string;
+  recipient: string;
+  message: string;
+  createdAt: number;
+}
+
+export interface RemoteDeviceInfo {
+  id: string;
+  name: string;
+  platform: string;
+  createdAt: number;
+  lastSeenAt: number;
+  revoked: boolean;
+}
+
+export interface RemoteHostStatus {
+  running: boolean;
+  bindMode: "off" | "localhost" | "lan" | string;
+  port: number;
+  hostName: string;
+  hostFingerprint: string;
+  lanAddresses: string[];
+  relayUrl: string | null;
+  pairingPin: string;
+  pairingUri: string;
+  pairingExpiresAt: number;
+  qrSvg: string;
+  connectedClients: number;
+  pairedDevices: RemoteDeviceInfo[];
 }

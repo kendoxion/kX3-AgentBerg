@@ -2,9 +2,16 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type {
+  ActiveScheduleTimer,
+  AgentBusMessage,
   AntigravityImportReport,
   AppSettings,
+  ArtifactDetail,
+  ArtifactSummary,
+  AskUserAnswer,
+  AskUserPrompt,
   AttachmentItem,
+  BackgroundTaskInfo,
   ChatStreamEvent,
   CliInstallResult,
   CliProviderStatus,
@@ -32,12 +39,15 @@ import type {
   PtyDataEvent,
   PtyExitEvent,
   ReasoningEffort,
+  RemoteHostStatus,
   ScheduledTask,
   SecretEntry,
   SkillDetail,
   SkillItem,
   SnapshotEntry,
   SshHostProfile,
+  StepItem,
+  SubagentDefinition,
   SubagentRunEntity,
   SystemDiagnostics,
   ThreadEntity,
@@ -426,5 +436,86 @@ export const tauriBridge = {
   },
   gateway: {
     checkHealth: () => invoke<GatewayHealthReport>("gateway_check_health"),
+  },
+
+  // KX3 v21 Antigravity Engine (Artifacts + Proceed, Live Steps/Focus, AskUser, Background Tasks, Schedules, Swarm)
+  antigravity: {
+    listArtifacts: (threadId: string) =>
+      invoke<ArtifactSummary[]>("antigravity_list_artifacts", { threadId }),
+    readArtifact: (threadId: string, name: string) =>
+      invoke<ArtifactDetail>("antigravity_read_artifact", { threadId, name }),
+    writeArtifact: (input: {
+      threadId: string;
+      name: string;
+      content: string;
+      summary: string;
+      userFacing?: boolean;
+      requestFeedback?: boolean;
+    }) => invoke<ArtifactSummary>("antigravity_write_artifact", input),
+    approveArtifact: (threadId: string, name: string) =>
+      invoke<ArtifactSummary>("antigravity_approve_artifact", { threadId, name }),
+    getSteps: (threadId: string) => invoke<StepItem[]>("antigravity_get_steps", { threadId }),
+    getFocus: (threadId: string) => invoke<string | null>("antigravity_get_focus", { threadId }),
+    listPendingQuestions: (threadId?: string | null) =>
+      invoke<AskUserPrompt[]>("antigravity_list_pending_questions", { threadId: threadId ?? null }),
+    answerQuestion: (requestId: string, answer: AskUserAnswer) =>
+      invoke<boolean>("antigravity_answer_question", { requestId, answer }),
+    listTasks: () => invoke<BackgroundTaskInfo[]>("antigravity_list_tasks"),
+    spawnTask: (input: { threadId?: string | null; label: string; command: string; cwd: string }) =>
+      invoke<BackgroundTaskInfo>("antigravity_spawn_task", {
+        threadId: input.threadId ?? null,
+        label: input.label,
+        command: input.command,
+        cwd: input.cwd,
+      }),
+    sendTaskInput: (taskId: string, input: string) =>
+      invoke<void>("antigravity_task_send_input", { taskId, input }),
+    killTask: (taskId: string) => invoke<BackgroundTaskInfo>("antigravity_kill_task", { taskId }),
+    listSchedules: () => invoke<ActiveScheduleTimer[]>("antigravity_list_schedules"),
+    createSchedule: (input: {
+      threadId?: string | null;
+      prompt: string;
+      durationSeconds?: number | null;
+      cronExpression?: string | null;
+    }) =>
+      invoke<ActiveScheduleTimer>("antigravity_create_schedule", {
+        threadId: input.threadId ?? null,
+        prompt: input.prompt,
+        durationSeconds: input.durationSeconds ?? null,
+        cronExpression: input.cronExpression ?? null,
+      }),
+    listSubagentDefs: () => invoke<SubagentDefinition[]>("antigravity_list_subagent_defs"),
+    listAgentMessages: (threadId?: string | null) =>
+      invoke<AgentBusMessage[]>("antigravity_list_agent_messages", { threadId: threadId ?? null }),
+
+    onArtifact: (handler: (art: ArtifactSummary) => void): Promise<UnlistenFn> =>
+      listen<ArtifactSummary>("antigravity:artifact", (e) => handler(e.payload)),
+    onSteps: (handler: (ev: { threadId: string; steps: StepItem[] }) => void): Promise<UnlistenFn> =>
+      listen<{ threadId: string; steps: StepItem[] }>("antigravity:steps", (e) => handler(e.payload)),
+    onFocus: (handler: (ev: { threadId: string; focus: string }) => void): Promise<UnlistenFn> =>
+      listen<{ threadId: string; focus: string }>("antigravity:focus", (e) => handler(e.payload)),
+    onAskUser: (handler: (prompt: AskUserPrompt) => void): Promise<UnlistenFn> =>
+      listen<AskUserPrompt>("antigravity:ask_user", (e) => handler(e.payload)),
+    onAskUserResolved: (handler: (ev: { requestId: string; threadId: string }) => void): Promise<UnlistenFn> =>
+      listen<{ requestId: string; threadId: string }>("antigravity:ask_user_resolved", (e) => handler(e.payload)),
+    onTask: (handler: (task: BackgroundTaskInfo) => void): Promise<UnlistenFn> =>
+      listen<BackgroundTaskInfo>("antigravity:task", (e) => handler(e.payload)),
+    onScheduleFired: (handler: (s: ActiveScheduleTimer) => void): Promise<UnlistenFn> =>
+      listen<ActiveScheduleTimer>("antigravity:schedule_fired", (e) => handler(e.payload)),
+    onBrowserOpen: (handler: (ev: { url: string }) => void): Promise<UnlistenFn> =>
+      listen<{ url: string }>("antigravity:browser_open", (e) => handler(e.payload)),
+  },
+
+  // KX3 v21 Rust Mobile Remote Server + Pairing
+  remote: {
+    status: () => invoke<RemoteHostStatus>("remote_status"),
+    start: (bindMode: string, port: number) =>
+      invoke<RemoteHostStatus>("remote_start", { bindMode, port }),
+    stop: () => invoke<RemoteHostStatus>("remote_stop"),
+    rotatePin: () => invoke<RemoteHostStatus>("remote_rotate_pin"),
+    revokeDevice: (deviceId: string) =>
+      invoke<RemoteHostStatus>("remote_revoke_device", { deviceId }),
+    deleteDevice: (deviceId: string) =>
+      invoke<RemoteHostStatus>("remote_delete_device", { deviceId }),
   },
 };

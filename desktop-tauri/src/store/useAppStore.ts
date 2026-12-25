@@ -4,7 +4,11 @@ import { playCompletionSound, playInputNeededSound } from "@/utils/sounds";
 import type {
   AppSettings,
   ApprovalRequestEvent,
+  ArtifactSummary,
+  AskUserAnswer,
+  AskUserPrompt,
   AttachmentItem,
+  BackgroundTaskInfo,
   ChatStreamEvent,
   CliProviderStatus,
   ExtensionsStateFile,
@@ -21,12 +25,14 @@ import type {
   ProjectEntity,
   ProjectExtensionsConfig,
   ReasoningEffort,
+  RemoteHostStatus,
   RightPanelTab,
   ScheduledTask,
   SettingsSectionId,
   SkillItem,
   SnapshotEntry,
   SshHostProfile,
+  StepItem,
   SubagentRunEntity,
   SystemDiagnostics,
   ThreadEntity,
@@ -72,6 +78,12 @@ interface AppState {
   subagentRuns: SubagentRunEntity[];
   hooks: HookRule[];
   sshProfiles: SshHostProfile[];
+  artifactsByThread: Record<string, ArtifactSummary[]>;
+  stepsByThread: Record<string, StepItem[]>;
+  focusByThread: Record<string, string | null>;
+  pendingQuestions: AskUserPrompt[];
+  backgroundTasks: BackgroundTaskInfo[];
+  remoteStatus: RemoteHostStatus | null;
   updateInfo: UpdateCheckResult | null;
   updateChecking: boolean;
   updateDownloading: boolean;
@@ -173,6 +185,21 @@ interface AppState {
   compactActiveThread: () => Promise<void>;
   refreshSubagents: () => Promise<void>;
   refreshHooksAndSsh: () => Promise<void>;
+  refreshAntigravityThread: (threadId: string) => Promise<void>;
+  refreshBackgroundTasks: () => Promise<void>;
+  upsertArtifactEvent: (art: ArtifactSummary) => void;
+  setStepsForThread: (threadId: string, steps: StepItem[]) => void;
+  setFocusForThread: (threadId: string, focus: string | null) => void;
+  pushAskUserPrompt: (prompt: AskUserPrompt) => void;
+  removeAskUserPrompt: (requestId: string) => void;
+  answerAskUser: (requestId: string, answer: AskUserAnswer) => Promise<void>;
+  approveArtifact: (threadId: string, name: string) => Promise<void>;
+  upsertBackgroundTaskEvent: (task: BackgroundTaskInfo) => void;
+  refreshRemoteStatus: () => Promise<void>;
+  startRemote: (bindMode: string, port: number) => Promise<void>;
+  stopRemote: () => Promise<void>;
+  rotateRemotePin: () => Promise<void>;
+  revokeRemoteDevice: (deviceId: string) => Promise<void>;
   checkForUpdates: (silent?: boolean) => Promise<void>;
   downloadUpdate: () => Promise<void>;
   restartToUpdate: () => Promise<void>;
@@ -276,6 +303,12 @@ export const useAppStore = create<AppState>((set, get) => ({
   subagentRuns: [],
   hooks: [],
   sshProfiles: [],
+  artifactsByThread: {},
+  stepsByThread: {},
+  focusByThread: {},
+  pendingQuestions: [],
+  backgroundTasks: [],
+  remoteStatus: null,
   updateInfo: null,
   updateChecking: false,
   updateDownloading: false,
@@ -434,6 +467,9 @@ export const useAppStore = create<AppState>((set, get) => ({
       void get().refreshExtras();
       void get().refreshSubagents();
       void get().refreshHooksAndSsh();
+      void get().refreshAntigravityThread(firstThread.id);
+      void get().refreshBackgroundTasks();
+      void get().refreshRemoteStatus();
       void get()
         .refreshExtensions()
         .then(() => {
@@ -568,6 +604,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       };
     });
     void get().refreshGit();
+    void get().refreshAntigravityThread(threadId);
   },
 
   createNewThread: async (projectId) => {
@@ -996,6 +1033,135 @@ export const useAppStore = create<AppState>((set, get) => ({
       set({ hooks, sshProfiles });
     } catch {
       // ignore
+    }
+  },
+
+  refreshAntigravityThread: async (threadId) => {
+    try {
+      const [artifacts, steps, focus, pending] = await Promise.all([
+        tauriBridge.antigravity.listArtifacts(threadId),
+        tauriBridge.antigravity.getSteps(threadId),
+        tauriBridge.antigravity.getFocus(threadId),
+        tauriBridge.antigravity.listPendingQuestions(null),
+      ]);
+      set((s) => ({
+        artifactsByThread: { ...s.artifactsByThread, [threadId]: artifacts },
+        stepsByThread: { ...s.stepsByThread, [threadId]: steps },
+        focusByThread: { ...s.focusByThread, [threadId]: focus },
+        pendingQuestions: pending,
+      }));
+    } catch {
+      // ignore
+    }
+  },
+
+  refreshBackgroundTasks: async () => {
+    try {
+      const tasks = await tauriBridge.antigravity.listTasks();
+      set({ backgroundTasks: tasks });
+    } catch {
+      // ignore
+    }
+  },
+
+  upsertArtifactEvent: (art) =>
+    set((s) => {
+      const cur = s.artifactsByThread[art.threadId] ?? [];
+      const next = [art, ...cur.filter((a) => a.name !== art.name)];
+      return {
+        artifactsByThread: { ...s.artifactsByThread, [art.threadId]: next },
+      };
+    }),
+
+  setStepsForThread: (threadId, steps) =>
+    set((s) => ({ stepsByThread: { ...s.stepsByThread, [threadId]: steps } })),
+
+  setFocusForThread: (threadId, focus) =>
+    set((s) => ({ focusByThread: { ...s.focusByThread, [threadId]: focus } })),
+
+  pushAskUserPrompt: (prompt) =>
+    set((s) => ({
+      pendingQuestions: [
+        ...s.pendingQuestions.filter((q) => q.requestId !== prompt.requestId),
+        prompt,
+      ],
+    })),
+
+  removeAskUserPrompt: (requestId) =>
+    set((s) => ({
+      pendingQuestions: s.pendingQuestions.filter((q) => q.requestId !== requestId),
+    })),
+
+  answerAskUser: async (requestId, answer) => {
+    try {
+      await tauriBridge.antigravity.answerQuestion(requestId, answer);
+      get().removeAskUserPrompt(requestId);
+    } catch (err) {
+      get().pushToast("Answer failed", String(err), "error");
+    }
+  },
+
+  approveArtifact: async (threadId, name) => {
+    try {
+      const updated = await tauriBridge.antigravity.approveArtifact(threadId, name);
+      get().upsertArtifactEvent(updated);
+      get().pushToast("Plan approved", `${name} marked Proceed`, "success");
+    } catch (err) {
+      get().pushToast("Approve failed", String(err), "error");
+    }
+  },
+
+  upsertBackgroundTaskEvent: (task) =>
+    set((s) => ({
+      backgroundTasks: [task, ...s.backgroundTasks.filter((t) => t.id !== task.id)],
+    })),
+
+  refreshRemoteStatus: async () => {
+    try {
+      const st = await tauriBridge.remote.status();
+      set({ remoteStatus: st });
+    } catch {
+      // ignore
+    }
+  },
+
+  startRemote: async (bindMode, port) => {
+    try {
+      const st = await tauriBridge.remote.start(bindMode, port);
+      set({ remoteStatus: st });
+      get().pushToast("Mobile Remote started", `Listening on :${st.port} (${st.bindMode})`, "success");
+    } catch (err) {
+      get().pushToast("Remote start failed", String(err), "error");
+    }
+  },
+
+  stopRemote: async () => {
+    try {
+      const st = await tauriBridge.remote.stop();
+      set({ remoteStatus: st });
+      get().pushToast("Mobile Remote stopped", "No longer accepting remote connections", "info");
+    } catch (err) {
+      get().pushToast("Remote stop failed", String(err), "error");
+    }
+  },
+
+  rotateRemotePin: async () => {
+    try {
+      const st = await tauriBridge.remote.rotatePin();
+      set({ remoteStatus: st });
+      get().pushToast("Pairing PIN rotated", `New PIN: ${st.pairingPin}`, "success");
+    } catch (err) {
+      get().pushToast("Rotate PIN failed", String(err), "error");
+    }
+  },
+
+  revokeRemoteDevice: async (deviceId) => {
+    try {
+      const st = await tauriBridge.remote.revokeDevice(deviceId);
+      set({ remoteStatus: st });
+      get().pushToast("Device revoked", "Token invalidated immediately (HTTP 401)", "success");
+    } catch (err) {
+      get().pushToast("Revoke failed", String(err), "error");
     }
   },
 

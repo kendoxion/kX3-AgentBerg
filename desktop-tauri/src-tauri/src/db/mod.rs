@@ -374,6 +374,16 @@ impl Database {
                 created_at INTEGER NOT NULL,
                 finished_at INTEGER
             );
+
+            CREATE TABLE IF NOT EXISTS remote_devices (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                platform TEXT NOT NULL DEFAULT 'mobile',
+                token_hash TEXT NOT NULL UNIQUE,
+                created_at INTEGER NOT NULL,
+                last_seen_at INTEGER NOT NULL,
+                revoked INTEGER NOT NULL DEFAULT 0
+            );
             "#,
         )?;
         // Idempotent migration: persist Claude/Codex CLI native session IDs for multi-turn --resume
@@ -1636,6 +1646,84 @@ impl Database {
             params![summary_id, thread_id, summary, first_ts],
         )?;
         Ok((older.len(), keep + 1))
+    }
+
+    // ---- Mobile Remote Paired Devices (SHA-256 token hashes only) ----
+    pub fn insert_remote_device(
+        &self,
+        id: &str,
+        name: &str,
+        platform: &str,
+        token_hash: &str,
+    ) -> AppResult<kx3_remote_protocol::RemoteDeviceInfo> {
+        let now = now_ms();
+        self.conn.lock().execute(
+            "INSERT INTO remote_devices (id, name, platform, token_hash, created_at, last_seen_at, revoked)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?5, 0)",
+            params![id, name, platform, token_hash, now],
+        )?;
+        Ok(kx3_remote_protocol::RemoteDeviceInfo {
+            id: id.to_string(),
+            name: name.to_string(),
+            platform: platform.to_string(),
+            created_at: now,
+            last_seen_at: now,
+            revoked: false,
+        })
+    }
+
+    pub fn list_remote_devices(&self) -> AppResult<Vec<kx3_remote_protocol::RemoteDeviceInfo>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, name, platform, created_at, last_seen_at, revoked
+             FROM remote_devices ORDER BY revoked ASC, last_seen_at DESC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(kx3_remote_protocol::RemoteDeviceInfo {
+                    id: r.get(0)?,
+                    name: r.get(1)?,
+                    platform: r.get(2)?,
+                    created_at: r.get(3)?,
+                    last_seen_at: r.get(4)?,
+                    revoked: r.get::<_, i64>(5)? != 0,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn verify_remote_token_hash(&self, token_hash: &str) -> AppResult<Option<String>> {
+        let conn = self.conn.lock();
+        let device_id: Option<String> = conn
+            .query_row(
+                "SELECT id FROM remote_devices WHERE token_hash = ?1 AND revoked = 0",
+                params![token_hash],
+                |r| r.get(0),
+            )
+            .optional()?;
+        if let Some(ref id) = device_id {
+            let _ = conn.execute(
+                "UPDATE remote_devices SET last_seen_at = ?1 WHERE id = ?2",
+                params![now_ms(), id],
+            );
+        }
+        Ok(device_id)
+    }
+
+    pub fn revoke_remote_device(&self, id: &str) -> AppResult<bool> {
+        let changed = self.conn.lock().execute(
+            "UPDATE remote_devices SET revoked = 1 WHERE id = ?1",
+            params![id],
+        )?;
+        Ok(changed > 0)
+    }
+
+    pub fn delete_remote_device(&self, id: &str) -> AppResult<()> {
+        self.conn
+            .lock()
+            .execute("DELETE FROM remote_devices WHERE id = ?1", params![id])?;
+        Ok(())
     }
 }
 

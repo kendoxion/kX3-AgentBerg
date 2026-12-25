@@ -16,6 +16,13 @@ export function App() {
   const handleStreamEvent = useAppStore((s) => s.handleStreamEvent);
   const refreshExtensions = useAppStore((s) => s.refreshExtensions);
   const refreshSubagents = useAppStore((s) => s.refreshSubagents);
+  const upsertArtifactEvent = useAppStore((s) => s.upsertArtifactEvent);
+  const setStepsForThread = useAppStore((s) => s.setStepsForThread);
+  const setFocusForThread = useAppStore((s) => s.setFocusForThread);
+  const pushAskUserPrompt = useAppStore((s) => s.pushAskUserPrompt);
+  const removeAskUserPrompt = useAppStore((s) => s.removeAskUserPrompt);
+  const upsertBackgroundTaskEvent = useAppStore((s) => s.upsertBackgroundTaskEvent);
+  const openInAppBrowser = useAppStore((s) => s.openInAppBrowser);
   const checkForUpdates = useAppStore((s) => s.checkForUpdates);
   const setUpdateProgress = useAppStore((s) => s.setUpdateProgress);
   const toasts = useAppStore((s) => s.toasts);
@@ -47,6 +54,7 @@ export function App() {
     let unlistenExt: (() => void) | undefined;
     let unlistenUpd: (() => void) | undefined;
     let unlistenSub: (() => void) | undefined;
+    const agUnsubs: Array<() => void> = [];
     void tauriBridge.subagents
       .onUpdated(() => {
         void refreshSubagents();
@@ -54,6 +62,38 @@ export function App() {
       .then((u) => {
         unlistenSub = u;
       })
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onArtifact((art) => upsertArtifactEvent(art))
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onSteps((ev) => setStepsForThread(ev.threadId, ev.steps))
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onFocus((ev) => setFocusForThread(ev.threadId, ev.focus))
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onAskUser((prompt) => pushAskUserPrompt(prompt))
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onAskUserResolved((ev) => removeAskUserPrompt(ev.requestId))
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onTask((task) => upsertBackgroundTaskEvent(task))
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onScheduleFired((s) => pushToast("Scheduled timer fired", s.prompt, "info"))
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
+    void tauriBridge.antigravity
+      .onBrowserOpen((ev) => openInAppBrowser(ev.url))
+      .then((u) => agUnsubs.push(u))
       .catch(() => {});
     void tauriBridge.chat
       .onStreamEvent((ev) => handleStreamEvent(ev))
@@ -91,8 +131,24 @@ export function App() {
       unlistenExt?.();
       unlistenUpd?.();
       unlistenSub?.();
+      agUnsubs.forEach((fn) => fn());
     };
-  }, [bootstrap, handleStreamEvent, refreshExtensions, refreshSubagents, checkForUpdates, setUpdateProgress]);
+  }, [
+    bootstrap,
+    handleStreamEvent,
+    refreshExtensions,
+    refreshSubagents,
+    upsertArtifactEvent,
+    setStepsForThread,
+    setFocusForThread,
+    pushAskUserPrompt,
+    removeAskUserPrompt,
+    upsertBackgroundTaskEvent,
+    openInAppBrowser,
+    pushToast,
+    checkForUpdates,
+    setUpdateProgress,
+  ]);
 
   // Global keyboard shortcuts matching T3 Code
   useEffect(() => {

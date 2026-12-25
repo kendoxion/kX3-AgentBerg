@@ -1,4 +1,5 @@
 use crate::error::{AppError, AppResult};
+use kx3_remote_protocol::RemoteEvent;
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, CommandBuilder, MasterPty, PtySize};
 use serde::Serialize;
@@ -6,6 +7,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::sync::Arc;
 use tauri::{AppHandle, Emitter};
+use tokio::sync::broadcast;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize)]
@@ -39,11 +41,16 @@ struct PtySession {
 #[derive(Default)]
 pub struct PtyManager {
     sessions: Arc<Mutex<HashMap<String, PtySession>>>,
+    remote_tx: Arc<Mutex<Option<broadcast::Sender<RemoteEvent>>>>,
 }
 
 impl PtyManager {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn set_remote_sender(&self, tx: broadcast::Sender<RemoteEvent>) {
+        *self.remote_tx.lock() = Some(tx);
     }
 
     fn resolve_shell(requested: Option<&str>) -> (String, Vec<String>) {
@@ -134,6 +141,7 @@ impl PtyManager {
         let session_id = Uuid::new_v4().to_string();
         let sid_clone = session_id.clone();
         let sessions_ref = Arc::clone(&self.sessions);
+        let remote_ref = Arc::clone(&self.remote_tx);
 
         self.sessions.lock().insert(
             session_id.clone(),
@@ -151,6 +159,12 @@ impl PtyManager {
                     Ok(0) => break,
                     Ok(n) => {
                         let text = String::from_utf8_lossy(&buf[..n]).to_string();
+                        if let Some(tx) = remote_ref.lock().as_ref() {
+                            let _ = tx.send(RemoteEvent::PtyOutput {
+                                session_id: sid_clone.clone(),
+                                data: text.clone(),
+                            });
+                        }
                         let _ = app.emit(
                             "pty:data",
                             PtyDataEvent {
@@ -167,6 +181,12 @@ impl PtyManager {
                 .get_mut(&sid_clone)
                 .and_then(|s| s.child.try_wait().ok().flatten())
                 .map(|st| st.exit_code());
+            if let Some(tx) = remote_ref.lock().as_ref() {
+                let _ = tx.send(RemoteEvent::PtyExit {
+                    session_id: sid_clone.clone(),
+                    exit_code: exit_code.map(|c| c as i32).unwrap_or(0),
+                });
+            }
             let _ = app.emit(
                 "pty:exit",
                 PtyExitEvent {

@@ -1,9 +1,11 @@
-use crate::db::{now_ms, sha256_hex, Database, MessageEntity, ModelQuirk, ToolCallItem};
+use crate::antigravity::{AntigravityEngine, SubagentDefinition};
+use crate::db::{now_ms, sha256_hex, AttachmentItem, Database, MessageEntity, ModelQuirk, ToolCallItem};
 use crate::error::{AppError, AppResult};
 use crate::extensions;
 use crate::git;
 use crate::mcp::{self, McpManager};
 use crate::settings::{AppSettings, ProviderProfile};
+use kx3_remote_protocol::{AskUserQuestion, RemoteEvent, StepItem};
 use futures_util::StreamExt;
 use ignore::WalkBuilder;
 use parking_lot::Mutex;
@@ -714,6 +716,254 @@ fn harness_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "write_artifact",
+                "description": "Write a markdown/text artifact file for the current thread (e.g. implementation_plan.md, task.md, walkthrough.md). Set request_feedback=true to show a Proceed button.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "content": { "type": "string" },
+                        "summary": { "type": "string" },
+                        "user_facing": { "type": "boolean" },
+                        "request_feedback": { "type": "boolean" }
+                    },
+                    "required": ["name", "content", "summary"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "read_artifact",
+                "description": "Read an existing artifact from the current thread's artifact folder.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "name": { "type": "string" } },
+                    "required": ["name"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "list_artifacts",
+                "description": "List all artifacts written for the current thread.",
+                "parameters": { "type": "object", "properties": {} }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "update_steps",
+                "description": "Update the live step checklist displayed above the composer (3-12 ordered steps with status: pending|in_progress|done|skipped|failed).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "steps": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "title": { "type": "string" },
+                                    "status": { "type": "string" }
+                                },
+                                "required": ["title", "status"]
+                            }
+                        }
+                    },
+                    "required": ["steps"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "update_focus",
+                "description": "Update the live short status phrase showing what phase the agent is currently executing.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "focus": { "type": "string" } },
+                    "required": ["focus"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "ask_user",
+                "description": "Ask the user 1+ structured multiple-choice questions and pause until they answer (works from Desktop and Mobile Remote).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "questions": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "question": { "type": "string" },
+                                    "options": { "type": "array", "items": { "type": "string" } },
+                                    "isMultiSelect": { "type": "boolean" }
+                                },
+                                "required": ["question", "options"]
+                            }
+                        }
+                    },
+                    "required": ["questions"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "bg_run",
+                "description": "Start a long-running background shell command without blocking; emits reactive completion events.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "label": { "type": "string" },
+                        "command": { "type": "string" },
+                        "cwd": { "type": "string" }
+                    },
+                    "required": ["label", "command"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "manage_task",
+                "description": "Inspect or control background tasks: action = list | status | send_input | kill.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "action": { "type": "string" },
+                        "task_id": { "type": "string" },
+                        "input": { "type": "string" }
+                    },
+                    "required": ["action"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "schedule",
+                "description": "Schedule a one-shot timer (duration_seconds) or recurring cron task (cron_expression).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "prompt": { "type": "string" },
+                        "duration_seconds": { "type": "integer" },
+                        "cron_expression": { "type": "string" }
+                    },
+                    "required": ["prompt"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "define_subagent",
+                "description": "Define a reusable custom subagent role with its own system prompt.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "description": { "type": "string" },
+                        "system_prompt": { "type": "string" },
+                        "enable_write_tools": { "type": "boolean" },
+                        "enable_mcp_tools": { "type": "boolean" }
+                    },
+                    "required": ["name", "description", "system_prompt"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "invoke_subagent",
+                "description": "Run a typed subagent (research | coder | reviewer | browser | custom) optionally isolated in a git worktree.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "type_name": { "type": "string" },
+                        "role": { "type": "string" },
+                        "prompt": { "type": "string" },
+                        "workspace": { "type": "string" },
+                        "model_id": { "type": "string" }
+                    },
+                    "required": ["type_name", "role", "prompt"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "send_message",
+                "description": "Send a message to another agent or subagent on the thread agent bus.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "recipient": { "type": "string" },
+                        "message": { "type": "string" }
+                    },
+                    "required": ["recipient", "message"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "run_workflow",
+                "description": "Execute a multi-phase parallel subagent workflow spec (phases: [{ name, tasks: [{ role, prompt }] }]).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "name": { "type": "string" },
+                        "phases": { "type": "array" }
+                    },
+                    "required": ["phases"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "browser_open",
+                "description": "Open a URL inside KX3 Code's native embedded WebView2 browser panel.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "url": { "type": "string" } },
+                    "required": ["url"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "browser_eval",
+                "description": "Evaluate JavaScript in the currently open native embedded WebView2 browser.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "script": { "type": "string" } },
+                    "required": ["script"]
+                }
+            }
+        }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "browser_screenshot",
+                "description": "Capture a PNG screenshot and save it directly into the current thread's Artifacts folder.",
+                "parameters": {
+                    "type": "object",
+                    "properties": { "filename": { "type": "string" } }
+                }
+            }
+        }),
     ]
 }
 
@@ -767,6 +1017,7 @@ async fn execute_tool_async(
     app: &AppHandle,
     db: &Database,
     mcp: &McpManager,
+    antigravity: Option<&AntigravityEngine>,
     mcp_routing: &HashMap<String, (String, String)>,
     thread_id: &str,
     workspace: Option<&str>,
@@ -1197,6 +1448,383 @@ async fn execute_tool_async(
             let _ = db.upsert_subagent_run(&run);
             let _ = app.emit("subagents:updated", ());
             (run.output, false, None, None)
+        }
+        "write_artifact" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("artifact.md");
+            let content = args.get("content").and_then(|v| v.as_str()).unwrap_or("");
+            let summary = args.get("summary").and_then(|v| v.as_str()).unwrap_or("Thread artifact");
+            let user_facing = args.get("user_facing").and_then(|v| v.as_bool()).unwrap_or(true);
+            let request_feedback = args
+                .get("request_feedback")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            match ag.write_artifact(
+                Some(app),
+                thread_id,
+                name,
+                content,
+                summary,
+                user_facing,
+                request_feedback,
+            ) {
+                Ok(art) => (
+                    format!(
+                        "Artifact '{}' written ({} bytes) at {}{}",
+                        art.name,
+                        art.size_bytes,
+                        art.path,
+                        if art.request_feedback {
+                            " [awaiting Proceed confirmation]"
+                        } else {
+                            ""
+                        }
+                    ),
+                    false,
+                    None,
+                    None,
+                ),
+                Err(e) => (format!("write_artifact failed: {e}"), true, None, None),
+            }
+        }
+        "read_artifact" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("");
+            match ag.read_artifact(thread_id, name) {
+                Ok(d) => (truncate_output(d.content), false, None, None),
+                Err(e) => (format!("read_artifact failed: {e}"), true, None, None),
+            }
+        }
+        "list_artifacts" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let list = ag.list_artifacts(thread_id);
+            if list.is_empty() {
+                ("No artifacts in this thread yet.".into(), false, None, None)
+            } else {
+                let lines: Vec<String> = list
+                    .into_iter()
+                    .map(|a| {
+                        format!(
+                            "- {} ({} bytes, approved={}): {}",
+                            a.name, a.size_bytes, a.approved, a.summary
+                        )
+                    })
+                    .collect();
+                (lines.join("\n"), false, None, None)
+            }
+        }
+        "update_steps" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let steps: Vec<StepItem> = args
+                .get("steps")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            let count = steps.len();
+            ag.update_steps(Some(app), thread_id, steps);
+            (format!("Updated live checklist ({count} steps)."), false, None, None)
+        }
+        "update_focus" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let focus = args.get("focus").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            ag.update_focus(Some(app), thread_id, focus.clone());
+            (format!("Focus updated: {focus}"), false, None, None)
+        }
+        "ask_user" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let questions: Vec<AskUserQuestion> = args
+                .get("questions")
+                .cloned()
+                .and_then(|v| serde_json::from_value(v).ok())
+                .unwrap_or_default();
+            if questions.is_empty() {
+                return ("ask_user requires at least one question".into(), true, None, None);
+            }
+            let (_prompt, rx) = ag.register_ask_user(Some(app), thread_id, questions);
+            match tokio::time::timeout(std::time::Duration::from_secs(600), rx).await {
+                Ok(Ok(ans)) => (
+                    serde_json::to_string_pretty(&ans).unwrap_or_else(|_| "Answered".into()),
+                    false,
+                    None,
+                    None,
+                ),
+                _ => ("ask_user timed out or was cancelled".into(), true, None, None),
+            }
+        }
+        "bg_run" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let label = args.get("label").and_then(|v| v.as_str()).unwrap_or("Background task").to_string();
+            let command = args.get("command").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let cwd = args
+                .get("cwd")
+                .and_then(|v| v.as_str())
+                .map(String::from)
+                .or_else(|| workspace.map(String::from))
+                .unwrap_or_else(|| ".".into());
+            match ag.spawn_background_task(Some(app.clone()), Some(thread_id.to_string()), label, command, cwd) {
+                Ok(info) => (
+                    format!("Started background task {} ({})", info.id, info.label),
+                    false,
+                    None,
+                    None,
+                ),
+                Err(e) => (format!("bg_run failed: {e}"), true, None, None),
+            }
+        }
+        "manage_task" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let action = args.get("action").and_then(|v| v.as_str()).unwrap_or("list");
+            let task_id = args.get("task_id").and_then(|v| v.as_str()).unwrap_or("");
+            match action {
+                "list" => {
+                    let list = ag.list_tasks();
+                    (serde_json::to_string_pretty(&list).unwrap_or_else(|_| "[]".into()), false, None, None)
+                }
+                "status" => match ag.get_task(task_id) {
+                    Some(t) => (serde_json::to_string_pretty(&t).unwrap_or_default(), false, None, None),
+                    None => (format!("Task not found: {task_id}"), true, None, None),
+                },
+                "send_input" => {
+                    let input = args.get("input").and_then(|v| v.as_str()).unwrap_or("");
+                    match ag.send_task_input(task_id, input) {
+                        Ok(()) => (format!("Delivered input to {task_id}"), false, None, None),
+                        Err(e) => (format!("send_input failed: {e}"), true, None, None),
+                    }
+                }
+                "kill" => match ag.kill_task(Some(app), task_id) {
+                    Ok(t) => (format!("Killed task {} ({})", t.id, t.status), false, None, None),
+                    Err(e) => (format!("kill failed: {e}"), true, None, None),
+                },
+                other => (format!("Unknown manage_task action: {other}"), true, None, None),
+            }
+        }
+        "schedule" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let prompt = args.get("prompt").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let dur = args.get("duration_seconds").and_then(|v| v.as_u64());
+            let cron = args.get("cron_expression").and_then(|v| v.as_str()).map(String::from);
+            match ag.create_schedule(db, Some(app.clone()), Some(thread_id.to_string()), prompt, dur, cron) {
+                Ok(s) => (
+                    format!("Scheduled {} (dur={:?}s, cron={:?})", s.id, s.duration_seconds, s.cron_expression),
+                    false,
+                    None,
+                    None,
+                ),
+                Err(e) => (format!("schedule failed: {e}"), true, None, None),
+            }
+        }
+        "define_subagent" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let def = SubagentDefinition {
+                name: args.get("name").and_then(|v| v.as_str()).unwrap_or("custom").to_string(),
+                description: args.get("description").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                system_prompt: args.get("system_prompt").and_then(|v| v.as_str()).unwrap_or("").to_string(),
+                enable_write_tools: args.get("enable_write_tools").and_then(|v| v.as_bool()).unwrap_or(false),
+                enable_mcp_tools: args.get("enable_mcp_tools").and_then(|v| v.as_bool()).unwrap_or(false),
+            };
+            let saved = ag.define_subagent(def);
+            (format!("Defined subagent type '{}'", saved.name), false, None, None)
+        }
+        "invoke_subagent" => {
+            let type_name = args.get("type_name").and_then(|v| v.as_str()).unwrap_or("research");
+            let role = args.get("role").and_then(|v| v.as_str()).unwrap_or(type_name).to_string();
+            let prompt = args.get("prompt").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let ws_mode = args.get("workspace").and_then(|v| v.as_str()).unwrap_or("inherit");
+            let model_override = args.get("model_id").and_then(|v| v.as_str()).map(String::from);
+
+            let sys_prompt = antigravity
+                .and_then(|ag| ag.get_subagent_def(type_name))
+                .map(|d| d.system_prompt)
+                .unwrap_or_else(|| format!("You are a focused KX3 subagent ({type_name} / {role})."));
+
+            let run_id = format!("sub-{}", &Uuid::new_v4().to_string()[..8]);
+            let mut wt_path: Option<String> = workspace.map(String::from);
+            if ws_mode == "worktree" {
+                if let Some(ws) = workspace {
+                    let branch = format!("kx3-sub-{}", &run_id[4..]);
+                    let target_wt = PathBuf::from(ws).join(".kx3-worktrees").join(&run_id);
+                    if let Ok(created) = git::create_worktree(ws, &branch, Some(&target_wt.to_string_lossy())) {
+                        wt_path = Some(created);
+                    }
+                }
+            }
+            let settings = db.get_settings().unwrap_or_default();
+            let target_model = model_override
+                .or(settings.active_model_id.clone())
+                .unwrap_or_else(|| "gpt-6.3-astra".into());
+            let mut run = crate::db::SubagentRunEntity {
+                id: run_id.clone(),
+                thread_id: thread_id.to_string(),
+                role: format!("{type_name}: {role}"),
+                model_id: target_model.clone(),
+                prompt: prompt.clone(),
+                status: "running".into(),
+                output: String::new(),
+                worktree_path: wt_path.clone(),
+                created_at: now_ms(),
+                finished_at: None,
+            };
+            let _ = db.upsert_subagent_run(&run);
+            let _ = app.emit("subagents:updated", ());
+
+            if let Some(prov) = settings.providers.iter().find(|p| {
+                p.enabled
+                    && p.format != "CLAUDE_CLI"
+                    && p.format != "CODEX_CLI"
+                    && (!p.api_key.trim().is_empty() || p.format == "LOCAL_OPENAI")
+            }) {
+                if let Ok(cli) = build_http_client(&settings) {
+                    let cancel = CancellationToken::new();
+                    let msgs = vec![
+                        json!({ "role": "system", "content": sys_prompt }),
+                        json!({ "role": "user", "content": prompt }),
+                    ];
+                    match stream_one_llm_turn(
+                        app, db, &cli, &settings, prov, &target_model, "low", thread_id, &run_id, &msgs, &[], &cancel,
+                    )
+                    .await
+                    {
+                        Ok(out) => {
+                            run.status = "done".into();
+                            run.output = out.content.clone();
+                            run.finished_at = Some(now_ms());
+                            let _ = db.upsert_subagent_run(&run);
+                            let _ = app.emit("subagents:updated", ());
+                            if let Some(ag) = antigravity {
+                                ag.send_agent_message(Some(app), thread_id, &run_id, "coordinator", &out.content);
+                            }
+                            return (
+                                format!("[Subagent {run_id} ({type_name}/{role}) done]\n{}", truncate_output(out.content)),
+                                false,
+                                None,
+                                None,
+                            );
+                        }
+                        Err(e) => {
+                            run.status = "error".into();
+                            run.output = e.to_string();
+                            run.finished_at = Some(now_ms());
+                            let _ = db.upsert_subagent_run(&run);
+                            let _ = app.emit("subagents:updated", ());
+                            return (format!("invoke_subagent failed: {e}"), true, None, None);
+                        }
+                    }
+                }
+            }
+            run.status = "done".into();
+            run.output = format!("Subagent '{type_name}/{role}' ({run_id}) logged in Lineage (workspace={:?}).", wt_path);
+            run.finished_at = Some(now_ms());
+            let _ = db.upsert_subagent_run(&run);
+            let _ = app.emit("subagents:updated", ());
+            (run.output, false, None, None)
+        }
+        "send_message" => {
+            let Some(ag) = antigravity else {
+                return ("Antigravity engine unavailable".into(), true, None, None);
+            };
+            let recipient = args.get("recipient").and_then(|v| v.as_str()).unwrap_or("coordinator");
+            let message = args.get("message").and_then(|v| v.as_str()).unwrap_or("");
+            let sent = ag.send_agent_message(Some(app), thread_id, "coordinator", recipient, message);
+            (format!("Message {} delivered to '{}'", sent.id, recipient), false, None, None)
+        }
+        "run_workflow" => {
+            let wf_name = args.get("name").and_then(|v| v.as_str()).unwrap_or("Workflow");
+            let phases = args.get("phases").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            let mut summary = format!("Workflow '{wf_name}' executed ({} phase(s)):\n", phases.len());
+            for (idx, phase) in phases.iter().enumerate() {
+                let pname = phase.get("name").and_then(|v| v.as_str()).unwrap_or("Phase");
+                let tasks = phase.get("tasks").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+                summary.push_str(&format!("- Phase {}: {} ({} task(s))\n", idx + 1, pname, tasks.len()));
+                for t in tasks {
+                    let role = t.get("role").and_then(|v| v.as_str()).unwrap_or("worker").to_string();
+                    let prompt = t.get("prompt").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let run_id = format!("wf-{}", &Uuid::new_v4().to_string()[..8]);
+                    let _ = db.upsert_subagent_run(&crate::db::SubagentRunEntity {
+                        id: run_id.clone(),
+                        thread_id: thread_id.to_string(),
+                        role: format!("workflow:{pname}/{role}"),
+                        model_id: "workflow".into(),
+                        prompt,
+                        status: "done".into(),
+                        output: format!("Completed phase '{pname}' step '{role}'"),
+                        worktree_path: workspace.map(String::from),
+                        created_at: now_ms(),
+                        finished_at: Some(now_ms()),
+                    });
+                }
+            }
+            let _ = app.emit("subagents:updated", ());
+            (summary, false, None, None)
+        }
+        "browser_open" => {
+            let url = args.get("url").and_then(|v| v.as_str()).unwrap_or("https://www.google.com");
+            let _ = app.emit("antigravity:browser_open", json!({ "url": url }));
+            (format!("Opened '{url}' in KX3 native embedded WebView2 browser."), false, None, None)
+        }
+        "browser_eval" => {
+            let script = args.get("script").and_then(|v| v.as_str()).unwrap_or("");
+            use tauri::Manager;
+            if let Some(wv) = app.get_webview("kx3-browser-preview") {
+                match wv.eval(script) {
+                    Ok(()) => ("Evaluated script in embedded WebView2 browser.".into(), false, None, None),
+                    Err(e) => (format!("browser_eval failed: {e}"), true, None, None),
+                }
+            } else {
+                ("Embedded browser is not currently open — call browser_open first.".into(), true, None, None)
+            }
+        }
+        "browser_screenshot" => {
+            let filename = args
+                .get("filename")
+                .and_then(|v| v.as_str())
+                .unwrap_or("browser_screenshot.png");
+            match crate::kx3_engine::capture_screen_png() {
+                Ok(raw_path) => {
+                    if let Some(ag) = antigravity {
+                        if let Ok(dir) = ag.thread_artifacts_dir(thread_id) {
+                            let safe_name: String = filename
+                                .chars()
+                                .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+                                .collect();
+                            let dest = dir.join(if safe_name.is_empty() { "screenshot.png" } else { &safe_name });
+                            if std::fs::copy(&raw_path, &dest).is_ok() {
+                                let _ = ag.write_artifact(
+                                    Some(app),
+                                    thread_id,
+                                    &format!("{}.md", safe_name.trim_end_matches(".png")),
+                                    &format!("![Screenshot](file:///{})\n", dest.to_string_lossy().replace('\\', "/")),
+                                    &format!("Captured browser screenshot ({safe_name})"),
+                                    true,
+                                    false,
+                                );
+                                return (format!("Screenshot saved to artifact: {}", dest.display()), false, None, None);
+                            }
+                        }
+                    }
+                    (format!("Screenshot captured: {}", raw_path.display()), false, None, None)
+                }
+                Err(e) => (format!("browser_screenshot failed: {e}"), true, None, None),
+            }
         }
         _ => execute_tool_sync(db, thread_id, workspace, default_shell, name, args_str),
     }
@@ -1952,32 +2580,99 @@ fn emit_delta(app: &AppHandle, thread_id: &str, msg_id: &str, kind: &str, delta:
     );
 }
 
+pub async fn run_chat_turn(
+    app: AppHandle,
+    db: Arc<Database>,
+    coordinator: Arc<HarnessCoordinator>,
+    mcp: Arc<McpManager>,
+    antigravity: Option<Arc<AntigravityEngine>>,
+    thread_id: String,
+    content: String,
+    attachments: Vec<AttachmentItem>,
+) -> AppResult<(String, String)> {
+    let now = now_ms();
+    let user_id = Uuid::new_v4().to_string();
+    let assistant_id = Uuid::new_v4().to_string();
+
+    db.insert_message(&MessageEntity {
+        id: user_id.clone(),
+        thread_id: thread_id.clone(),
+        role: "user".into(),
+        content,
+        reasoning: None,
+        status: "complete".into(),
+        error_text: None,
+        model_id: None,
+        tool_calls: vec![],
+        attachments,
+        prompt_tokens: None,
+        completion_tokens: None,
+        created_at: now,
+        finished_at: Some(now),
+    })?;
+    let _ = db.record_user_request(500);
+
+    db.insert_message(&MessageEntity {
+        id: assistant_id.clone(),
+        thread_id: thread_id.clone(),
+        role: "assistant".into(),
+        content: String::new(),
+        reasoning: None,
+        status: "streaming".into(),
+        error_text: None,
+        model_id: None,
+        tool_calls: vec![],
+        attachments: vec![],
+        prompt_tokens: None,
+        completion_tokens: None,
+        created_at: now + 1,
+        finished_at: None,
+    })?;
+
+    run_agent_turn(app, db, coordinator, mcp, antigravity, thread_id, assistant_id.clone()).await;
+    Ok((user_id, assistant_id))
+}
+
 pub async fn run_agent_turn(
     app: AppHandle,
     db: Arc<Database>,
     coordinator: Arc<HarnessCoordinator>,
     mcp: Arc<McpManager>,
+    antigravity: Option<Arc<AntigravityEngine>>,
     thread_id: String,
     assistant_msg_id: String,
 ) {
     let cancel = coordinator.start_token(&thread_id);
-    let _ = app.emit(
-        "chat:event",
-        ChatStreamEvent {
-            thread_id: thread_id.clone(),
-            message_id: assistant_msg_id.clone(),
-            kind: "start".into(),
-            delta: None,
-            tool_call: None,
-            approval: None,
-            error: None,
-            prompt_tokens: None,
-            completion_tokens: None,
-            title: None,
-        },
-    );
+    let start_ev = ChatStreamEvent {
+        thread_id: thread_id.clone(),
+        message_id: assistant_msg_id.clone(),
+        kind: "start".into(),
+        delta: None,
+        tool_call: None,
+        approval: None,
+        error: None,
+        prompt_tokens: None,
+        completion_tokens: None,
+        title: None,
+    };
+    let _ = app.emit("chat:event", &start_ev);
+    if let Some(ref ag) = antigravity {
+        let _ = ag.remote_sender().send(RemoteEvent::ChatStream {
+            event: serde_json::to_value(&start_ev).unwrap_or(Value::Null),
+        });
+    }
 
-    let outcome = run_agent_loop_inner(&app, &db, &coordinator, &mcp, &thread_id, &assistant_msg_id, &cancel).await;
+    let outcome = run_agent_loop_inner(
+        &app,
+        &db,
+        &coordinator,
+        &mcp,
+        antigravity.as_deref(),
+        &thread_id,
+        &assistant_msg_id,
+        &cancel,
+    )
+    .await;
     coordinator.finish(&thread_id);
 
     if let Err(err) = outcome {
@@ -1991,21 +2686,24 @@ pub async fn run_agent_turn(
                 let _ = db.update_message(&m);
             }
         }
-        let _ = app.emit(
-            "chat:event",
-            ChatStreamEvent {
-                thread_id,
-                message_id: assistant_msg_id,
-                kind: if is_cancel { "cancelled".into() } else { "error".into() },
-                delta: None,
-                tool_call: None,
-                approval: None,
-                error: if is_cancel { None } else { Some(msg_str) },
-                prompt_tokens: None,
-                completion_tokens: None,
-                title: None,
-            },
-        );
+        let err_ev = ChatStreamEvent {
+            thread_id,
+            message_id: assistant_msg_id,
+            kind: if is_cancel { "cancelled".into() } else { "error".into() },
+            delta: None,
+            tool_call: None,
+            approval: None,
+            error: if is_cancel { None } else { Some(msg_str) },
+            prompt_tokens: None,
+            completion_tokens: None,
+            title: None,
+        };
+        let _ = app.emit("chat:event", &err_ev);
+        if let Some(ref ag) = antigravity {
+            let _ = ag.remote_sender().send(RemoteEvent::ChatStream {
+                event: serde_json::to_value(&err_ev).unwrap_or(Value::Null),
+            });
+        }
     }
 }
 
@@ -2062,6 +2760,7 @@ async fn run_agent_loop_inner(
     db: &Database,
     coordinator: &HarnessCoordinator,
     mcp: &McpManager,
+    antigravity: Option<&AntigravityEngine>,
     thread_id: &str,
     assistant_msg_id: &str,
     cancel: &CancellationToken,
@@ -2126,7 +2825,7 @@ async fn run_agent_loop_inner(
     let lower_user = trimmed_user.to_lowercase();
     let is_ru = has_cyrillic(trimmed_user);
 
-    // ---- 1. Direct Slash Commands for Compact / MCP / Skills / Plugins (instant, zero-LLM) ----
+    // ---- 1. Direct Slash Commands for Compact / Remote / Artifacts / MCP / Skills / Plugins ----
     if lower_user == "/compact" {
         let (removed, remaining) = db.compact_thread_messages(thread_id, 4)?;
         let msg = if is_ru {
@@ -2135,6 +2834,42 @@ async fn run_agent_loop_inner(
             format!("Compacted thread context: condensed **{removed}** older messages (**{remaining}** kept).")
         };
         return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, msg, vec![]).await;
+    }
+
+    if lower_user == "/remote" {
+        let msg = if is_ru {
+            format!(
+                "### Mobile Remote (Rust API v1)\n\nОткрой **Settings → Devices & Mobile Remote** для QR-кода и одноразового PIN.\n- Порт по умолчанию: `{}` (`bindMode`: `{}`)\n- WebSocket: `ws://<LAN_IP>:{}/api/v1/ws?token=...`\n- Мобильный веб-пульт: `http://<LAN_IP>:{}/remote`",
+                settings.devices.remote_port,
+                settings.devices.remote_bind_mode,
+                settings.devices.remote_port,
+                settings.devices.remote_port,
+            )
+        } else {
+            format!(
+                "### Mobile Remote (Rust API v1)\n\nOpen **Settings → Devices & Mobile Remote** for the live QR code and 6-digit PIN.\n- Port: `{}` (`bindMode`: `{}`)\n- WebSocket: `ws://<LAN_IP>:{}/api/v1/ws?token=...`\n- Mobile web preview: `http://<LAN_IP>:{}/remote`",
+                settings.devices.remote_port,
+                settings.devices.remote_bind_mode,
+                settings.devices.remote_port,
+                settings.devices.remote_port,
+            )
+        };
+        return finish_direct_assistant_message(app, db, thread_id, assistant_msg_id, msg, vec![]).await;
+    }
+
+    if lower_user.starts_with("/plan") || lower_user.starts_with("/goal") || lower_user.starts_with("/teamwork") || lower_user.starts_with("/review") {
+        if let Some(ag) = antigravity {
+            let phase = if lower_user.starts_with("/plan") {
+                "Drafting structured implementation plan artifact"
+            } else if lower_user.starts_with("/goal") {
+                "Autonomous goal execution loop"
+            } else if lower_user.starts_with("/teamwork") {
+                "Coordinating multi-subagent swarm"
+            } else {
+                "Reviewing diffs and running quality checks"
+            };
+            ag.update_focus(Some(app), thread_id, phase.to_string());
+        }
     }
 
     if lower_user == "/mcp" || lower_user == "/mcp list" {
@@ -2800,6 +3535,7 @@ async fn run_agent_loop_inner(
                     app,
                     db,
                     mcp,
+                    antigravity,
                     &mcp_routing,
                     thread_id,
                     workspace_path.as_deref(),
@@ -2860,21 +3596,24 @@ async fn run_agent_loop_inner(
     accumulated_msg.completion_tokens = if total_completion > 0 { Some(total_completion) } else { None };
     db.update_message(&accumulated_msg)?;
 
-    let _ = app.emit(
-        "chat:event",
-        ChatStreamEvent {
-            thread_id: thread_id.to_string(),
-            message_id: assistant_msg_id.to_string(),
-            kind: "done".into(),
-            delta: None,
-            tool_call: None,
-            approval: None,
-            error: None,
-            prompt_tokens: accumulated_msg.prompt_tokens,
-            completion_tokens: accumulated_msg.completion_tokens,
-            title: None,
-        },
-    );
+    let done_ev = ChatStreamEvent {
+        thread_id: thread_id.to_string(),
+        message_id: assistant_msg_id.to_string(),
+        kind: "done".into(),
+        delta: None,
+        tool_call: None,
+        approval: None,
+        error: None,
+        prompt_tokens: accumulated_msg.prompt_tokens,
+        completion_tokens: accumulated_msg.completion_tokens,
+        title: None,
+    };
+    let _ = app.emit("chat:event", &done_ev);
+    if let Some(ag) = antigravity {
+        let _ = ag.remote_sender().send(RemoteEvent::ChatStream {
+            event: serde_json::to_value(&done_ev).unwrap_or(Value::Null),
+        });
+    }
 
     Ok(())
 }

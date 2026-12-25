@@ -1,0 +1,6 @@
+[workspace]
+resolver = "2"
+members = [
+    "kx3-remote-protocol",
+    "kx3-remote-client",
+]

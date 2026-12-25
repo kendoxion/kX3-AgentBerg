@@ -142,6 +142,7 @@ export function Sidebar() {
   if (!sidebarOpen) return null;
 
   const showGlow = settings?.appearance.showNightlyGlow ?? true;
+  const sidebarBackdrop = settings?.appearance.sidebarBackdrop ?? "morphling";
   const showDotaBar = settings?.appearance.showDotaSidebarBadge ?? false;
   const showProject = settings?.appearance.sidebarShowProject ?? true;
   const showHostname = settings?.appearance.sidebarShowHostname ?? true;
@@ -340,10 +341,12 @@ export function Sidebar() {
         showGlow ? "kx3-sidebar-aurora" : ""
       }`}
     >
-      {/* Reverse-engineered pixel-exact T3 Code Nightly starfield + plum nebula backdrop */}
-      {showGlow && <NightlyStageArt />}
+      {/* Morphling Ocean Backdrop (default) or T3 Code Nightly starfield */}
+      {showGlow && sidebarBackdrop !== "off" && (
+        <NightlyStageArt mode={sidebarBackdrop} />
+      )}
 
-      {/* Top Bar matching Screenshot 1 & 7 */}
+      {/* Top Bar with new Nano Banana KX3 Blue Waves Icon */}
       <div
         data-tauri-drag-region=""
         className="relative z-10 flex h-[38px] items-center justify-between px-3"
@@ -353,14 +356,19 @@ export function Sidebar() {
             type="button"
             onClick={() => setSidebarOpen(false)}
             title="Collapse sidebar (Ctrl+B)"
-            className="flex h-6 w-6 items-center justify-center rounded-md text-sidebar-foreground/80 transition-colors hover:bg-white/10 hover:text-white"
+            className="flex h-6 w-6 items-center justify-center rounded-md text-sidebar-foreground/85 transition-colors hover:bg-white/10 hover:text-white"
           >
             <PanelLeftClose className="h-3.5 w-3.5" />
           </button>
 
-          <span className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-white">
+          <span className="flex items-center gap-1.5 text-[13px] font-semibold tracking-tight text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.85)]">
+            <img
+              src="/kx3-icon.png"
+              alt="KX3"
+              className="h-[18px] w-[18px] shrink-0 rounded-[4px] shadow-[0_1px_6px_rgba(14,165,233,0.45)]"
+            />
             <span>KX3</span>
-            <span className="font-normal text-white/75">Code</span>
+            <span className="font-normal text-sky-100/85">Code</span>
           </span>
 
           <div className="ml-1 flex items-center gap-0.5">

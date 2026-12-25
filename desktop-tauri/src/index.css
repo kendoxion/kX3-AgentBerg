@@ -181,7 +181,31 @@
   --app-scrollbar-thumb-hover: rgba(255, 255, 255, 0.28);
 }
 
-/* Built-in T3 Code / KX3 Code OKLCH Themes (reverse-engineered exact tokens) */
+/* Built-in T3 Code / KX3 Code OKLCH Themes (reverse-engineered exact tokens + Morphling Abyss) */
+html[data-theme-id="morphling-abyss"].dark {
+  --background: #070d18;
+  --sidebar: #050a14;
+  --card: #0c1627;
+  --surface-raised: #112039;
+  --popover: #0d182b;
+  --composer-bg: #0c1729;
+  --code-bg: #050b15;
+  --muted: #0a1322;
+  --muted-foreground: #8aa5c2;
+  --accent: #132542;
+  --border: rgba(56, 189, 248, 0.13);
+  --input: rgba(56, 189, 248, 0.22);
+  --primary: oklch(0.68 0.16 226);
+  --ring: oklch(0.68 0.16 226);
+  --sidebar-border: rgba(56, 189, 248, 0.11);
+  --sidebar-active: #102038;
+  --stage-night-top: oklch(0.38 0.12 225);
+  --stage-night-mid: oklch(0.27 0.09 235);
+  --stage-night-bottom: oklch(0.16 0.05 245);
+  --stage-night-glow: oklch(0.68 0.16 218);
+  --stage-night-tertiary: oklch(0.76 0.14 198);
+}
+
 html[data-theme-id="t3-chat"].dark {
   --background: #18131a;
   --sidebar: #140f16;

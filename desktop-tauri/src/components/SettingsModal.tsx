@@ -44,6 +44,7 @@ import { ProvidersSettingsPanel } from "@/components/ProvidersSettingsPanel";
 import { AppearanceSettingsPanel } from "@/components/AppearanceSettingsPanel";
 import { ProjectExtensionsEditor } from "@/components/ProjectExtensionsEditor";
 import { HooksSettingsPanel } from "@/components/HooksAndLineagePanels";
+import { MobileRemoteSettingsPanel } from "@/components/AntigravityAndRemotePanels";
 import {
   McpSettingsPanel,
   PluginsSettingsPanel,
@@ -1225,21 +1226,18 @@ export function SettingsModal() {
             )}
 
             {section === "devices" && (
-              <SettingCard title="Device Identity & Pairing">
-                <SettingRow title="Device name" description="Label identifying this workstation across remote sessions.">
-                  <input
-                    value={settings.devices.deviceName}
-                    onChange={(e) => patch((s) => { s.devices.deviceName = e.target.value; return s; })}
-                    className="h-8 w-52 rounded-lg border border-white/[0.11] bg-[#111114] px-2.5 text-[12.5px] text-foreground outline-none"
-                  />
-                </SettingRow>
-                <SettingRow title="Allow remote/mobile companion connections" description="Accept pairing requests from companion devices.">
-                  <Toggle
-                    checked={settings.devices.allowMobileConnect}
-                    onChange={(v) => patch((s) => { s.devices.allowMobileConnect = v; return s; })}
-                  />
-                </SettingRow>
-              </SettingCard>
+              <div className="space-y-4">
+                <SettingCard title="Device Identity">
+                  <SettingRow title="Device name" description="Label identifying this workstation across remote sessions and QR pairing.">
+                    <input
+                      value={settings.devices.deviceName}
+                      onChange={(e) => patch((s) => { s.devices.deviceName = e.target.value; return s; })}
+                      className="h-8 w-52 rounded-lg border border-white/[0.11] bg-[#0b1220] px-2.5 text-[12.5px] text-foreground outline-none"
+                    />
+                  </SettingRow>
+                </SettingCard>
+                <MobileRemoteSettingsPanel />
+              </div>
             )}
 
             {section === "scheduled-tasks" && (
@@ -1723,18 +1721,33 @@ export function SettingsModal() {
 
             {section === "about" && (
               <SettingCard title="About KX3 Code">
-                <SettingRow title="Version" description="Native Tauri v2 + Rust Harness (1:1 T3 Code Nightly UI + Direct Claude & Codex CLI)">
+                <div className="flex items-center gap-3.5 border-b border-white/[0.06] px-4 py-3.5">
+                  <img
+                    src="/kx3-icon.png"
+                    alt="KX3 Code"
+                    className="h-12 w-12 shrink-0 rounded-2xl shadow-[0_6px_24px_rgba(14,165,233,0.35)]"
+                  />
+                  <div>
+                    <div className="text-[14px] font-semibold text-foreground">
+                      KX3 Code · Morphling Ocean Edition
+                    </div>
+                    <div className="text-[12px] text-muted-foreground">
+                      Native Tauri v2 + Rust Harness · Antigravity Engine · Rust Mobile Remote API v1
+                    </div>
+                  </div>
+                </div>
+                <SettingRow title="Version" description="Native Tauri v2 + Rust Harness (Antigravity Parity + Rust Mobile Remote + Direct Claude & Codex CLI)">
                   <button
                     type="button"
                     onClick={() => {
-                      void navigator.clipboard.writeText(`KX3 Code v${diagnostics?.appVersion ?? "10.8.0"} (Tauri v2 + Rust)`);
+                      void navigator.clipboard.writeText(`KX3 Code v${diagnostics?.appVersion ?? "21.0.0"} (Tauri v2 + Rust)`);
                       setCopiedVersion(true);
                       setTimeout(() => setCopiedVersion(false), 1500);
                     }}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.11] bg-[#111114] px-3 py-1 font-mono text-[12px] text-foreground hover:bg-white/[0.08]"
                   >
                     {copiedVersion ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : null}
-                    <span>v{diagnostics?.appVersion ?? "10.8.0"}</span>
+                    <span>v{diagnostics?.appVersion ?? "21.0.0"}</span>
                   </button>
                 </SettingRow>
                 <SettingRow

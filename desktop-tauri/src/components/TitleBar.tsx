@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import {
+  Activity,
   Bot,
   ChevronDown,
   Command as CommandIcon,
@@ -18,6 +19,8 @@ import {
   Plus,
   RotateCw,
   Server,
+  Smartphone,
+  Sparkles,
   Square,
   Terminal,
   Trash2,
@@ -430,6 +433,39 @@ export function TitleBar() {
             >
               <Bot className="h-3.5 w-3.5 text-muted-foreground" />
               <span>Subagents Lineage</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                toggleRightPanel("artifacts");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <Sparkles className="h-3.5 w-3.5 text-primary" />
+              <span>Artifacts & Plans</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                toggleRightPanel("tasks");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <Activity className="h-3.5 w-3.5 text-sky-400" />
+              <span>Background Tasks</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                openSettings("devices");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <Smartphone className="h-3.5 w-3.5 text-emerald-400" />
+              <span>Mobile Remote (QR & PIN)</span>
             </button>
             <button
               type="button"

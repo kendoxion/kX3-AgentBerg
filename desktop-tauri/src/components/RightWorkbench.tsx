@@ -37,6 +37,7 @@ import {
 import { useAppStore } from "@/store/useAppStore";
 import { isTauriRuntime, tauriBridge } from "@/transport/tauriBridge";
 import { SubagentsLineagePanel } from "@/components/HooksAndLineagePanels";
+import { ArtifactsWorkbenchPanel, BackgroundTasksPanel } from "@/components/AntigravityAndRemotePanels";
 import type { FileEntry, FileRevisionEntity, GitHubRepoFeed, GitHubWorkItem } from "@/types";
 
 const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "webp", "gif", "svg", "ico"]);
@@ -1150,6 +1151,8 @@ export function RightWorkbench() {
     preview: "Live Browser & Sandbox Preview",
     github: "GitHub Pull Requests & Issues",
     subagents: "Subagents Lineage",
+    artifacts: "Antigravity Artifacts & Plans",
+    tasks: "Background Tasks & Timers",
   };
 
   const startResize = (e: React.MouseEvent) => {
@@ -1215,6 +1218,8 @@ export function RightWorkbench() {
       {rightPanel === "preview" && <PreviewPanel />}
       {rightPanel === "github" && <GitHubWorkPanel rootPath={activeProject?.path ?? null} />}
       {rightPanel === "subagents" && <SubagentsLineagePanel />}
+      {rightPanel === "artifacts" && <ArtifactsWorkbenchPanel />}
+      {rightPanel === "tasks" && <BackgroundTasksPanel rootPath={activeProject?.path ?? null} />}
     </aside>
   );
 }

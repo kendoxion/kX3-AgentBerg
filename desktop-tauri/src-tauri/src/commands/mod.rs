@@ -1,3 +1,6 @@
+use crate::antigravity::{
+    ActiveScheduleTimer, AgentBusMessage, AntigravityEngine, ArtifactDetail, SubagentDefinition,
+};
 use crate::cli_providers::{self, CliInstallResult, CliProviderStatus};
 use crate::db::{
     now_ms, AttachmentItem, Database, FileRevisionEntity, MemoryEntity, MessageEntity,
@@ -15,8 +18,12 @@ use crate::git::{self, GitSummary};
 use crate::llm::{self, HarnessCoordinator, ModelInfo, ProviderTestResult};
 use crate::mcp::{McpConnectReport, McpManager, McpServerConfig, McpServerState};
 use crate::pty::{PtyManager, PtySpawnResult};
+use crate::remote::RemoteServerManager;
 use crate::settings::{find_legacy_kx3_userdata_dir, AppSettings, HeaderEntry, ProviderProfile};
 use crate::updater::{self, UpdateCheckResult};
+use kx3_remote_protocol::{
+    ArtifactSummary, AskUserAnswer, AskUserPrompt, BackgroundTaskInfo, RemoteHostStatus, StepItem,
+};
 use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -38,6 +45,8 @@ pub struct AppState {
     pub pty: Arc<PtyManager>,
     pub harness: Arc<HarnessCoordinator>,
     pub mcp: Arc<McpManager>,
+    pub antigravity: Arc<AntigravityEngine>,
+    pub remote: Arc<RemoteServerManager>,
 }
 
 // ---- Settings Commands ----
@@ -416,11 +425,12 @@ pub async fn chat_send(
     let db = Arc::clone(&state.db);
     let harness = Arc::clone(&state.harness);
     let mcp = Arc::clone(&state.mcp);
+    let ag = Arc::clone(&state.antigravity);
     let tid = input.thread_id;
     let aid = assistant_id.clone();
 
     tauri::async_runtime::spawn(async move {
-        llm::run_agent_turn(app, db, harness, mcp, tid, aid).await;
+        llm::run_agent_turn(app, db, harness, mcp, Some(ag), tid, aid).await;
     });
 
     Ok(ChatSendAck {
@@ -1708,6 +1718,219 @@ pub fn app_set_zoom(app: AppHandle, zoom: f64) -> AppResult<f64> {
             .map_err(|e| AppError::msg(format!("Failed to set window zoom: {e}")))?;
     }
     Ok(clamped)
+}
+
+// ---- Antigravity Engine Commands (Artifacts + Proceed, Steps, Focus, AskUser, Tasks, Schedules, Swarm) ----
+
+#[tauri::command]
+pub fn antigravity_list_artifacts(
+    state: State<'_, AppState>,
+    thread_id: String,
+) -> Vec<ArtifactSummary> {
+    state.antigravity.list_artifacts(&thread_id)
+}
+
+#[tauri::command]
+pub fn antigravity_read_artifact(
+    state: State<'_, AppState>,
+    thread_id: String,
+    name: String,
+) -> AppResult<ArtifactDetail> {
+    state.antigravity.read_artifact(&thread_id, &name)
+}
+
+#[tauri::command]
+pub fn antigravity_write_artifact(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: String,
+    name: String,
+    content: String,
+    summary: String,
+    user_facing: Option<bool>,
+    request_feedback: Option<bool>,
+) -> AppResult<ArtifactSummary> {
+    state.antigravity.write_artifact(
+        Some(&app),
+        &thread_id,
+        &name,
+        &content,
+        &summary,
+        user_facing.unwrap_or(true),
+        request_feedback.unwrap_or(false),
+    )
+}
+
+#[tauri::command]
+pub fn antigravity_approve_artifact(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: String,
+    name: String,
+) -> AppResult<ArtifactSummary> {
+    state.antigravity.approve_artifact(Some(&app), &thread_id, &name)
+}
+
+#[tauri::command]
+pub fn antigravity_get_steps(state: State<'_, AppState>, thread_id: String) -> Vec<StepItem> {
+    state.antigravity.get_steps(&thread_id)
+}
+
+#[tauri::command]
+pub fn antigravity_get_focus(state: State<'_, AppState>, thread_id: String) -> Option<String> {
+    state.antigravity.get_focus(&thread_id)
+}
+
+#[tauri::command]
+pub fn antigravity_list_pending_questions(
+    state: State<'_, AppState>,
+    thread_id: Option<String>,
+) -> Vec<AskUserPrompt> {
+    state
+        .antigravity
+        .list_pending_questions(thread_id.as_deref())
+}
+
+#[tauri::command]
+pub fn antigravity_answer_question(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    request_id: String,
+    answer: AskUserAnswer,
+) -> bool {
+    state
+        .antigravity
+        .answer_ask_user(Some(&app), &request_id, answer)
+}
+
+#[tauri::command]
+pub fn antigravity_list_tasks(state: State<'_, AppState>) -> Vec<BackgroundTaskInfo> {
+    state.antigravity.list_tasks()
+}
+
+#[tauri::command]
+pub fn antigravity_spawn_task(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: Option<String>,
+    label: String,
+    command: String,
+    cwd: String,
+) -> AppResult<BackgroundTaskInfo> {
+    state
+        .antigravity
+        .spawn_background_task(Some(app), thread_id, label, command, cwd)
+}
+
+#[tauri::command]
+pub fn antigravity_task_send_input(
+    state: State<'_, AppState>,
+    task_id: String,
+    input: String,
+) -> AppResult<()> {
+    state.antigravity.send_task_input(&task_id, &input)
+}
+
+#[tauri::command]
+pub fn antigravity_kill_task(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    task_id: String,
+) -> AppResult<BackgroundTaskInfo> {
+    state.antigravity.kill_task(Some(&app), &task_id)
+}
+
+#[tauri::command]
+pub fn antigravity_list_schedules(state: State<'_, AppState>) -> Vec<ActiveScheduleTimer> {
+    state.antigravity.list_schedules()
+}
+
+#[tauri::command]
+pub fn antigravity_create_schedule(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    thread_id: Option<String>,
+    prompt: String,
+    duration_seconds: Option<u64>,
+    cron_expression: Option<String>,
+) -> AppResult<ActiveScheduleTimer> {
+    state.antigravity.create_schedule(
+        &state.db,
+        Some(app),
+        thread_id,
+        prompt,
+        duration_seconds,
+        cron_expression,
+    )
+}
+
+#[tauri::command]
+pub fn antigravity_list_subagent_defs(state: State<'_, AppState>) -> Vec<SubagentDefinition> {
+    state.antigravity.list_subagent_defs()
+}
+
+#[tauri::command]
+pub fn antigravity_list_agent_messages(
+    state: State<'_, AppState>,
+    thread_id: Option<String>,
+) -> Vec<AgentBusMessage> {
+    state
+        .antigravity
+        .list_agent_messages(thread_id.as_deref())
+}
+
+// ---- Rust Mobile Remote Server Commands ----
+
+#[tauri::command]
+pub fn remote_status(state: State<'_, AppState>) -> RemoteHostStatus {
+    state.remote.status()
+}
+
+#[tauri::command]
+pub async fn remote_start(
+    state: State<'_, AppState>,
+    bind_mode: String,
+    port: u16,
+) -> AppResult<RemoteHostStatus> {
+    let mut settings = state.db.get_settings()?;
+    settings.devices.allow_mobile_connect = bind_mode != "off";
+    settings.devices.remote_bind_mode = bind_mode.clone();
+    settings.devices.remote_port = port;
+    state.db.save_settings(&settings)?;
+
+    if bind_mode == "off" {
+        state.remote.stop();
+    } else {
+        state.remote.start(&bind_mode, port).await?;
+    }
+    Ok(state.remote.status())
+}
+
+#[tauri::command]
+pub fn remote_stop(state: State<'_, AppState>) -> AppResult<RemoteHostStatus> {
+    state.remote.stop();
+    let mut settings = state.db.get_settings()?;
+    settings.devices.allow_mobile_connect = false;
+    state.db.save_settings(&settings)?;
+    Ok(state.remote.status())
+}
+
+#[tauri::command]
+pub fn remote_rotate_pin(state: State<'_, AppState>) -> RemoteHostStatus {
+    state.remote.rotate_pairing_pin();
+    state.remote.status()
+}
+
+#[tauri::command]
+pub fn remote_revoke_device(state: State<'_, AppState>, device_id: String) -> AppResult<RemoteHostStatus> {
+    state.db.revoke_remote_device(&device_id)?;
+    Ok(state.remote.status())
+}
+
+#[tauri::command]
+pub fn remote_delete_device(state: State<'_, AppState>, device_id: String) -> AppResult<RemoteHostStatus> {
+    state.db.delete_remote_device(&device_id)?;
+    Ok(state.remote.status())
 }
 
 #[cfg(test)]

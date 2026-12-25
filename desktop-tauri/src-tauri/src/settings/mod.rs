@@ -174,8 +174,14 @@ pub struct AppearanceSettings {
     pub button_density: String, // "compact" | "comfortable" | "large"
     pub font_smoothing: bool,
     pub show_nightly_glow: bool,
+    #[serde(default = "default_sidebar_backdrop")]
+    pub sidebar_backdrop: String, // "morphling" | "nightly" | "off"
     #[serde(default = "default_landing_3d")]
     pub landing_3d_preset: String,
+}
+
+fn default_sidebar_backdrop() -> String {
+    "morphling".to_string()
 }
 
 fn default_ui_scale() -> f64 {
@@ -369,8 +375,22 @@ pub struct TrustedDevice {
 pub struct DevicesSettings {
     pub device_name: String,
     pub allow_mobile_connect: bool,
+    #[serde(default = "default_remote_bind_mode")]
+    pub remote_bind_mode: String, // "off" | "localhost" | "lan"
+    #[serde(default = "default_remote_port")]
+    pub remote_port: u16,
+    #[serde(default)]
+    pub remote_relay_url: String,
     #[serde(default)]
     pub trusted_devices: Vec<TrustedDevice>,
+}
+
+fn default_remote_bind_mode() -> String {
+    "lan".to_string()
+}
+
+fn default_remote_port() -> u16 {
+    kx3_remote_protocol::DEFAULT_REMOTE_PORT
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -474,7 +494,7 @@ impl Default for AppSettings {
                 time_format: "relative".to_string(),
             },
             appearance: AppearanceSettings {
-                theme_id: "t3-chat".to_string(),
+                theme_id: "morphling-abyss".to_string(),
                 appearance_mode: "dark".to_string(),
                 interface_font: "Inter Variable".to_string(),
                 prompt_font: "Inter Variable".to_string(),
@@ -499,6 +519,7 @@ impl Default for AppSettings {
                 button_density: "comfortable".to_string(),
                 font_smoothing: true,
                 show_nightly_glow: true,
+                sidebar_backdrop: "morphling".to_string(),
                 landing_3d_preset: "off".to_string(),
             },
             chat: ChatSettings {
@@ -745,7 +766,10 @@ impl Default for AppSettings {
             },
             devices: DevicesSettings {
                 device_name: host,
-                allow_mobile_connect: false,
+                allow_mobile_connect: true,
+                remote_bind_mode: "lan".to_string(),
+                remote_port: kx3_remote_protocol::DEFAULT_REMOTE_PORT,
+                remote_relay_url: String::new(),
                 trusted_devices: vec![],
             },
             source_control: SourceControlSettings {

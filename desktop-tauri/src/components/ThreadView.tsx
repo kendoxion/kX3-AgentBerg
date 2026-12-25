@@ -34,6 +34,7 @@ import {
   REASONING_LEVELS,
 } from "@/components/ModelPickerPopover";
 import { ProjectExtensionsEditor } from "@/components/ProjectExtensionsEditor";
+import { LiveStepsAndAskUserBar } from "@/components/AntigravityAndRemotePanels";
 import type {
   AttachmentItem,
   MessageEntity,
@@ -905,14 +906,17 @@ function formatTokenShort(tokens: number): string {
 
   const SLASH_COMMANDS = useMemo(
     () => [
-      { cmd: "/mcp connect context7", desc: "Connect Context7 live documentation MCP" },
-      { cmd: "/mcp connect filesystem", desc: "Connect local workspace Filesystem MCP" },
-      { cmd: "/mcp connect playwright", desc: "Connect Playwright browser automation MCP" },
-      { cmd: "/mcp connect memory", desc: "Connect Knowledge Graph Memory MCP" },
+      { cmd: "/plan ", desc: "Create an Antigravity implementation_plan.md artifact with Proceed approval" },
+      { cmd: "/goal ", desc: "Autonomous long-running goal loop with live step checklist" },
+      { cmd: "/compact", desc: "Compact older messages to free context window" },
+      { cmd: "/teamwork ", desc: "Coordinate parallel subagent swarm across modules" },
+      { cmd: "/review ", desc: "Audit diffs for regressions, edge cases, and tests" },
+      { cmd: "/schedule ", desc: "Create a timed or recurring cron task" },
+      { cmd: "/remote", desc: "Show Rust Mobile Remote server & pairing info" },
       { cmd: "/mcp list", desc: "Show configured & live MCP servers and tools" },
+      { cmd: "/mcp connect context7", desc: "Connect Context7 live documentation MCP" },
       { cmd: "/skills", desc: "List all active Antigravity & KX3 skills" },
       { cmd: "/plugins", desc: "List installed plugins and bundles" },
-      { cmd: "/plugin install kx3-engineering-kit", desc: "Install KX3 Engineering Pack plugin" },
     ],
     [],
   );
@@ -1639,8 +1643,13 @@ function formatTokenShort(tokens: number): string {
         </div>
       </div>
 
-      {/* Bottom Docked Composer matching Screenshot 4 */}
-      <div className="flex shrink-0 justify-center px-6 pb-4 pt-2">
+      {/* Bottom Docked Composer matching Screenshot 4 + Antigravity Live Steps / AskUser / Proceed */}
+      <div className="flex shrink-0 flex-col items-center px-6 pb-4 pt-2">
+        {activeThread && (
+          <div className={`w-full ${composerMaxWidthClass}`}>
+            <LiveStepsAndAskUserBar threadId={activeThread.id} />
+          </div>
+        )}
         {composerElement}
       </div>
       {lightboxModal}

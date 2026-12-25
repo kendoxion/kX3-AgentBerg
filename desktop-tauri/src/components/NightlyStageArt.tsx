@@ -40,10 +40,18 @@ const NIGHTLY_SPARKLES: SparkleCross[] = [
 ];
 
 /**
- * Pixel-exact T3 Code Nightly starfield + plum-violet nebula backdrop
- * rendered in the top-left header of the KX3 Code sidebar.
+ * Sidebar header backdrop supporting:
+ * - "morphling" (default in v21): Luminous Dota 2 Morphling hydro-wave banner smoothly dissolved into the dark sidebar
+ * - "nightly": Original T3 Code Nightly starfield + nebula SVG
+ * - "off": Disabled
  */
-export function NightlyStageArt({ compact = false }: { compact?: boolean }) {
+export function NightlyStageArt({
+  compact = false,
+  mode = "morphling",
+}: {
+  compact?: boolean;
+  mode?: "morphling" | "nightly" | "off";
+}) {
   const uid = useId().replaceAll(":", "");
   const skyId = `${uid}-stage-night-sky`;
   const glowId = `${uid}-stage-night-glow`;
@@ -51,6 +59,46 @@ export function NightlyStageArt({ compact = false }: { compact?: boolean }) {
   const softId = `${uid}-stage-night-soft`;
   const starsId = `${uid}-stage-night-stars`;
   const glowsId = `${uid}-stage-night-glows`;
+
+  if (mode === "off") return null;
+
+  if (mode === "morphling") {
+    return (
+      <div
+        aria-hidden="true"
+        data-stage-art="morphling"
+        className="pointer-events-none absolute inset-x-0 top-0 z-0 h-[126px] overflow-hidden select-none"
+        style={{
+          maskImage:
+            "linear-gradient(180deg, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.82) 52%, rgba(0,0,0,0.34) 80%, rgba(0,0,0,0) 100%)",
+          WebkitMaskImage:
+            "linear-gradient(180deg, rgba(0,0,0,0.96) 0%, rgba(0,0,0,0.82) 52%, rgba(0,0,0,0.34) 80%, rgba(0,0,0,0) 100%)",
+        }}
+      >
+        <img
+          src="/assets/morphling-header.png"
+          alt=""
+          className="h-full w-full scale-[1.06] object-cover object-[58%_26%] opacity-85 saturate-[1.18] contrast-[1.06]"
+        />
+        {/* Crisp top scrim so KX3 Code title & Search remain 100% legible over bright water foam */}
+        <div
+          className="absolute inset-0"
+          style={{
+            background:
+              "linear-gradient(115deg, rgba(4,12,26,0.78) 0%, rgba(6,24,48,0.36) 48%, rgba(8,47,73,0.22) 100%)",
+          }}
+        />
+        {/* Subtle luminous cyan ocean mist accent along the top rim */}
+        <div
+          className="absolute inset-x-0 top-0 h-[2px]"
+          style={{
+            background:
+              "linear-gradient(90deg, rgba(34,211,238,0.15) 0%, rgba(56,189,248,0.75) 55%, rgba(14,165,233,0.2) 100%)",
+          }}
+        />
+      </div>
+    );
+  }
 
   return (
     <div
@@ -118,39 +166,30 @@ export function NightlyStageArt({ compact = false }: { compact?: boolean }) {
               style={{ stroke: "var(--stage-night-sparkle)" }}
               strokeLinecap="round"
               strokeOpacity="0.72"
-              strokeWidth="0.6"
+              strokeWidth="0.7"
             >
               {NIGHTLY_SPARKLES.map((sp) => (
                 <g key={`${sp.x}-${sp.y}`}>
-                  <path d={`M${sp.x - 1.5} ${sp.y}H${sp.x + 1.5}`} />
-                  <path d={`M${sp.x} ${sp.y - 1.5}V${sp.y + 1.5}`} />
+                  <line x1={sp.x - 2.6} y1={sp.y} x2={sp.x + 2.6} y2={sp.y} />
+                  <line x1={sp.x} y1={sp.y - 2.6} x2={sp.x} y2={sp.y + 2.6} />
                 </g>
               ))}
             </g>
           </pattern>
 
-          <pattern id={glowsId} width="640" height="96" patternUnits="userSpaceOnUse">
-            <rect width="640" height="96" fill={`url(#${glowId})`} />
+          <pattern id={glowsId} width="288" height="96" patternUnits="userSpaceOnUse">
+            <rect width="288" height="96" fill={`url(#${glowId})`} />
+            <g filter={`url(#${softId})`} fill={`url(#${cloudId})`}>
+              <ellipse cx="42" cy="86" rx="56" ry="22" />
+              <ellipse cx="146" cy="92" rx="76" ry="24" />
+              <ellipse cx="250" cy="84" rx="64" ry="22" />
+            </g>
           </pattern>
         </defs>
 
-        <rect width="100%" height="96" fill={`url(#${skyId})`} />
-        <rect width="100%" height="96" fill={`url(#${glowsId})`} />
-        <rect width="100%" height="96" fill={`url(#${starsId})`} />
-
-        <g filter={`url(#${softId})`}>
-          <path
-            d="M-12 88C-12 74 0 63 14 63C18 50 30 41 44 41C58 41 70 49 74 62C79 57 86 54 94 54C110 54 123 66 124 82C132 83 138 88 141 96H-12V88Z"
-            fill={`url(#${cloudId})`}
-          />
-        </g>
-        <g filter={`url(#${softId})`}>
-          <path
-            d="M150 96C151 84 161 75 173 75C176 64 186 57 198 57C210 57 220 64 223 75C231 75 238 80 241 87C250 87 257 91 260 96H150Z"
-            fill={`url(#${cloudId})`}
-            fillOpacity="0.8"
-          />
-        </g>
+        <rect width="516" height="96" fill={`url(#${skyId})`} />
+        <rect width="516" height="96" fill={`url(#${glowsId})`} />
+        <rect width="516" height="96" fill={`url(#${starsId})`} />
       </svg>
     </div>
   );
