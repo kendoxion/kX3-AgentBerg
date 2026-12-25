@@ -36,6 +36,7 @@ import type {
   SubagentRunEntity,
   SystemDiagnostics,
   ThreadEntity,
+  TierListEntity,
   UpdateCheckResult,
   UsageStats,
 } from "@/types";
@@ -84,6 +85,7 @@ interface AppState {
   pendingQuestions: AskUserPrompt[];
   backgroundTasks: BackgroundTaskInfo[];
   remoteStatus: RemoteHostStatus | null;
+  tierLists: TierListEntity[];
   updateInfo: UpdateCheckResult | null;
   updateChecking: boolean;
   updateDownloading: boolean;
@@ -94,7 +96,7 @@ interface AppState {
   historyIndex: number;
 
   // UI Chrome state
-  mainView: "chat" | "pull_requests" | "issues";
+  mainView: "chat" | "pull_requests" | "issues" | "tier_list";
   sidebarOpen: boolean;
   sidebarWidth: number;
   settledCollapsed: boolean;
@@ -119,7 +121,7 @@ interface AppState {
   pushToast: (title: string, description?: string, kind?: ToastNotice["kind"]) => void;
   dismissToast: (id: string) => void;
 
-  setMainView: (view: "chat" | "pull_requests" | "issues") => void;
+  setMainView: (view: "chat" | "pull_requests" | "issues" | "tier_list") => void;
   setSidebarOpen: (open: boolean) => void;
   setSidebarWidth: (width: number) => void;
   toggleSettledCollapsed: () => void;
@@ -200,6 +202,14 @@ interface AppState {
   stopRemote: () => Promise<void>;
   rotateRemotePin: () => Promise<void>;
   revokeRemoteDevice: (deviceId: string) => Promise<void>;
+  refreshTierLists: () => Promise<void>;
+  saveTierList: (input: {
+    id?: string | null;
+    title: string;
+    category: string;
+    dataJson: string;
+  }) => Promise<TierListEntity | null>;
+  deleteTierList: (id: string) => Promise<void>;
   checkForUpdates: (silent?: boolean) => Promise<void>;
   downloadUpdate: () => Promise<void>;
   restartToUpdate: () => Promise<void>;
@@ -309,6 +319,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   pendingQuestions: [],
   backgroundTasks: [],
   remoteStatus: null,
+  tierLists: [],
   updateInfo: null,
   updateChecking: false,
   updateDownloading: false,
@@ -470,6 +481,7 @@ export const useAppStore = create<AppState>((set, get) => ({
       void get().refreshAntigravityThread(firstThread.id);
       void get().refreshBackgroundTasks();
       void get().refreshRemoteStatus();
+      void get().refreshTierLists();
       void get()
         .refreshExtensions()
         .then(() => {
@@ -1162,6 +1174,38 @@ export const useAppStore = create<AppState>((set, get) => ({
       get().pushToast("Device revoked", "Token invalidated immediately (HTTP 401)", "success");
     } catch (err) {
       get().pushToast("Revoke failed", String(err), "error");
+    }
+  },
+
+  refreshTierLists: async () => {
+    try {
+      const list = await tauriBridge.tierLists.list();
+      set({ tierLists: list });
+    } catch {
+      // ignore
+    }
+  },
+
+  saveTierList: async (input) => {
+    try {
+      const saved = await tauriBridge.tierLists.upsert(input);
+      set((s) => ({
+        tierLists: [saved, ...s.tierLists.filter((x) => x.id !== saved.id)],
+      }));
+      return saved;
+    } catch (err) {
+      get().pushToast("Save tier list failed", String(err), "error");
+      return null;
+    }
+  },
+
+  deleteTierList: async (id) => {
+    try {
+      await tauriBridge.tierLists.delete(id);
+      set((s) => ({ tierLists: s.tierLists.filter((x) => x.id !== id) }));
+      get().pushToast("Tier list deleted", undefined, "info");
+    } catch (err) {
+      get().pushToast("Delete failed", String(err), "error");
     }
   },
 

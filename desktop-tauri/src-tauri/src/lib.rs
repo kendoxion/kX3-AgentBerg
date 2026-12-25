@@ -9,6 +9,7 @@ pub mod git;
 pub mod kx3_engine;
 pub mod llm;
 pub mod mcp;
+pub mod model_icons;
 pub mod pty;
 pub mod remote;
 pub mod settings;
@@ -228,6 +229,14 @@ pub fn run() {
             commands::remote_rotate_pin,
             commands::remote_revoke_device,
             commands::remote_delete_device,
+            // KX3 v22 Model Auto-Icon Resolver & Universal Tier List Studio
+            commands::model_icon_resolve,
+            commands::model_icons_resolve_batch,
+            commands::model_icons_clear_cache,
+            commands::tier_lists_list,
+            commands::tier_lists_upsert,
+            commands::tier_lists_delete,
+            commands::tier_lists_pick_images,
         ])
         .build(tauri::generate_context!())
         .expect("error while building Agent KX3 Tauri application");

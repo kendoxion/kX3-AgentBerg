@@ -24,6 +24,7 @@ import {
   Square,
   Terminal,
   Trash2,
+  Trophy,
   X,
   ZoomIn,
   ZoomOut,
@@ -52,6 +53,7 @@ export function TitleBar() {
   const downloadUpdate = useAppStore((s) => s.downloadUpdate);
   const restartToUpdate = useAppStore((s) => s.restartToUpdate);
   const mainView = useAppStore((s) => s.mainView);
+  const setMainView = useAppStore((s) => s.setMainView);
   const appZoom = useAppStore((s) => s.appZoom);
   const setAppZoom = useAppStore((s) => s.setAppZoom);
   const setCommandPaletteOpen = useAppStore((s) => s.setCommandPaletteOpen);
@@ -161,6 +163,11 @@ export function TitleBar() {
           <span className="font-medium text-foreground">Pull requests</span>
         ) : mainView === "issues" ? (
           <span className="font-medium text-foreground">Issues</span>
+        ) : mainView === "tier_list" ? (
+          <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
+            <Trophy className="h-3.5 w-3.5 text-primary" />
+            <span>Tier List Studio</span>
+          </span>
         ) : (
           <div className="flex min-w-0 items-center gap-2">
             <span className="inline-flex h-[18px] items-center justify-center rounded bg-emerald-500/15 px-1 font-mono text-[9.5px] font-bold tracking-tight text-emerald-400">
@@ -455,6 +462,17 @@ export function TitleBar() {
             >
               <Activity className="h-3.5 w-3.5 text-sky-400" />
               <span>Background Tasks</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setQuickMenuOpen(false);
+                setMainView("tier_list");
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-[12px] text-foreground/85 transition-colors hover:bg-white/[0.06]"
+            >
+              <Trophy className="h-3.5 w-3.5 text-amber-400" />
+              <span>Tier List Studio</span>
             </button>
             <button
               type="button"

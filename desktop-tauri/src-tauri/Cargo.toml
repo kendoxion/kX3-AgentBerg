@@ -1,6 +1,6 @@
 [package]
 name = "agent-kx3-tauri"
-version = "21.0.0"
+version = "22.0.0"
 description = "Agent KX3 Desktop Harness — Tauri v2 + Rust Backend + Antigravity Engine + Mobile Remote"
 authors = ["Agent KX3"]
 edition = "2021"

@@ -246,12 +246,12 @@ export function ModelPickerPopover({
   return (
     <div
       ref={containerRef}
-      className="absolute bottom-9 right-0 z-50 w-[536px] max-w-[calc(100vw-2rem)] overflow-visible rounded-2xl border border-white/[0.09] bg-[#1e1822] text-foreground shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
+      className="absolute bottom-9 right-0 z-50 w-[min(668px,calc(100vw-2rem))] overflow-visible rounded-2xl border border-white/[0.1] bg-[#0e1726] text-foreground shadow-[0_24px_70px_rgba(0,0,0,0.85)]"
     >
-      {/* Top 3-column section matching T3 Code 1:1 */}
-      <div className="flex min-h-[296px] max-h-[348px]">
-        {/* Left Provider Rail */}
-        <div className="flex w-[48px] shrink-0 flex-col items-center border-r border-white/[0.06] py-2.5">
+      {/* Top 3-column section with readable Provider Names + Auto Model Icons */}
+      <div className="flex min-h-[312px] max-h-[372px]">
+        {/* Left Provider Rail (Icon + Provider Name + Status dot) */}
+        <div className="flex w-[168px] shrink-0 flex-col border-r border-white/[0.07] bg-black/25 p-2">
           {/* Favorites Star */}
           <button
             type="button"
@@ -260,26 +260,29 @@ export function ModelPickerPopover({
               setSelectedRail("favorites");
               setShowMore(false);
             }}
-            className={`relative flex h-9 w-full items-center justify-center transition-colors ${
+            className={`relative flex h-8 w-full items-center justify-between gap-2 rounded-lg px-2.5 text-left text-[12px] transition-colors ${
               selectedRail === "favorites"
-                ? "text-white"
-                : "text-foreground/75 hover:text-white"
+                ? "bg-primary/20 font-medium text-white"
+                : "text-foreground/75 hover:bg-white/[0.05] hover:text-white"
             }`}
           >
-            <Star
-              className={`h-[17px] w-[17px] ${
-                selectedRail === "favorites" ? "fill-white text-white" : "fill-white/90 text-white/90"
-              }`}
-            />
-            {selectedRail === "favorites" && (
-              <span className="absolute right-0 top-1/2 h-5 w-[2.5px] -translate-y-1/2 rounded-full bg-primary" />
-            )}
+            <span className="flex min-w-0 items-center gap-2">
+              <Star
+                className={`h-3.5 w-3.5 shrink-0 ${
+                  selectedRail === "favorites" ? "fill-amber-300 text-amber-300" : "text-amber-300/80"
+                }`}
+              />
+              <span className="truncate">Favorites</span>
+            </span>
+            <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+              {favorites.length}
+            </span>
           </button>
 
-          <div className="my-2 h-px w-6 bg-white/[0.08]" />
+          <div className="my-1.5 h-px w-full bg-white/[0.07]" />
 
-          {/* Vertical Provider Icons */}
-          <div className="flex min-h-0 flex-1 w-full flex-col items-center gap-1.5 overflow-y-auto py-0.5">
+          {/* Vertical Provider List with Names */}
+          <div className="flex min-h-0 flex-1 w-full flex-col gap-0.5 overflow-y-auto pr-0.5">
             {railProviders.map((prov) => {
               const selected = selectedRail === prov.id;
               const ready = isProviderReady(prov);
@@ -293,14 +296,25 @@ export function ModelPickerPopover({
                     setShowMore(false);
                     onFetchModels(prov.id);
                   }}
-                  className={`relative flex h-9 w-full shrink-0 items-center justify-center transition-opacity ${
-                    selected ? "opacity-100" : "opacity-65 hover:opacity-100"
+                  className={`relative flex h-8 w-full shrink-0 items-center justify-between gap-2 rounded-lg px-2 text-left text-[12px] transition-colors ${
+                    selected
+                      ? "bg-white/[0.09] font-medium text-white"
+                      : "text-foreground/75 hover:bg-white/[0.05] hover:text-white"
                   }`}
                 >
-                  <ProviderFormatIcon format={prov.format} className="h-[19px] w-[19px]" />
-                  {selected && (
-                    <span className="absolute right-0 top-1/2 h-5 w-[2.5px] -translate-y-1/2 rounded-full bg-primary" />
-                  )}
+                  <span className="flex min-w-0 items-center gap-2">
+                    <ProviderFormatIcon
+                      format={prov.format}
+                      baseUrl={prov.baseUrl}
+                      className="h-4 w-4 shrink-0"
+                    />
+                    <span className="truncate">{prov.name}</span>
+                  </span>
+                  <span
+                    className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                      ready ? "bg-emerald-400" : "bg-amber-400/50"
+                    }`}
+                  />
                 </button>
               );
             })}
@@ -314,24 +328,34 @@ export function ModelPickerPopover({
               onClose();
               onOpenProvidersSettings();
             }}
-            className="mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-white/[0.07] hover:text-foreground"
+            className="mt-1.5 flex h-8 w-full shrink-0 items-center gap-2 rounded-lg border border-white/[0.08] bg-white/[0.03] px-2.5 text-[11.5px] text-muted-foreground transition-colors hover:bg-white/[0.08] hover:text-foreground"
           >
-            <Plus className="h-[17px] w-[17px]" />
+            <Plus className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Providers…</span>
           </button>
         </div>
 
         {/* Middle Models Column */}
         <div className="flex min-w-0 flex-1 flex-col border-r border-white/[0.06]">
-          {/* Search models... */}
-          <div className="flex h-[44px] shrink-0 items-center gap-2.5 border-b border-white/[0.06] px-3.5">
+          {/* Search models... + Active Provider Label */}
+          <div className="flex h-[44px] shrink-0 items-center gap-2 border-b border-white/[0.06] px-3">
             <Search className="h-3.5 w-3.5 shrink-0 text-muted-foreground/75" />
             <input
               ref={searchInputRef}
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search models..."
-              className="w-full bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none"
+              placeholder={
+                inspectedProvider
+                  ? `Search ${inspectedProvider.name} models…`
+                  : "Search all models…"
+              }
+              className="min-w-0 flex-1 bg-transparent text-[13px] text-foreground placeholder:text-muted-foreground/70 outline-none"
             />
+            {inspectedProvider && (
+              <span className="shrink-0 rounded-md bg-white/[0.06] px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">
+                {inspectedProvider.name}
+              </span>
+            )}
           </div>
 
           {/* Models list */}
@@ -378,15 +402,21 @@ export function ModelPickerPopover({
                           : "text-foreground/85 hover:bg-white/[0.05] hover:text-white"
                       }`}
                     >
-                      <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex min-w-0 items-center gap-2">
                         <ProviderFormatIcon
                           format={entry.provider.format}
                           modelId={entry.model.id}
-                          className="h-[15px] w-[15px] shrink-0 opacity-85"
+                          baseUrl={entry.provider.baseUrl}
+                          className="h-[16px] w-[16px] shrink-0"
                         />
                         <span className="truncate text-[13px] font-normal">
                           {entry.model.name || entry.model.id}
                         </span>
+                        {(selectedRail === "favorites" || search.trim()) && (
+                          <span className="shrink-0 rounded bg-white/[0.07] px-1.5 py-0.5 text-[9.5px] text-muted-foreground">
+                            {entry.provider.name}
+                          </span>
+                        )}
                         {entry.model.contextWindow && entry.model.contextWindow >= 1_000_000 && (
                           <span className="shrink-0 rounded bg-emerald-500/15 px-1 py-0.5 font-mono text-[9.5px] font-medium text-emerald-300">
                             1M

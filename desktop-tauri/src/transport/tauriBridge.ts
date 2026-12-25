@@ -31,6 +31,7 @@ import type {
   McpServerState,
   MemoryEntity,
   MessageEntity,
+  ModelIconResult,
   ModelInfo,
   PermissionMode,
   PluginItem,
@@ -51,6 +52,8 @@ import type {
   SubagentRunEntity,
   SystemDiagnostics,
   ThreadEntity,
+  TierListEntity,
+  TierPickedImage,
   UpdateCheckResult,
   UpdateProgressEvent,
   UsageStats,
@@ -517,5 +520,42 @@ export const tauriBridge = {
       invoke<RemoteHostStatus>("remote_revoke_device", { deviceId }),
     deleteDevice: (deviceId: string) =>
       invoke<RemoteHostStatus>("remote_delete_device", { deviceId }),
+  },
+
+  // KX3 v22 Auto Model Icon Resolver & Disk Cache
+  modelIcons: {
+    resolve: (modelId: string, providerFormat?: string | null, baseUrl?: string | null) =>
+      invoke<ModelIconResult>("model_icon_resolve", {
+        modelId,
+        providerFormat: providerFormat ?? null,
+        baseUrl: baseUrl ?? null,
+      }),
+    resolveBatch: (
+      items: Array<{ modelId: string; providerFormat?: string | null; baseUrl?: string | null }>,
+    ) =>
+      invoke<ModelIconResult[]>("model_icons_resolve_batch", {
+        items: items.map((x) => ({
+          modelId: x.modelId,
+          providerFormat: x.providerFormat ?? null,
+          baseUrl: x.baseUrl ?? null,
+        })),
+      }),
+    clearCache: () => invoke<number>("model_icons_clear_cache"),
+  },
+
+  // KX3 v22 Universal Tier List Studio
+  tierLists: {
+    list: () => invoke<TierListEntity[]>("tier_lists_list"),
+    upsert: (input: { id?: string | null; title: string; category: string; dataJson: string }) =>
+      invoke<TierListEntity>("tier_lists_upsert", {
+        id: input.id ?? null,
+        title: input.title,
+        category: input.category,
+        dataJson: input.dataJson,
+      }),
+    delete: (id: string) => invoke<void>("tier_lists_delete", { id }),
+    pickImages: () => invoke<TierPickedImage[]>("tier_lists_pick_images"),
+    onUpdated: (handler: (item: TierListEntity) => void): Promise<UnlistenFn> =>
+      listen<TierListEntity>("tier_list:updated", (e) => handler(e.payload)),
   },
 };

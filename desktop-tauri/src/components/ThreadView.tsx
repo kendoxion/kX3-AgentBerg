@@ -1371,7 +1371,17 @@ function formatTokenShort(tokens: number): string {
                 title="Switch provider, model, reasoning effort, speed, and access mode"
                 className="inline-flex h-7 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] text-foreground/90 transition-colors hover:bg-white/[0.07]"
               >
-                <ProviderFormatIcon format={activeProvider?.format} className="h-3.5 w-3.5 shrink-0" />
+                <ProviderFormatIcon
+                  format={activeProvider?.format}
+                  modelId={activeModelId}
+                  baseUrl={activeProvider?.baseUrl}
+                  className="h-4 w-4 shrink-0"
+                />
+                {activeProvider?.name && (
+                  <span className="hidden rounded bg-white/[0.06] px-1.5 py-0.5 text-[10.5px] font-medium text-muted-foreground sm:inline">
+                    {activeProvider.name}
+                  </span>
+                )}
                 <span className="font-medium">
                   {activeModelId ? shortModelLabel(activeModelId) : activeProvider?.name ?? "Select provider"}
                 </span>

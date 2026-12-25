@@ -21,6 +21,7 @@ import {
   SlidersHorizontal,
   SquarePen,
   Trash2,
+  Trophy,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -275,8 +276,19 @@ export function Sidebar() {
               <span />
             )}
             {showProvider && (
-              <div className="shrink-0 opacity-80" title={prov?.name ?? "Provider"}>
-                <ProviderFormatIcon format={prov?.format} className="h-3.5 w-3.5" />
+              <div
+                className="flex shrink-0 items-center gap-1 text-[10.5px] opacity-85"
+                title={`${prov?.name ?? "Provider"}${thread.modelId ? ` · ${thread.modelId}` : ""}`}
+              >
+                <span className="max-w-[74px] truncate text-muted-foreground/85">
+                  {prov?.name ?? ""}
+                </span>
+                <ProviderFormatIcon
+                  format={prov?.format}
+                  modelId={thread.modelId}
+                  baseUrl={prov?.baseUrl}
+                  className="h-3.5 w-3.5"
+                />
               </div>
             )}
           </div>
@@ -595,6 +607,15 @@ export function Sidebar() {
                 <BarChart2 className="h-3.5 w-3.5" />
               </button>
             )}
+
+            <button
+              type="button"
+              onClick={() => setMainView("tier_list")}
+              title="Tier List Studio (rank anything)"
+              className="flex h-7 w-7 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-white/[0.06] hover:text-foreground"
+            >
+              <Trophy className="h-3.5 w-3.5" />
+            </button>
 
             <div className="relative">
               <button

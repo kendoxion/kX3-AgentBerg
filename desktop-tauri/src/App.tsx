@@ -7,6 +7,7 @@ import { RightWorkbench } from "@/components/RightWorkbench";
 import { SettingsModal } from "@/components/SettingsModal";
 import { CommandPalette } from "@/components/CommandPalette";
 import { IssuesView, PullRequestsView, UsageModal } from "@/components/WorkspaceViews";
+import { TierListView } from "@/components/TierListView";
 import { useAppStore } from "@/store/useAppStore";
 import { tauriBridge } from "@/transport/tauriBridge";
 import { playSnapshotSound } from "@/utils/sounds";
@@ -23,6 +24,7 @@ export function App() {
   const removeAskUserPrompt = useAppStore((s) => s.removeAskUserPrompt);
   const upsertBackgroundTaskEvent = useAppStore((s) => s.upsertBackgroundTaskEvent);
   const openInAppBrowser = useAppStore((s) => s.openInAppBrowser);
+  const refreshTierLists = useAppStore((s) => s.refreshTierLists);
   const checkForUpdates = useAppStore((s) => s.checkForUpdates);
   const setUpdateProgress = useAppStore((s) => s.setUpdateProgress);
   const toasts = useAppStore((s) => s.toasts);
@@ -95,6 +97,12 @@ export function App() {
       .onBrowserOpen((ev) => openInAppBrowser(ev.url))
       .then((u) => agUnsubs.push(u))
       .catch(() => {});
+    void tauriBridge.tierLists
+      .onUpdated(() => {
+        void refreshTierLists();
+      })
+      .then((u) => agUnsubs.push(u))
+      .catch(() => {});
     void tauriBridge.chat
       .onStreamEvent((ev) => handleStreamEvent(ev))
       .then((u) => {
@@ -145,6 +153,7 @@ export function App() {
     removeAskUserPrompt,
     upsertBackgroundTaskEvent,
     openInAppBrowser,
+    refreshTierLists,
     pushToast,
     checkForUpdates,
     setUpdateProgress,
@@ -241,6 +250,8 @@ export function App() {
               <PullRequestsView />
             ) : mainView === "issues" ? (
               <IssuesView />
+            ) : mainView === "tier_list" ? (
+              <TierListView />
             ) : (
               <ThreadView />
             )

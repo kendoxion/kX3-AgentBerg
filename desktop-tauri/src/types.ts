@@ -861,3 +861,47 @@ export interface RemoteHostStatus {
   connectedClients: number;
   pairedDevices: RemoteDeviceInfo[];
 }
+
+export interface ModelIconResult {
+  modelId: string;
+  slug: string;
+  dataUrl: string | null;
+  source: string;
+  cached: boolean;
+}
+
+export interface TierCard {
+  id: string;
+  title: string;
+  subtitle?: string;
+  imageUrl?: string;
+  iconModelId?: string;
+  badge?: string;
+  accentColor?: string;
+}
+
+export interface TierRow {
+  id: string;
+  label: string;
+  color: string;
+  items: TierCard[];
+}
+
+export interface TierListPayload {
+  tiers: TierRow[];
+  unranked: TierCard[];
+}
+
+export interface TierListEntity {
+  id: string;
+  title: string;
+  category: string;
+  dataJson: string;
+  createdAt: number;
+  updatedAt: number;
+}
+
+export interface TierPickedImage {
+  name: string;
+  dataUrl: string;
+}

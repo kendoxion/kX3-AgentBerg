@@ -3,4 +3,5 @@ resolver = "2"
 members = [
     "kx3-remote-protocol",
     "kx3-remote-client",
+    "kx3-mobile-core",
 ]

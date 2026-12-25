@@ -14,6 +14,7 @@ import {
   Sparkles,
   SquarePen,
   Terminal,
+  Trophy,
   Workflow,
   X,
 } from "lucide-react";
@@ -46,6 +47,7 @@ export function CommandPalette() {
   const pickAndAddProject = useAppStore((s) => s.pickAndAddProject);
   const openSettings = useAppStore((s) => s.openSettings);
   const toggleRightPanel = useAppStore((s) => s.toggleRightPanel);
+  const setMainView = useAppStore((s) => s.setMainView);
   const checkForUpdates = useAppStore((s) => s.checkForUpdates);
   const refreshExtras = useAppStore((s) => s.refreshExtras);
   const pushToast = useAppStore((s) => s.pushToast);
@@ -73,6 +75,14 @@ export function CommandPalette() {
         shortcut: "Ctrl+N",
         icon: SquarePen,
         run: () => void createNewThread(),
+      },
+      {
+        id: "act-tier-list",
+        group: "Actions",
+        title: "Open Tier List Studio",
+        subtitle: "Rank AI models, Dota heroes, games, movies, or anything with images & PNG export",
+        icon: Trophy,
+        run: () => setMainView("tier_list"),
       },
       {
         id: "act-preview",

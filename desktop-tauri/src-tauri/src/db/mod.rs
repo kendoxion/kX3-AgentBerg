@@ -198,6 +198,17 @@ pub struct SubagentRunEntity {
     pub finished_at: Option<i64>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TierListEntity {
+    pub id: String,
+    pub title: String,
+    pub category: String,
+    pub data_json: String,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
 pub struct Database {
     conn: Mutex<Connection>,
     path: PathBuf,
@@ -383,6 +394,15 @@ impl Database {
                 created_at INTEGER NOT NULL,
                 last_seen_at INTEGER NOT NULL,
                 revoked INTEGER NOT NULL DEFAULT 0
+            );
+
+            CREATE TABLE IF NOT EXISTS tier_lists (
+                id TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'Any',
+                data_json TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
             );
             "#,
         )?;
@@ -1725,6 +1745,77 @@ impl Database {
             .execute("DELETE FROM remote_devices WHERE id = ?1", params![id])?;
         Ok(())
     }
+
+    // ---- Universal Tier Lists CRUD ----
+    pub fn list_tier_lists(&self) -> AppResult<Vec<TierListEntity>> {
+        let conn = self.conn.lock();
+        let mut stmt = conn.prepare(
+            "SELECT id, title, category, data_json, created_at, updated_at
+             FROM tier_lists ORDER BY updated_at DESC",
+        )?;
+        let rows = stmt
+            .query_map([], |r| {
+                Ok(TierListEntity {
+                    id: r.get(0)?,
+                    title: r.get(1)?,
+                    category: r.get(2)?,
+                    data_json: r.get(3)?,
+                    created_at: r.get(4)?,
+                    updated_at: r.get(5)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn upsert_tier_list(
+        &self,
+        id: Option<String>,
+        title: String,
+        category: String,
+        data_json: String,
+    ) -> AppResult<TierListEntity> {
+        let now = now_ms();
+        let tid = id
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| Uuid::new_v4().to_string());
+        let created_at: i64 = self
+            .conn
+            .lock()
+            .query_row(
+                "SELECT created_at FROM tier_lists WHERE id = ?1",
+                params![tid],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(now);
+
+        self.conn.lock().execute(
+            "INSERT INTO tier_lists (id, title, category, data_json, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+             ON CONFLICT(id) DO UPDATE SET
+               title = excluded.title,
+               category = excluded.category,
+               data_json = excluded.data_json,
+               updated_at = excluded.updated_at",
+            params![tid, title, category, data_json, created_at, now],
+        )?;
+        Ok(TierListEntity {
+            id: tid,
+            title,
+            category,
+            data_json,
+            created_at,
+            updated_at: now,
+        })
+    }
+
+    pub fn delete_tier_list(&self, id: &str) -> AppResult<()> {
+        self.conn
+            .lock()
+            .execute("DELETE FROM tier_lists WHERE id = ?1", params![id])?;
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -1881,6 +1972,38 @@ mod tests {
             finished_at: Some(now_ms()),
         }).unwrap();
         assert_eq!(db.list_subagent_runs(Some(&t.id)).unwrap().len(), 1);
+        let _ = std::fs::remove_file(tmp_db);
+    }
+
+    #[test]
+    fn tier_lists_crud_works() {
+        let tmp_db = std::env::temp_dir().join(format!("kx3_tier_{}.db", Uuid::new_v4()));
+        let db = Database::open(tmp_db.clone()).expect("open db");
+        let saved = db
+            .upsert_tier_list(
+                None,
+                "Best Rust LLMs".into(),
+                "AI Models".into(),
+                r##"{"tiers":[{"id":"S","label":"S","color":"#ef4444","items":[]}],"unranked":[]}"##.into(),
+            )
+            .expect("insert tier list");
+        let all = db.list_tier_lists().expect("list");
+        assert_eq!(all.len(), 1);
+        assert_eq!(all[0].title, "Best Rust LLMs");
+
+        let updated = db
+            .upsert_tier_list(
+                Some(saved.id.clone()),
+                "Best Rust LLMs 2026".into(),
+                "AI Models".into(),
+                all[0].data_json.clone(),
+            )
+            .expect("update");
+        assert_eq!(updated.id, saved.id);
+        assert_eq!(db.list_tier_lists().unwrap()[0].title, "Best Rust LLMs 2026");
+
+        db.delete_tier_list(&saved.id).expect("delete");
+        assert!(db.list_tier_lists().unwrap().is_empty());
         let _ = std::fs::remove_file(tmp_db);
     }
 }

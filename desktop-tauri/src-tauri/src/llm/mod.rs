@@ -964,6 +964,35 @@ fn harness_tools_schema() -> Vec<Value> {
                 }
             }
         }),
+        json!({
+            "type": "function",
+            "function": {
+                "name": "tier_list_save",
+                "description": "Create or update an interactive Tier List in KX3 Code's built-in Tier List Studio (for AI models, games, movies, frameworks, or anything else).",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "id": { "type": "string" },
+                        "title": { "type": "string" },
+                        "category": { "type": "string" },
+                        "tiers": {
+                            "type": "array",
+                            "items": {
+                                "type": "object",
+                                "properties": {
+                                    "id": { "type": "string" },
+                                    "label": { "type": "string" },
+                                    "color": { "type": "string" },
+                                    "items": { "type": "array" }
+                                }
+                            }
+                        },
+                        "unranked": { "type": "array" }
+                    },
+                    "required": ["title", "tiers"]
+                }
+            }
+        }),
     ]
 }
 
@@ -1824,6 +1853,37 @@ async fn execute_tool_async(
                     (format!("Screenshot captured: {}", raw_path.display()), false, None, None)
                 }
                 Err(e) => (format!("browser_screenshot failed: {e}"), true, None, None),
+            }
+        }
+        "tier_list_save" => {
+            let id = args.get("id").and_then(|v| v.as_str()).map(String::from);
+            let title = args
+                .get("title")
+                .and_then(|v| v.as_str())
+                .unwrap_or("AI Tier List")
+                .to_string();
+            let category = args
+                .get("category")
+                .and_then(|v| v.as_str())
+                .unwrap_or("Any")
+                .to_string();
+            let tiers = args.get("tiers").cloned().unwrap_or_else(|| json!([]));
+            let unranked = args.get("unranked").cloned().unwrap_or_else(|| json!([]));
+            let payload = json!({ "tiers": tiers, "unranked": unranked }).to_string();
+            match db.upsert_tier_list(id, title, category, payload) {
+                Ok(saved) => {
+                    let _ = app.emit("tier_list:updated", &saved);
+                    (
+                        format!(
+                            "Saved Tier List '{}' (id={}). Opened/available in Tier List Studio.",
+                            saved.title, saved.id
+                        ),
+                        false,
+                        None,
+                        None,
+                    )
+                }
+                Err(e) => (format!("tier_list_save failed: {e}"), true, None, None),
             }
         }
         _ => execute_tool_sync(db, thread_id, workspace, default_shell, name, args_str),

@@ -4,7 +4,8 @@ use crate::antigravity::{
 use crate::cli_providers::{self, CliInstallResult, CliProviderStatus};
 use crate::db::{
     now_ms, AttachmentItem, Database, FileRevisionEntity, MemoryEntity, MessageEntity,
-    ProjectEntity, ScheduledTask, SnapshotEntry, ThreadEntity, ThreadSearchHit, UsageStats,
+    ProjectEntity, ScheduledTask, SnapshotEntry, ThreadEntity, ThreadSearchHit, TierListEntity,
+    UsageStats,
 };
 use crate::error::{AppError, AppResult};
 use crate::extensions::{
@@ -1931,6 +1932,112 @@ pub fn remote_revoke_device(state: State<'_, AppState>, device_id: String) -> Ap
 pub fn remote_delete_device(state: State<'_, AppState>, device_id: String) -> AppResult<RemoteHostStatus> {
     state.db.delete_remote_device(&device_id)?;
     Ok(state.remote.status())
+}
+
+// ---- Model Auto-Icon Resolver & Disk Cache ----
+
+#[tauri::command]
+pub async fn model_icon_resolve(
+    model_id: String,
+    provider_format: Option<String>,
+    base_url: Option<String>,
+) -> crate::model_icons::ModelIconResult {
+    crate::model_icons::resolve_model_icon(&crate::model_icons::ModelIconRequest {
+        model_id,
+        provider_format,
+        base_url,
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn model_icons_resolve_batch(
+    items: Vec<crate::model_icons::ModelIconRequest>,
+) -> Vec<crate::model_icons::ModelIconResult> {
+    let mut out = Vec::with_capacity(items.len());
+    for req in items.into_iter().take(48) {
+        out.push(crate::model_icons::resolve_model_icon(&req).await);
+    }
+    out
+}
+
+#[tauri::command]
+pub fn model_icons_clear_cache() -> AppResult<usize> {
+    crate::model_icons::clear_icon_cache()
+}
+
+// ---- Universal Tier List Studio Commands ----
+
+#[tauri::command]
+pub fn tier_lists_list(state: State<'_, AppState>) -> AppResult<Vec<TierListEntity>> {
+    state.db.list_tier_lists()
+}
+
+#[tauri::command]
+pub fn tier_lists_upsert(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: Option<String>,
+    title: String,
+    category: String,
+    data_json: String,
+) -> AppResult<TierListEntity> {
+    let saved = state.db.upsert_tier_list(id, title, category, data_json)?;
+    let _ = app.emit("tier_list:updated", &saved);
+    Ok(saved)
+}
+
+#[tauri::command]
+pub fn tier_lists_delete(state: State<'_, AppState>, id: String) -> AppResult<()> {
+    state.db.delete_tier_list(&id)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TierPickedImage {
+    pub name: String,
+    pub data_url: String,
+}
+
+#[tauri::command]
+pub fn tier_lists_pick_images() -> AppResult<Vec<TierPickedImage>> {
+    let Some(files) = rfd::FileDialog::new()
+        .set_title("Add Images to Tier List")
+        .add_filter("Images", &["png", "jpg", "jpeg", "webp", "gif", "svg"])
+        .pick_files()
+    else {
+        return Ok(Vec::new());
+    };
+    let mut out = Vec::new();
+    for path in files.into_iter().take(40) {
+        let Ok(bytes) = std::fs::read(&path) else { continue };
+        if bytes.len() > 6 * 1024 * 1024 {
+            continue;
+        }
+        let ext = path
+            .extension()
+            .and_then(|s| s.to_str())
+            .unwrap_or("png")
+            .to_lowercase();
+        let mime = match ext.as_str() {
+            "jpg" | "jpeg" => "image/jpeg",
+            "webp" => "image/webp",
+            "gif" => "image/gif",
+            "svg" => "image/svg+xml",
+            _ => "image/png",
+        };
+        let b64 = base64::engine::general_purpose::STANDARD.encode(bytes);
+        let name = path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("Item")
+            .replace(['_', '-'], " ");
+        out.push(TierPickedImage {
+            name,
+            data_url: format!("data:{mime};base64,{b64}"),
+        });
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
